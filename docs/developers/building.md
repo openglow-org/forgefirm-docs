@@ -171,7 +171,10 @@ The debug kernel has a different config signature. bitbake rebuilds the
 kernel and the dev image under it. The other images stay in the deploy
 directory. The debug image lands beside them as
 `forgefirm-image-dev-debug-glowforge.rootfs-*.wic.gz`, version string
-`(dev-debug)`.
+`(dev-debug)`. Its manifest marks the platform `kernel_debug`, so every
+acceptance fingerprint on it is its own: a result recorded there is never
+inherited by another build
+([Acceptance](acceptance.md#domain-fingerprints-and-inheritance)).
 
 Do not ship the debug image. The options make the kernel slow. Boot the
 debug image one time to run the debug-kernel drills
@@ -262,6 +265,17 @@ have two options:
   checkout. Never commit it. If you do, released images no longer agree
   with the pins.
 
+A build from a local checkout is a bench build. Its manifest lists the
+working tree the build compiled and marks the component `local_source`
+(and `dirty` when the tree differs from its commit), so an acceptance
+result recorded on that image is never inherited by another build and the
+release gate refuses it ([Acceptance](acceptance.md#campaigns)): the
+campaign that authorizes a release runs on the pins-only image. A local
+exclude file (`.git/info/exclude`, a global excludes file) does not keep
+the bbappend out of a build: bitbake reads every file its globs match, the
+layer content hash counts it, and `release.sh` refuses a checkout with such
+a file where the build reads.
+
 The sections below are the builds of the components outside Yocto.
 
 ### grblHAL-glowforge
@@ -274,10 +288,16 @@ On a host, the driver runs in null-sink mode (no `GFSINK`). The host tests
 and the CI harnesses use that build ([Test](testing.md)). The board binary is
 a cross-compile with the i.MX6 toolchain. `scripts/bench/build-glowforge.sh`
 in the `forgefirm` repository does this in the Yocto build environment, with
-the toolchain of the recipe. This is the production controller build. The
-controller is a userspace program. To deploy a new binary, replace the binary
-on the board, with the rootfs remounted writable for the copy
-([Bench](bench.md#the-bench-machine)). An image flash is not necessary.
+the toolchain of the recipe, for the bench. The image's binary is the
+recipe's build. The controller is a userspace program. To deploy a new
+binary on the bench, replace the binary on the board, with the rootfs
+remounted writable for the copy ([Bench](bench.md#the-bench-machine)). An
+image flash is not necessary. forgetest compares every component's
+installed file with the hash the image was built with, and every running
+program with the programs the image carries, so an acceptance result
+recorded while a deployed controller or daemon runs, in place or from
+elsewhere, is never inherited and never authorizes a release
+([Acceptance](acceptance.md#campaigns)).
 
 Under the ForgeFIRM image, the driver runs as a supervised child of
 forgectrl. It receives `/dev/glowforge` as an inherited file descriptor

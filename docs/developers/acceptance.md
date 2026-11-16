@@ -18,15 +18,22 @@ hardware are on [The bench](bench.md) page. The pipeline is on the
 | Piece | Where | What it does |
 |---|---|---|
 | **forgetest** | `forgetest/` in the `forgefirm` repository; on the dev image, a daemon on HTTP port 8090 | Runs the catalog against the machine from a self-contained web page. Keeps the append-only result log under `/data/forgetest/`. Exports the release artifact. Serves the bench diagnostics page. Never on a release image. |
-| **The image manifest** | `/etc/forgefirm-manifest.json` in each image (`meta-forgefirm/classes/forgefirm-manifest.bbclass`, `forgefirm-image-manifest.bbclass`) | The inputs of the build. For each component: the pinned revision, and one `[path, blob-id]` pair for each source file. Plus the platform identity: the machine, the kernel revision and configuration hash, the device tree hashes, and the layer content hashes. |
+| **The image manifest** | `/etc/forgefirm-manifest.json` in each image (`meta-forgefirm/classes/forgefirm-manifest.bbclass`, `forgefirm-image-manifest.bbclass`) | The inputs of the build. For each component: the revision of its checkout, and one `[path, blob-id]` pair for each source file the build compiled. Plus the platform identity: the machine, the kernel revision and configuration hash, the device tree hashes, the layer content hashes, the text of the kas configuration, and a mark on the debug-kernel image. A build section outside the identity records the state of each layer checkout and the hash of each file the components installed. |
 | **The artifact** | `releases/v<version>/acceptance.json` (with `acceptance.md`), committed to the `forgefirm` repository and attached to the GitHub release | The export of forgetest. For each catalog test: the PASS that counts, the fingerprint it ran under, and whether it was inherited. Self-hashed. |
 | **The gate** | `scripts/acceptance-gate.py`, called by `scripts/release.sh` | Computes the fingerprint of each test again, from the manifest in the release rootfs. Requires that the recorded PASS agrees. |
 
-The manifest is content-defined. `scripts/manifest-from-tree.py` computes
-the byte-identical manifest on a workstation, from the recipe pins. Thus the
-identity does not depend on the commit or the dirty state of a checkout. The
-dev image and the release image come from the same tree in one `bitbake`
-run, so their manifests have the same identity.
+The manifest is content-defined. A component's entry lists what its build
+compiled: the tracked files as the working tree holds them, and the
+untracked files that the checkout's own `.gitignore` files do not ignore,
+each as a git blob id, submodules included. A local exclude file hides
+nothing from a build, so it hides nothing here. A clean checkout lists
+exactly the ids of its commit, so `scripts/manifest-from-tree.py` computes
+the same lists on a workstation, from the recipe pins. A working tree that
+differs from its commit marks the entry `dirty`, and a build from a local
+checkout (`externalsrc`) marks it `local_source`
+([Build one component](building.md#build-one-component)). The dev image and
+the release image come from the same tree in one `bitbake` run, so their
+manifests have the same identity.
 
 ## The catalog
 
@@ -122,9 +129,11 @@ fingerprint is F. The same code computes it on the board and in the gate.
 The consequences:
 
 - A change to a covered file invalidates exactly the tests that cover it.
-- A platform change (the kernel, the device tree, the content of a layer)
-  invalidates everything. Layer content is each file under `meta-forgefirm`,
-  `meta-glowforge-bsp`, and `meta-openglow-core`, with three exceptions:
+- A platform change (the kernel, the device tree, the content of a layer,
+  the kas configuration) invalidates everything. Layer content is each file
+  under `meta-forgefirm`, `meta-glowforge-bsp`, and `meta-openglow-core`
+  that the checkout's own `.gitignore` files do not ignore, with three
+  exceptions:
   documentation (`*.md`), the component pin files, and the release version
   file (`forgefirm-release.inc`, which carries `FORGEFIRM_RELEASE` and
   nothing else). All three are metadata rather than platform content: the
@@ -137,11 +146,27 @@ The consequences:
   that moves with it. A pin bump
   is the change of the component, and the component entry already carries
   it file by file. Thus it invalidates the tests that cover the component,
-  not the bench. A change in a recipe body is layer content, and it
+  not the bench. The build stops on a pin file or a version file that
+  assigns anything else. A change in a recipe body is layer content, and it
   invalidates everything. That includes build flags, patches, configuration
   fragments, init scripts, and a third-party pin with no manifest entry. A
   pin written into a recipe body instead of its pin file also invalidates
   everything; that is the safe direction.
+- The build variables outside the recipes are hashed as the kas
+  configuration: the text of each file under `kas/` in the `forgefirm`
+  tree, the lock file left out (the platform already carries what its
+  commits pin: the upstream layers' revisions and the content of
+  `meta-openglow`). Any
+  `local_conf_header` line is a platform change: an `IMAGE_INSTALL`, a
+  `PACKAGECONFIG`, a compiler flag, the thread count. The upstream layers
+  (poky, meta-openembedded, meta-freescale, meta-freescale-distro) enter by
+  revision. What no manifest hashes, a release refuses: a
+  `build/conf/site.conf` or `auto.conf`, a repository kas takes from a local
+  checkout, and an upstream layer checkout that differs from its commit
+  ([Release flow](release-flow.md#the-pipeline-scriptsreleasesh)). A kernel
+  configuration change also moves the kernel entry's `@config`, which the
+  tests that cover `linux-fslc` fingerprint. The debug-kernel image marks
+  its platform `kernel_debug`, so every fingerprint on it is its own.
 - A change to the own text of a test invalidates the earlier passes of that
   test and no other. A change to shared text invalidates every test in that
   module, every test in a module whose shared text imports it, and every
@@ -163,15 +188,113 @@ For each test, in this order:
 
 1. A PASS in the open campaign, with the current fingerprint, satisfies it.
 2. Otherwise, if the test is not core, the tool looks for the newest PASS in
-   the history with the current fingerprint. A PASS newer than the last
-   invalidate-all is **inherited**. Its origin (run time, image, campaign)
-   is kept and exported.
+   the history with the current fingerprint that was earned on its pins as
+   built (below). A PASS newer than the last invalidate-all is
+   **inherited**. Its origin (run time, image, campaign) is kept and
+   exported.
 3. Otherwise the test is **required**. The reason is `always`,
-   `never-passed`, or `domain-changed`.
+   `never-passed`, `domain-changed`, `failed-since` (a FAIL newer than the
+   last PASS), or `not-as-built` (it passed on this fingerprint only on a
+   build that was not its pins as built).
 
-**Release authorized** means: a campaign is open, and each catalog test is
-satisfied. There is no SKIP. A test that the bench cannot run means that the
+**Release authorized** means: a campaign is open, each catalog test is
+satisfied, and each PASS that satisfies one was earned on its pins as
+built. There is no SKIP. A test that the bench cannot run means that the
 release cannot be authorized. That is a catalog change, not a skip.
+
+**A PASS is bound to what ran.** The fingerprint comes from the manifest,
+which names the sources of the build, not the files on the machine. Every
+result therefore carries a verdict (`provenance` in the record; the code is
+`forgetest/forgetest/provenance.py`), checked before the run and again after
+it, and the campaign record carries the one taken when it opened, with the
+hash of each component program that runs. The verdict is clean only when:
+
+- the manifest says the build is of its pins: no component marked `dirty`
+  or `local_source` (the acceptance tool's own entry included, which is
+  marked when its sources in the `forgefirm` checkout differ from their
+  commit), no layer checkout and no kas configuration that differs from its
+  commit, and not the debug kernel;
+- the files are what the build installed: each file a component installed
+  and each file under `/boot` (the kernel, the device tree, the boot
+  environment) has the hash the manifest's build section recorded for it,
+  and no listed directory carries a name the image did not put there. The
+  listed directories are those that hold one of those files, the top of the
+  root, the Python library and its `site-packages`, and the module loader's
+  configuration, so a `.pth`, a `sitecustomize.py`, a bytecode file beside a
+  source, an `/etc/ld.so.preload`, a user site under `/.local` and a
+  module's options file each show;
+- the kernel is what the build made: the running kernel's release and build
+  ID are the image's, every loaded module is one the image carries, with
+  the build ID it was built with, and a component's module (`glowforge`)
+  keeps the parameters the check first read;
+- what runs is what the build installed: every process runs a program the
+  image carries (the build section names every program and shared object
+  of the rootfs), from the read-only root and not a file deleted while it
+  runs, and a component's program is the installed file; a shell's or
+  Python's script is one the image carries (a component's file counts
+  whatever its mode), read as the shell reads its arguments: busybox's
+  `busybox sh` form, and an option's value (`-o errexit`) skipped. Python
+  runs a module (`python3 -m`) only of a component's, from a working
+  directory that holds nothing Python would import ahead of the image (a
+  module, or a package with an `__init__`; forgetest's bare data directory
+  in `/data` is neither), and no code from its command line (`-c`) or its
+  input. Every executable mapping is code the image carries; and no
+  process carries a variable that changes what runs: any override or test
+  hook a component or the acceptance tool reads (`FORGECTRL_GRBL_BIN`,
+  `GF_PULSE_DEV`, the `GFCOOL_*` thresholds, the controller's `GFSINK_*`
+  knobs, `FORGECTRL_HOST_TEST` and its hooks, `FORGECTRL_URL`), or the
+  loader's and Python's search paths and directories (`LD_PRELOAD`,
+  `PYTHONPATH`, `PYTHONPYCACHEPREFIX`, `PYTHONPLATLIBDIR`). `SUBSTITUTES`
+  names them, and a host test holds it to every variable the pinned
+  components read. `GFSINK` passes only at the value forgectrl gives the
+  controller, the pulse device. A process that execs while it is read is
+  read again, as what it became. An extension package's processes, under
+  the pool accounts, are data, not the image; a campaign's machine runs
+  none of the operator's;
+- the root filesystem is mounted read-only; no mount covers a path the
+  build section records (a bind mount over the manifest, an installed file,
+  a program or a listed directory, or a mount above one); and the manifest
+  is the image's own `/etc/forgefirm-manifest.json`, not another file named
+  with `FORGETEST_MANIFEST` or `--manifest`.
+
+The build reads its own record back: the image check compares each listed
+directory and each recorded hash with the ext4 it made, and stops the build
+on a difference, so a pins-only image reads clean on the machine.
+
+The checks are taken before each run and after it, and the campaign's when
+it opens. What they cannot see:
+
+- a program that both starts and ends between two checks, except through
+  what it leaves: a variable in the environment of the process that
+  started it, or a file changed under it;
+- a file the image carries that is neither a component's, nor under
+  `/boot`, nor a program or shared object, edited in place or under a bind
+  mount of its own: a Python module of the standard library or of a
+  third-party package, a data file. A third-party program or library
+  replaced in place, under its own path, is run as a file the image
+  carries; its content is not compared;
+- what a shell runs from its command line (`sh -c`, which the image's own
+  wrappers use) or from its input (an operator's login shell), and a file
+  it reads with `.`: what it starts is checked as a process of its own,
+  its own code is not;
+- a process in a mount namespace of its own, which sees other files at
+  the paths the check reads;
+- the kernel command line. The boot environment the image carries
+  (`uEnv.txt`) is hashed, but U-Boot's own environment is outside the
+  image, so a module parameter given there (`glowforge.heater_lease_ms`)
+  is the value the check first reads, and so is one a module reloaded
+  before the acceptance tool starts was given;
+- the reference itself: the manifest on the machine can be edited under a
+  remount, and the release builds its images again, so their manifests'
+  bytes (the dev image's version string is its build time) cannot be
+  compared with the one the campaign was judged against. That takes a
+  deliberate edit of the record, not a deploy.
+
+A result whose verdict is not clean still shows on the page and satisfies
+its test in its own campaign. It is never inherited, it never
+authorizes, and the gate refuses it. A hot-deployed binary, a bind mount, a
+build from a local checkout, and the debug image are all bench work: the
+campaign that authorizes a release runs on the pins-only image, as built.
 
 **Invalidate all** (in the page footer, with a reason) records that the
 bench itself changed. Examples: a new tube, a driver swap, cable work, a
@@ -183,8 +306,9 @@ bench, or one whose `/data` was wiped, starts with a full campaign.
 
 ## Run a campaign
 
-1. Boot the dev image (`forgefirm-image-dev`) on the bench, after a power
-   cycle (see "The baseline"). Open `http://<machine>:8090/`.
+1. Boot the dev image (`forgefirm-image-dev`) of the pins-only build on the
+   bench, as built, after a power cycle (see "The baseline"). Open
+   `http://<machine>:8090/`.
 2. Read the banner. It shows the image, the manifest identity, and *Release
    authorized*. Tests marked **required** must run. Tests marked
    **inherited** do not.
@@ -492,6 +616,9 @@ The gate requires:
 - the catalog in the tree identical to the catalog of the artifact;
 - for each test, a recorded PASS whose fingerprint equals the one
   recomputed from the release manifest;
+- each recorded PASS earned on its pins as built, whether it was inherited
+  or not: the release is a build of its own, so a PASS whose verdict is not
+  clean, or that carries none, speaks for it no more than for another;
 - inherited results not core, and newer than the invalidate epoch.
 
 Any problem stops the script before the signature.

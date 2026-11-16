@@ -25,7 +25,8 @@ file.
 | `recipes-devtools/python/python3-gfhardware-pin.inc` | `meta-glowforge-bsp` |
 | `recipes-devtools/python/python3-gfutilities-pin.inc` | `meta-openglow-core` |
 
-The image manifest keeps `*-pin.inc` out of the layer content hash. Thus a
+The image manifest keeps `*-pin.inc` out of the layer content hash, and the
+build stops on a pin file that assigns anything but `SRCREV` and `PV`. Thus a
 pin bump changes the acceptance fingerprint of that component only. It makes
 the acceptance tests that cover the component necessary again, not the full
 bench. A pin in a recipe body also builds, but it counts as a platform
@@ -115,7 +116,8 @@ committed. Refresh it only when you decide to.
 2. Check that `kas/forgefirm-glowforge.yml` takes `meta-openglow` from its
    pinned-remote block, as committed, and not from the commented
    local-sibling form, and that the lockfile names the `meta-openglow`
-   commit the release builds.
+   commit the release builds. The pipeline refuses the local-sibling form,
+   and a layer checkout that differs from its commit.
 3. Refresh `kas lock`.
 4. Tag `forgefirm` with `v<version>`. The release version belongs to ForgeFIRM
    alone: the components (`forgectrl`, `grblHAL-glowforge`,
@@ -125,7 +127,10 @@ committed. Refresh it only when you decide to.
    itself (below).
 5. Commit the acceptance artifact that the bench exported for this image, as
    `releases/v<version>/acceptance.json` and `acceptance.md`. There is one
-   directory for each release.
+   directory for each release. Its campaign runs on the pins-only dev image
+   of this build, as built: no PASS earned on a local-source, dirty,
+   hot-deployed, or debug-kernel build counts
+   ([Acceptance](acceptance.md#campaigns)).
 6. Make sure this site is current for the release and pushed (the currency
    rule, on [Contribute](contributing.md)). The pipeline tags it, and it
    refuses a documentation checkout with uncommitted changes.
@@ -181,7 +186,13 @@ beside the assets, not uploaded as one); otherwise GitHub generates them.
 The gates:
 
 - **The repository state.** The build tree must be a clean git checkout: a
-  dirty tree stops the script. With `--publish`, a HEAD commit that is not
+  dirty tree stops the script. Where the build reads (`meta-forgefirm/`,
+  `kas/`, `forgetest/`, `scripts/`) so does an untracked file that only a
+  local exclude (`.git/info/exclude`, a global excludes file) hides, since
+  bitbake reads every file its globs match, and so does a tracked file
+  marked skip-worktree or assume-unchanged, whose edits `git status` does
+  not report. A tool's output elsewhere in the checkout, hidden the same
+  way, is read by nothing and stops nothing. With `--publish`, a HEAD commit that is not
   its upstream's (a commit not pushed, an empty one included) and a build
   tree that is not a git
   checkout (an rsynced copy) each stop it too, so a published release is
@@ -190,6 +201,22 @@ The gates:
   exist in the build tree and name HEAD: the release is attached to that
   tag, and `gh release create` runs with `--verify-tag`, so it makes no tag
   of its own.
+- **The build's inputs.** The build configuration is the kas files and
+  nothing else: a `build/conf/site.conf` or `build/conf/auto.conf`, which
+  bitbake reads and no manifest records, stops the script. Every repository
+  that `kas dump` names, this one aside, must come from its `url` at a
+  commit the lock file names: a repository with no `url` (the commented
+  local-sibling form of `meta-openglow`) stops it.
+- **Built from its pins.** After the build, the manifest of each rootfs
+  must record no component built from a local checkout or from a working
+  tree that differs from its commit, no layer checkout and no kas
+  configuration that differs from its commit, and no debug kernel
+  ([Acceptance](acceptance.md#campaigns)). The manifest records those
+  states when an image is made, and committing a change unchanged moves no
+  task signature, so the release build removes the two images' and the
+  acceptance tool's shared state first (`bitbake -c cleansstate
+  forgefirm-image forgefirm-image-dev forgetest`) and makes them again
+  from the checkout as it stands.
 - **The version contract.** `<version>` must equal `FORGEFIRM_RELEASE` in
   `forgefirm-release.inc`, `/etc/forgefirm-version` in the built rootfs
   (`v<version>`), the `.fw` meta-version, and the release tag `v<version>`.
