@@ -123,6 +123,9 @@ homing session; there is no hunt outside one.
   It is the one part of GRBL mode that needs the service, and an internet
   connection.
 - **The lid closed**, for the motion and for the camera captures.
+- **An upstream coolant sensor that reads.** The session's moves are motion
+  actions of the cloud client, which refuses one while that sensor gives no
+  reading ([Cloud mode](cloud-mode.md#header-enforcement)).
 - **The head accelerometer**, as the motion witness.
 
 ### The position after a home

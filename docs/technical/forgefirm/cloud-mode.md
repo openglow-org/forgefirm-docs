@@ -466,6 +466,20 @@ Thermal policy is the cooling engine's, on purpose: it runs its own coolant
 ceiling and critical line, airflow gates, emission
 witness, and silence timeout, and a remote service can tighten those limits
 for a job and never loosen them ([The cooling engine](cooling-engine.md)).
+The client applies no coolant temperature limit of its own. For the
+coolant, it refuses a print, a motion, or a hunt's pulse file before it
+starts only when the upstream sensor gives no reading. The client takes
+these as no reading: a count of 0, a count of 1023 or more (the converter's
+10-bit rail, or a count past it, which the 16-bit attribute can carry), a
+value under 0 °C, and a value over 100 °C. By the circuit, an open or
+unplugged sensor reads at or near the rail (1023 is about -3.5 °C), and a
+loop under 0 °C is not fit to run either. A shorted sensor reads 0 or a few
+counts over it, which convert to hundreds of degrees (3 counts is about
+371 °C); 100 °C is 30 °C over the critical line's highest setting. The
+refusal's log line names the case and the raw count. A hunt references the
+lens before the check and steps its lens offset (`MOTION.Z_HOME_OFFSET`, 0
+by default) after it, whatever the sensor reads. The conversion is on
+[Sensors](../machine/sensors.md#coolant-temperature-picwater_temp_1-picwater_temp_2).
 
 **The body is checked on its way to the ring.** A stream must carry a laser
 power byte before its first FIRE byte, because the kernel resets the duty to
@@ -526,7 +540,7 @@ The operator's procedure for the credentials and the panel fields is on
 
 | Where | Keys |
 |---|---|
-| `/data/forgefirm/gfhome.conf` (seeded from `/etc/gfhome.conf.sample`) | `SERVICE.*` (server and status URLs, and `USER_AGENT`: the User-Agent the service sees, default `ForgeFIRM/<version>` with the version from `/etc/forgefirm-version`), `FACTORY_FIRMWARE.CHECK` / `STATUS_FILE`, `FORGECTRL.URL`, `LOGGING.SAVE_PULS` / `SAVE_SENT_IMAGES` (both default off) and `LOGGING.CAPTURE_DIR` (default `/data/forgefirm/captures/<app>`), `MOTION.*` (including `WARM_UP_DELAY` and `COOL_DOWN_DELAY`), `THERMAL.*`. |
+| `/data/forgefirm/gfhome.conf` (seeded from `/etc/gfhome.conf.sample`) | `SERVICE.*` (server and status URLs, and `USER_AGENT`: the User-Agent the service sees, default `ForgeFIRM/<version>` with the version from `/etc/forgefirm-version`), `FACTORY_FIRMWARE.CHECK` / `STATUS_FILE`, `FORGECTRL.URL`, `LOGGING.SAVE_PULS` / `SAVE_SENT_IMAGES` (both default off) and `LOGGING.CAPTURE_DIR` (default `/data/forgefirm/captures/<app>`), `MOTION.*` (including `WARM_UP_DELAY` and `COOL_DOWN_DELAY`). No `THERMAL` key is read: the coolant limits are the cooling engine's. |
 | `/data/forgefirm/forgefirm.conf` (managed from the forgectrl UI) | `controller_mode` (`grbl` / `cloud`, read by the forgectrl supervisor, which spawns exactly one controller at boot and on every mode switch; the init scripts defer to it), `homing_mode`, identity overrides `gf_serial` / `gf_password` (a serial override re-derives the hostname), the pause pair `cloud_pause_backtrack_ticks` / `cloud_resume_lead_ticks`, the cooling-hold bound `cloud_hold_max_s`, the download guards `pulse_warn_threshold_bytes` / `pulse_reject_threshold_bytes` (bytes of compressed body held in memory, unset = 32 MiB warn and 128 MiB refuse, 0 lifts either), and the log levels `log_gfcloud_disk` / `log_gfcloud_remote` and `log_gfhome_*` (each `off`..`debug`; read at process start, so applied at reboot). |
 
 ### The gfutilities configuration file
@@ -555,7 +569,7 @@ is supported within a section.
 | | `material_thickness` | Selects which canned head image to return. |
 | `[LOGGING]` | `file`, `level`, `console_level` | Log file path and log levels (the example's handlers). |
 | | `save_puls`, `save_sent_images`, `dir` | Optional debug captures of downloaded pulse files and uploaded images, written under `dir` (both off by default). |
-| `[THERMAL]`, `[MOTION]` | | Additional tunables read from the config file. |
+| `[MOTION]` | | Additional tunables read from the config file. |
 
 ### The machine credentials
 
