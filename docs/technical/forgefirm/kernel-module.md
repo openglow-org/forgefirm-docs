@@ -925,8 +925,8 @@ design. The factory runs 22, 5 at hold.
 In service forgectrl is the only writer of this group: the cooling engine,
 and the coolant flow watch, which borrows the heater when an owner turns it
 on ([Cooling engine](cooling-engine.md#coolant-flow)). Bench tools write
-the heater for their drills: `critical_tier_drill.py` and `offset_probe.py`
-(each turns the flow watch off for its run), and the dead-man drill of
+the heater for their drills: `critical_tier_drill.py` (it turns the flow
+watch off for its run), and `offset_probe.py` and the dead-man drill of
 `platform_drills.py`, with forgectrl stopped
 ([The bench](../../developers/bench.md)).
 
