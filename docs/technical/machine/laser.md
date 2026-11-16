@@ -42,9 +42,10 @@ Both controllers obey them:
 1. **Power before fire.** Starting a program resets the duty to about 100 %,
    so a stream must set power before its first fire bit. Otherwise the first
    pulses would fire at full power.
-2. **No two power bytes in a row.** The playback script applies the first of a
-   run of power bytes and discards the rest, so power changes are spaced by at
-   least one step byte.
+2. **No two power bytes in a row.** The playback script applies one power
+   change per tick and discards a second power byte in the same tick
+   ([power bytes](../forgefirm/pulse-feeder-contract.md#power-bytes)), so
+   power changes are spaced by at least one step byte.
 3. **End dark.** Every stream ends with fire clear; the end-of-data backstop is
    the safety net, not the mechanism.
 

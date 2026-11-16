@@ -160,7 +160,17 @@ Write, ASCII, -268435455 to 268435455
   steps with the laser held off, re-enable the laser at that byte, and
   continue the program normally. The hold and the release are the SDMA
   script's own (a mask it applies to every word it writes and clears at
-  the waypoint byte), so the lead is exact to the byte.
+  the waypoint byte), so the lead is exact to the byte. The lead must
+  outlast the acceleration: a lead shorter than the bytes the resume plays
+  below `step_freq` is refused with ERANGE before anything about the run
+  changes, because a shorter one puts the program's FIRE bytes on the path
+  below the commanded speed, at 900 Hz first. The acceleration starts at
+  900 Hz and gains `ramp_rate` / 100 every 10 ms until it reaches
+  `step_freq`; each 10 ms interval counts its bytes whole. At the 10 kHz
+  print tick and the default `ramp_rate` that is 424 bytes; at a 28160 Hz
+  tick, 3091. The count is in bytes at one byte per tick: a power byte in
+  the lead plays in the same tick as the step byte after it, so a lead
+  that holds power bytes ends sooner than its count.
 - **Zero:** accelerate forward, continue the program without re-enabling
   the laser.
 
@@ -253,9 +263,14 @@ with a large margin.
 A power byte sets the laser PWM duty (7-bit, written raw into PWMSAR; full
 range at the ~40 kHz carrier). Two rules:
 
-- **Consecutive power bytes are dropped.** Only the first of a run of power
-  bytes applies; the rest are consumed without effect (one power change per
-  non-power byte). Interleave a step byte between power changes.
+- **One power change per tick.** A power byte applies its duty and plays in
+  the same tick as the byte after it. A power byte that follows it in that
+  tick is consumed without effect and ends the tick; the next tick starts
+  afresh, so in a run of power bytes the first, third, fifth and so on
+  apply. Runs of power bytes are allowed; to be sure a change applies, put
+  a step byte between power changes. Running forward, a tick therefore
+  plays at most two bytes: a power byte with the byte after it, or two
+  power bytes, the second dropped.
 - **Every run started without preserve_power (the plain `run` attribute)
   resets the duty to about 100 %.** A stream must send its first power byte
   before its first laser-on byte, or the first pulses fire at full power.
@@ -314,7 +329,9 @@ for the distance available, ask for no more than that (a longer request is
 refused, not shortened), and lead the laser back on over the ground the
 backward run retraced. Topping the ring up between the read and the
 `resume` write can shorten the answer, so treat an -EPERM there as "read it
-again or hold where you are", not as a fault.
+again", not as a fault. The lead must cover the acceleration (see
+`resume`), so a pause whose history is shorter than that cannot resume lit:
+end the program there instead.
 
 ### Recommended feeder shape
 

@@ -83,9 +83,14 @@ emission the hardware would not allow.
   never restores the FIRE drive while a run or ramp is in flight. Only run
   start does, and only if no holder holds and the line reads unlocked at
   that moment; nothing in the driver writes the GPIO data register while
-  the script runs. A resume's laser-off lead is the script's own doing: it
-  masks the laser bits out of every word it writes until the waypoint
-  byte, then clears the mask itself.
+  the script runs. The script sets each byte's laser bits before that
+  byte's first GPIO write, so every word it writes carries the byte being
+  played, never the byte before it: a run started after a stop on a lit
+  byte starts dark unless its own first byte is lit. A resume's laser-off
+  lead is the script's own doing too: it masks the laser bits out of every
+  word it writes until the waypoint byte, then clears the mask itself, and
+  the module refuses a lead shorter than the resume's acceleration
+  ([`resume`](pulse-feeder-contract.md#resume)).
 - **Charge pump only while running.** The 200 ms retrigger starts with the
   run, and the callback returns without rearming as soon as the state leaves
   `running` (stop, halt, fault, underrun). The stop, disable, and unload pin

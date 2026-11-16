@@ -367,14 +367,62 @@ buffered at once, not how long a job may be (below).
       back on 50 ticks before the point the pause stopped at, over ground
       the job already cut, and that is the invariant the client keeps: the
       retrace is sized to `cnc/max_backtrack`, the history the ring still
-      holds, and the lead follows it down. A pause in a print's first
-      moments therefore retraces a little and leads a little, rather than
-      failing; a live-fed print pauses exactly like a preloaded one, because
-      the ring's retained gap is history whether the job was preloaded or is
-      being fed. The laser latch stays unlocked and the armed window open
-      through the pause (HV_ENABLE drops by itself when the stream stops,
-      and the resume lead covers its re-arm); lid, interlock, or a service
-      cancel while paused cancel the job from where it stands. A cooling
+      holds, and the lead follows it down. The lead covers the resume's
+      acceleration, which the client computes from `cnc/step_freq` (the
+      print's tick) and `cnc/ramp_rate` as the kernel does (424 ticks at
+      10 kHz and the kernel's default ramp, 3091 at a 28160 Hz print tick;
+      the kernel refuses a shorter lead,
+      [`resume`](pulse-feeder-contract.md#resume)), plus one ramp interval
+      at the step rate (100 ticks at 10 kHz, 282 at 28160 Hz) for a last
+      ramp update that runs late. That minimum is in ticks, and the kernel
+      counts the lead in bytes: a power byte plays in the same tick as the
+      step byte after it, so the client counts the lead in step bytes. The
+      feeder counts the power bytes of everything it writes, per 256 bytes
+      of the job, and the lead from where the resume starts is lengthened
+      until the step bytes in it cover the minimum, a block's power bytes
+      taken to come first in it; with no count, the lead is twice the
+      minimum: the engine plays at most two bytes in one tick, a power
+      byte with the byte after it, or two power bytes, the second dropped.
+      The retrace is sized to hold that lead and the overlap (with no
+      reading of `cnc/max_backtrack`, the kernel refuses an ask longer
+      than the history), and the lead is sized again on the window the
+      resume really plays once the backward run has ended. That window
+      starts a deceleration tail behind the one the retrace was sized on;
+      where it needs more than was retraced, one more backward run, dark
+      like the first, for the shortfall and the overlap, makes the room,
+      and the lead is sized again on the window it leaves. There is never
+      a third. Past 4 GiB of
+      payload the engine's 32-bit byte counter is unwrapped against the
+      feeder's own count of what it wrote. A last update later
+      than one whole interval relights in the last ramp interval: 96 % of
+      speed at the kernel's default ramp; at the ramps the GRBL controller
+      leaves (250000 and 500000 Hz/s), 92 % at 28160 Hz, and 59 to 84 % at
+      10 kHz where the minimum sets the lead. The beam never comes back on
+      past where a lead of everything the first backward run retraced would
+      end. A pause in a print's first moments therefore retraces a little
+      and leads a little; one whose history is shorter than the lead, whose
+      backtrack is refused, on two reads of the history, whose resume
+      window still needs more than was retraced after the extra backward
+      run (or whose history cannot hold that run), or whose tick cannot be
+      read, cancels the print at the pause, before anything is asked of the
+      operator. A pause key stored outside 500 to 30000,
+      or one that is not a number, is ignored and its default used, as the
+      control panel shows it unset. A live-fed print pauses
+      exactly like a preloaded one, because the ring's retained gap is
+      history whether the job was preloaded or is being fed. The latch is
+      locked for the stop and the backward run and unlocked again once the
+      retrace is over and the kernel idle, so FIRE stays high-impedance
+      through both; the lock spends the press that paused the print, and
+      the press that resumes it is taken after the unlock (a press made
+      during the stop and the retrace does not count). While the kernel
+      refuses that unlock (the cooling engine holds its own lock), the print
+      waits paused as under a verdict's lock: the button dark, a press
+      resuming nothing, and the unlock tried again while the verdict is
+      clean (`resume_ok` with `fire_ok`). The armed window
+      stays open through the pause (HV_ENABLE drops by itself when the
+      stream stops, and the resume lead covers its re-arm); lid, interlock,
+      or a service cancel while paused cancel the job from where it stands.
+      A cooling
       verdict that locks the latch under the pause puts the button out; a
       press then resumes nothing (it turns the pause into the verdict's
       hold). The lock is released once the verdict permits fire again, the
@@ -388,7 +436,13 @@ buffered at once, not how long a job may be (below).
       an underrun, a position no longer trusted, and a job that cannot be
       picked back up. Thirty seconds of that is enough to stop the machine
       cleanly and retrace, which is done while there is still history to
-      retrace over. If the feed moves again within a minute the job resumes
+      retrace over; at a print tick slow enough that one 256 KiB chunk takes
+      longer than that to drain (under about 9.6 kHz), the bound is 1.1
+      times the chunk's drain time, so a healthy feeder waiting for room is
+      never taken for a stalled one. The watchdog leaves a job held on the
+      cooling verdict alone (the engine is idle there and cannot run the
+      ring dry) and starts over when that hold resumes. If the feed moves
+      again within a minute the job resumes
       over ground it already cut, seam hidden, `print:paused` and
       `print:resumed` reporting it exactly as the button pause does; if it
       does not, the job is canceled rather than left stopped in the

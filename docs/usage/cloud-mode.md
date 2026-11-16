@@ -207,7 +207,9 @@ to the service as a failed action, so it resolves rather than hanging.
   instead of starting cold and leaving a mark. Both distances are settings on
   the GF Cloud tab, at the factory's own values
   ([Factory firmware](../technical/machine/factory-firmware.md#pause-cancel-and-park-in-the-factory)).
-  Motions and hunts do not pause.
+  The beam comes back on once the head is back up to speed, with a small
+  margin, so a print paused in its first moments, before it has cut far
+  enough for that, is canceled instead. Motions and hunts do not pause.
 - **The cooling engine can pause a print too.** A hold from it (coolant
   over the ceiling, for one) pauses
   the print the same way, laser off, and the button goes dark; pressing it
