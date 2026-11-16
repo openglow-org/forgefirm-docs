@@ -286,6 +286,20 @@ the factory's head crash detector:
   `i2c-dev`: `IG_SRC1` polls at about 166 Hz while `st_accel` raw reads keep
   working.
 
+The registers and bits ForgeFIRM's crash watch relies on, from the part's
+register map:
+
+| Register | Address | Fields |
+|---|---|---|
+| `WHO_AM_I` | 0x0F | Reads 0x41 on the LIS2HH12. |
+| `CTRL1` | 0x20 | Output data rate in bits 6:4 (000 is power-down, 110 is 800 Hz), BDU bit 3, the Z, Y and X enables in bits 2:0. 0x6F is 800 Hz, BDU on, all three axes. |
+| `CTRL4` | 0x23 | Full scale in bits 5:4: 00 is ±2 g, 10 is ±4 g, 11 is ±8 g. |
+| `CTRL7` | 0x26 | LIR2 bit 3 and LIR1 bit 2 latch the IG2 and IG1 sources: an event stays in its source register until a read of that register, and the read clears it. |
+| `IG_CFG1`, `IG_CFG2` | 0x30, 0x36 | The axis enables: XHIE bit 1 (an X high event) and YHIE bit 3 (a Y high event). |
+| `IG_SRC1`, `IG_SRC2` | 0x31, 0x37 | IA bit 6 (an event is latched), XH bit 1 and YH bit 3 (its axes). |
+| `IG_THS_X1`, `IG_THS_Y1`, `IG_THS_Z1`, `IG_DUR1` | 0x32 to 0x35 | IG1's per-axis thresholds and its duration. |
+| `IG_THS2`, `IG_DUR2` | 0x38, 0x39 | IG2's one threshold, shared by the axes it enables, and its duration. |
+
 For scale: normal commanded motion reads under 0.2 g, and a rail strike reads
 1.8 g and up, so the factory's roughly 2 g band sits where it should.
 

@@ -721,8 +721,22 @@ The engine runs the physical-evidence witnesses at its 1 Hz tick.
   cloud homing read the accelerometer through `st_accel` in unarmed sessions,
   and the armed watch owns the part's ODR and full scale (`st_accel` leaves it
   powered down between one-shots; the watch sets 800 Hz and ±4 g, re-asserts
-  them every poll, and restores what it found on disarm). A head that fails
-  three polls in a row stands the watch down for the session, said once.
+  them every poll, and restores what it found on disarm; a disarm the bus
+  cuts short with a lost write is finished by the next one, or at the
+  daemon's stop when the bus answers). A head that fails
+  three polls in a row, or that cannot be opened or armed when the window
+  opens, stands the watch down for the session, said once; the next session
+  tries again.
+  The watch owns the part's bus handle: it claims it at its first armed
+  window and keeps it. The setup checks that use the part (Sensors, Motion,
+  and the Lens travel finder) borrow it, never while the watch is armed,
+  and a window that opens during a check takes the part from it. A Sensors
+  check reports `accel_watched: true` only when it watched the part for its
+  whole ten seconds. Run while the watch is armed, it leaves the
+  accelerometer alone and reports `false`; when a window takes the part
+  partway, it reports `false` and keeps the events it saw. So a check never
+  reads a source register the watch is waiting on, never turns its
+  generators off, and never closes its handle.
   A `BUMP` whose watch stands down, with the armed window closing or the
   head not answering, ends with the watch and waits for the acknowledgment
   ([The operator's attention](#the-operators-attention)): nothing polls
@@ -730,7 +744,8 @@ The engine runs the physical-evidence witnesses at its 1 Hz tick.
   on to its session's end.
   `/cool/status` carries the watch state as
   `accel_watch: off | watch | armed | alert | ALARM` (`off` = the part
-  absent or not answering; `watch` = thresholds set, window not armed).
+  absent or not answering, for the session; `watch` = thresholds set,
+  window not armed).
 - **Telemetry.** `cnc/faults` transitions to nonzero during a run window
   are warned. What every sensor read through a job, the chassis, SoC die
   and supply temperatures and `pic/hv_current` (the only live HV telemetry)
