@@ -286,16 +286,20 @@ Rasters hold their tonality down to about 14 pulse slots per pixel, which is
 recovers the levels, with no visible dither pattern.
 
 **The laser latch.** The driver keeps the kernel's laser latch locked except
-inside an operator-armed job window, and the kernel relocks it whenever the
-pulse device is closed ([The kernel module](kernel-module.md)). The latch
-has one writer in the process: every lock and unlock goes through the stream
+inside an operator-armed job window, and the kernel relocks it at the final
+close of the pulse device ([The kernel module](kernel-module.md#laser_latch)).
+The driver writes the controller's hold, `cnc/laser_latch`, and has one
+writer for it in the process: every lock and unlock goes through the stream
 engine, which records which way this process last wrote it. A write that
 fails is tried three times, 10 ms apart. A lock that still fails is a stream
 fault (the window closes, the homing anchor drops, the job alarms), and an
-unlock that fails refuses the arm. A run start unlocks only a lock this
+unlock that fails refuses the arm. While the cooling engine holds its own
+lock the kernel refuses every unlock: that one is not retried, and the arm
+is refused with words that say so. A run start unlocks only a lock this
 process wrote inside an open window with the fire gate open; a lock it did
-not write, the cooling engine's fail tier, is never undone: the job plays
-dark and the verdict closes the window. Locking the latch also sets the
+not write (the supervisor's, or the cooling engine's, which locks the
+controller's hold with its own) is never undone: the job plays dark and the
+verdict closes the window. Locking the latch also sets the
 hardware button latch, which only a press taken with the lock released
 clears ([The safing chain](../machine/safing-chain.md#logic)), so every lock
 the software writes costs a new press by construction. The hardware safety

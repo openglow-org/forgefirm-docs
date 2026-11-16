@@ -53,8 +53,8 @@ reference is on [the kernel module](../forgefirm/kernel-module.md)).
 | Net | SoC pin | Driven by | Effect |
 |---|---|---|---|
 | CHG_PUMP | GPIO3_24 (F22, `charge-pump-gpio`) | `glowforge.ko`: one 0→1→0 pulse at run start, then every 200 ms from a soft hrtimer **only while `state == running`**; forced low on stop, disable, unload and kernel panic | Retriggers U1-1 (t_w = 454 ms, so a 200 ms feed holds Q solidly high and one missed pulse is tolerated). No edges → Q falls 0.45 s after the last pulse → HV_ENABLE drops with it |
-| LATCH_RESET | GPIO1_07 (R3, `latch-reset-gpio`, init HIGH) | `cnc/laser_latch` (1 = lock). Also drives the FIRE line to high impedance while locked | Into U32 with lid-open; SETs the button latch → LASER_ON blocked until the next button press |
-| INTERLOCK_RESET | GPIO4_05 (P5, `interlock-latch-reset-gpio`, init HIGH) | `glowforge.ko`: high whenever the remote-interlock loop reads open, or until a switch device reporting the loop has attached; low only while an attached device reports it closed (in-kernel input handler on the gpio-keys switch, EV_SW code 5). Read back as `interlock_latch_reset` / `interlock_circuit` bit 4 | SET input of the interlock latch → LASER_ON blocked in hardware while the loop is open |
+| LATCH_RESET | GPIO1_07 (R3, `latch-reset-gpio`, init HIGH) | `glowforge.ko`: high while either holder of the laser latch holds, the controller (`cnc/laser_latch`) or the cooling engine (`cnc/laser_latch_cooling`), 1 = lock ([the holder rules](../forgefirm/kernel-module.md#laser_latch)). Also drives the FIRE line to high impedance while locked | Into U32 with lid-open; SETs the button latch → LASER_ON blocked until the next button press |
+| INTERLOCK_RESET | GPIO4_05 (P5, `interlock-latch-reset-gpio`, init HIGH) | `glowforge.ko`: high whenever the remote-interlock loop reads open, or until a switch device reporting the loop has attached; low only while every attached device reports it closed (in-kernel input handler on the gpio-keys switch, EV_SW code 5, checked against the switch device's own state every 10 ms and at every run start; see [the kernel module](../forgefirm/kernel-module.md#safety-functions)). Read back as `interlock_latch_reset` / `interlock_circuit` bit 4 | SET input of the interlock latch → LASER_ON blocked in hardware while the loop is open |
 | FIRE (LASER_ENABLE) | GPIO2_30 (E22, `laser-enable-gpio`) | The SDMA script, from bit 4 of each pulse byte; Hi-Z whenever the latch is locked or no run is in flight | One input of the final LASER_ON AND gate |
 
 Laser *power* (PWM2 on J1_13) is not part of the chain: it sets the tube
@@ -119,8 +119,8 @@ flowchart LR
 </div>
 
 **LASER_ON: the two latches and FIRE.** Both latches are CD4043B, set-dominant:
-while S is high, R cannot clear them. LATCH_RESET is `cnc/laser_latch`
-(1 = lock; FIRE is also Hi-Z then). INTERLOCK_RESET is high while the loop
+while S is high, R cannot clear them. LATCH_RESET is the laser latch
+(1 = lock, while either of its holders holds; FIRE is also Hi-Z then). INTERLOCK_RESET is high while the loop
 reads open or is unobservable. FIRE is pulse-byte bit 4, Hi-Z when locked or
 idle.
 
@@ -155,7 +155,7 @@ emission path.
 | Event | HV_ENABLE | LASER_ON | Recovery |
 |---|---|---|---|
 | Lid opens (either switch) | drops (DOORS_OK low) | drops immediately: ¬DOORS_OK SETs the button latch | close the lid, SoC lock released, **press the button** |
-| SoC asserts LATCH_RESET (kernel `laser_latch=1`) | unchanged | blocked: button latch SET; FIRE line is also Hi-Z | `laser_latch=0`, then a button press |
+| SoC asserts LATCH_RESET (a laser latch lock by either holder) | unchanged | blocked: button latch SET; FIRE line is also Hi-Z | the controller's `laser_latch=0` with the cooling engine no longer holding, then a button press |
 | SoC stops toggling CHG_PUMP (hang, panic, stop, fault, underrun) | drops within one one-shot period | FIRE is parked by the same paths | next run restarts the feed |
 | Button pressed with lid closed and lock released | no change | armed (Q1 cleared) | none needed |
 | Button pressed while lid open or lock held | no change | stays blocked (SET is dominant) | none |
@@ -175,8 +175,9 @@ Every software layer sits *in front of* the chain: it can only withhold FIRE,
 hold the lock, or starve the charge pump. None can produce emission the
 hardware would not allow.
 
-- **`glowforge.ko`** owns the laser latch (locked by default; every close of
-  `/dev/glowforge` relocks), feeds the charge pump only while a program runs,
+- **`glowforge.ko`** owns the laser latch (two holders, the controller and
+  the cooling engine; locked by default; every final close of
+  `/dev/glowforge` relocks both), feeds the charge pump only while a program runs,
   drops FIRE at end-of-data and underrun, drives the interlock latch, arms a
   dead man's switch on the pulse device, and safes the pins on a kernel
   panic. See [The kernel module](../forgefirm/kernel-module.md).

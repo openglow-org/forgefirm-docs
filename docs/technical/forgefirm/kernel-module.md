@@ -71,16 +71,21 @@ Every function below sits in front of the hardware chain. It can only
 withhold FIRE, hold the lock, or starve the charge pump. None can produce
 emission the hardware would not allow.
 
-- **Laser latch** (`cnc/laser_latch`, write-only): 1 = lock. Locking drives
-  LATCH_RESET high (the button latch SETs) *and* puts the FIRE line in high
-  impedance, so the SDMA stream physically cannot raise it. **Locked by
-  default; the final close of `/dev/glowforge` relocks** (the release of the
-  open file, once every inherited copy of the descriptor is gone). Unlocking never restores
-  the FIRE drive while a run or ramp is in flight. Only run start does, and
-  only if the latch is unlocked at that moment; nothing in the driver writes
-  the GPIO data register while the script runs. A resume's laser-off lead
-  is the script's own doing: it masks the laser bits out of every word it
-  writes until the waypoint byte, then clears the mask itself.
+- **Laser latch** (`cnc/laser_latch` and `cnc/laser_latch_cooling`,
+  write-only): 1 = lock. Locking drives LATCH_RESET high (the button latch
+  SETs) *and* puts the FIRE line in high impedance, so the SDMA stream
+  physically cannot raise it. The latch has two holders, each with its own
+  attribute: the controller (`laser_latch`) and forgectrl's cooling engine
+  (`laser_latch_cooling`). It is locked while either holds; the rules are
+  under [laser_latch](#laser_latch). **Both hold by default, and the final
+  close of `/dev/glowforge` locks both again** (the release of the open
+  file, once every inherited copy of the descriptor is gone). Unlocking
+  never restores the FIRE drive while a run or ramp is in flight. Only run
+  start does, and only if no holder holds and the line reads unlocked at
+  that moment; nothing in the driver writes the GPIO data register while
+  the script runs. A resume's laser-off lead is the script's own doing: it
+  masks the laser bits out of every word it writes until the waypoint
+  byte, then clears the mask itself.
 - **Charge pump only while running.** The 200 ms retrigger starts with the
   run, and the callback returns without rearming as soon as the state leaves
   `running` (stop, halt, fault, underrun). The stop, disable, and unload pin
@@ -105,12 +110,22 @@ emission the hardware would not allow.
 - **Interlock latch drive.** The board's interlock latch is reset by a closed
   loop but can only be *set* by the SoC's INTERLOCK_RESET line; an open loop
   alone does not trip it. The driver owns that line through an in-kernel
-  input handler on the gpio-keys switch device. The line is high (latch set,
-  LASER_ON blocked) from probe until the switch device attaches, whenever the
-  loop reads open, and again if the switch device goes away: an unobservable
-  loop counts as open. Only an attached device that reports the loop closed
-  releases it, and the set-dominant latch then clears through its own RESET.
-  The policy is host-tested
+  input handler bound to the machine's gpio-keys switch device (the device
+  tree's `switches` node), and to no other input device that reports the
+  same switch code. The line is high (latch set, LASER_ON blocked) from
+  probe until the switch device attaches, whenever the loop reads open, and
+  again if the switch device goes away: an unobservable loop counts as
+  open. Any reading other than 0 is open. Only an attached device that
+  reports the loop closed releases it, and the set-dominant latch then
+  clears through its own RESET. The reading is checked against the switch
+  device's own state (the input core's switch bitmap) every 10 ms and at
+  every run start, so a grab of the device alone, which keeps every event
+  from the handler, cannot hold the line released past one check: the
+  reading becomes the bitmap's, and a check that found the two apart counts
+  the loop open until a check finds them agreeing. A writer that injects a
+  closed reading into the device's event node moves the bitmap with it, so
+  the check does not catch that; it takes root. The
+  policy is host-tested
   ([`tests/interlock_test.c`](https://github.com/openglow-org/kernel-module-glowforge/blob/master/tests/interlock_test.c)).
 - **Dead man's switch.** A feeder holds `/dev/glowforge` open with
   `flock LOCK_EX`. If that fd closes while a program runs, the driver performs
@@ -150,7 +165,8 @@ services daemon, cloud mode) are on
     |---interlock_circuit:   (RO) Safety-chain GPIO snapshot (bitmask)
     |---interlock_latch_reset: (RO) Interlock latch-reset line state
     |---laser_enable:        (RO) Laser-enable (FIRE) line state
-    |---laser_latch:         (WO) Enable laser
+    |---laser_latch:         (WO) The controller's lock of the laser latch
+    |---laser_latch_cooling: (WO) The cooling engine's lock of the laser latch
     |---laser_on:            (RO) Gated LASER_ON output state
     |---laser_on_sampled:    (RO) LASER_ON low-sample count (last ~1s)
     |---laser_pgood:         (RO) Laser power-good state
@@ -271,9 +287,10 @@ The run-control attributes `free`, `halt`, `max_backtrack`, `resume`, `run`,
 Read, ASCII, 0-1
 
 State of the safety chain's button latch: 1 = set (emission blocked until the
-operator presses the button with the lid closed and `laser_latch` unlocked),
-0 = cleared (armed). A `laser_latch` lock sets it, and a press taken under
-the lock does not clear it ([The safing chain](../machine/safing-chain.md#logic)).
+operator presses the button with the lid closed and the laser latch
+unlocked), 0 = cleared (armed). A laser latch lock, by either holder, sets
+it, and a press taken under the lock does not clear it
+([The safing chain](../machine/safing-chain.md#logic)).
 
 ### charge_pump_alive
 
@@ -337,7 +354,7 @@ enforcement is in the hardware AND-gate.
 Bits 1, 3, and 4 are driven outputs: mainline gpio-mxc reads output lines
 back from the data register, so those bits report the value the SoC last
 drove, not a sense of the pad. Bit 3 is therefore the authoritative view of
-what the driver commanded the latch to do (`laser_latch` is write-only) and
+what the driver commanded the latch to do (the latch attributes are write-only) and
 not evidence that the latch hardware responded. The physical proof is
 `laser_on` and `laser_on_sampled`, which read the gated output of the safety
 AND-gate. forgectrl's `/status` reports bit 3 as `laser_locked`.
@@ -360,13 +377,15 @@ chain's interlock latch (read back from the data register, that is, the
 value last driven). The driver owns this line: it is 1 (latch set, LASER_ON
 blocked in hardware) whenever the remote-interlock loop reads open, and also
 from probe until a switch device reporting the loop has attached. An
-unobservable loop is treated as open. It is 0 only while an attached switch
-device reports the loop closed. The loop state comes from the gpio-keys
-switch device (EV_SW code 5, `interlock`, active = open) through an
-in-kernel input handler, so no userspace round trip is involved and the GPIO
-stays owned by gpio-keys. Because the interlock latch is set-dominant, it
-stays set until this line is released *and* the loop is closed. The latch's
-own state is the `interlock_latch` switch (EV_SW code 6).
+unobservable loop is treated as open. It is 0 only while every attached
+switch device reports the loop closed. The loop state comes from the
+machine's gpio-keys switch device (the device tree's `switches` node, EV_SW
+code 5, `interlock`, active = open) through an in-kernel input handler,
+checked against the device's own switch state every 10 ms and at every run
+start ([Safety functions](#safety-functions)), so no userspace round trip is
+involved and the GPIO stays owned by gpio-keys. Because the interlock latch
+is set-dominant, it stays set until this line is released *and* the loop is
+closed. The latch's own state is the `interlock_latch` switch (EV_SW code 6).
 
 The line is not writable from userspace.
 
@@ -380,11 +399,53 @@ State of the laser-enable (FIRE) drive line.
 
 Write, ASCII, 0-1
 
-Laser lockout latch. 1 = LOCK: the LASER_ON drive line is put in high
-impedance (the SDMA stream cannot enable the laser). 0 = UNLOCK: the line is
-restored as a driven output under SDMA control. Lock it whenever no print is
-in progress; the driver locks it automatically when `/dev/glowforge` is
-closed.
+The controller's lock of the laser lockout latch. 1 = LOCK: LATCH_RESET goes
+high (the button latch sets) and the LASER_ON drive line is put in high
+impedance (the SDMA stream cannot enable the laser). 0 = UNLOCK: LATCH_RESET
+goes low and the line is restored as a driven output under SDMA control
+(never while a run or ramp is in flight). Lock it whenever no print is in
+progress. Its writers are the GRBL controller and the cloud client;
+forgectrl's supervisor locks it for a controller it stops or that dies, and
+the cooling engine locks it after its own lock
+([Cooling engine](cooling-engine.md#the-engines-latch-hold)).
+
+The latch has two holders: the controller, through this attribute, and the
+cooling engine, through [`laser_latch_cooling`](#laser_latch_cooling). It
+is locked while either holds:
+
+- Both hold at probe, and both hold again after every final close of
+  `/dev/glowforge`.
+- A lock by either holder drives the latch locked, every time it is
+  written. The cooling engine's lock is the controller's lock too.
+- An unlock here is **refused with `EBUSY` while the cooling engine holds**,
+  and then changes nothing. Otherwise it clears the controller's hold and
+  unlocks the latch.
+- The cooling engine's release clears its own hold and never unlocks the
+  latch by itself.
+
+So the latch goes from locked to unlocked only at an unlock written here
+while the cooling engine does not hold, after the last lock of either
+holder: no controller undoes the cooling engine's lock, and the engine's
+release never reopens a latch a controller had unlocked before that lock.
+FIRE is driven only while neither holds. The rules are a kernel-independent
+policy, host-tested
+([`tests/latch_holders_test.c`](https://github.com/openglow-org/kernel-module-glowforge/blob/master/tests/latch_holders_test.c)).
+
+### laser_latch_cooling
+
+Write, ASCII, 0-1
+
+The cooling engine's lock of the laser latch: 1 = LOCK (the controller's
+hold is locked with it), 0 = RELEASE (the engine's own hold only; the latch
+stays locked until the controller unlocks it). Its writer is forgectrl's
+cooling engine, which locks at its fail tier and its dead-man checks and
+writes the release on every tick on which no reason stands
+([Cooling engine](cooling-engine.md#the-engines-latch-hold)). With forgectrl
+stopped, a takeover drill that unlocks the latch writes the release right
+before its unlock: the kernel catalog's fire and resume phases, and the bench
+drills `fire_test.py` and `gate_a_kernel_drills.py`. The final close that
+ended forgectrl's hold set this holder, and no engine runs to release it.
+The rules are under [laser_latch](#laser_latch).
 
 ### laser_on
 

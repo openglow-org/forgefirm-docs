@@ -61,10 +61,13 @@ emergency stop. The switch is per-holder state: every fresh open starts with
 it disarmed, shared locks (`LOCK_SH`) are rejected with EINVAL, and
 `LOCK_UN` disarms.
 
-Every close of the device locks the laser latch
-([Kernel module](kernel-module.md#safety-functions)). The open itself has no
-rail side effect; the 40 V rail moves only on `cnc/enable` and
-`cnc/disable` writes.
+Every final close of the device locks the laser latch for both of its
+holders, the controller and the cooling engine
+([Kernel module](kernel-module.md#laser_latch)). A feeder unlocks the latch
+with `cnc/laser_latch`, its own hold only; that unlock is refused with
+`EBUSY` while the cooling engine holds, and nothing changes then. The open
+itself has no rail side effect; the 40 V rail moves only on `cnc/enable`
+and `cnc/disable` writes.
 
 Under ForgeFIRM, forgectrl opens the device once and holds it for its
 lifetime, and the controllers inherit the fd (`GF_PULSE_FD`). A controller

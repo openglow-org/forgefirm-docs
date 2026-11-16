@@ -711,8 +711,12 @@ on [Kernel module](kernel-module.md).
   `INTERLOCK_LATCH_RESET`, 5 `CHARGE_PUMP_ALIVE`. forgectrl's `/status`
   reports bit 3 as `laser_locked`.
 - `cnc/laser_latch` (write): the kernel laser lockout, 1 = the SDMA stream
-  cannot enable the laser. Owned by the active controller; locked whenever
-  no job is in progress, and automatically on `/dev/glowforge` close.
+  cannot enable the laser. The controller's hold, written by the active
+  controller; locked whenever no job is in progress, and automatically on
+  the final close of `/dev/glowforge`.
+- `cnc/laser_latch_cooling` (write): the cooling engine's own hold on the
+  same latch. While it holds, every controller unlock is refused. The
+  holder rules are on [Kernel module](kernel-module.md#laser_latch).
 - `cnc/laser_on[_sampled]`, `laser_pgood[_sampled]`: the gated-output readback
   (the emission witness) and the supply's power-good readback (a supply-fault
   witness), for telemetry.
@@ -725,7 +729,10 @@ What forgectrl itself does for laser safety:
   child**: unexpected death, mode switch, restart.
 - The **cooling engine** is the sole owner of the thermal hardware and
   publishes the fire verdict the controllers enforce; on a FIRE-class
-  verdict it writes `cnc/stop` + `cnc/laser_latch=1` itself.
+  verdict it writes `cnc/stop` and its own latch lock itself
+  (`cnc/laser_latch_cooling=1`, then `cnc/laser_latch=1`), a hold no
+  controller unlock undoes
+  ([Cooling engine](cooling-engine.md#the-engines-latch-hold)).
 - The **motion-liveness gate** refuses to hand a controller a machine whose
   drivers may have wedged (counters running, motors dead), a laser-safety
   corollary of "counters are not motion".
@@ -1214,8 +1221,9 @@ inherited fd; the real-time feed path is never proxied.
   for its writers (`cnc/stop` and `cnc/laser_latch=1` on every transition
   out of a running child, and again after a SIGKILL), and the cooling engine
   is the dead-man for *hangs*: a reporter silent past 5 s with the window
-  armed or the kernel still running gets the same two writes
-  ([Cooling engine](cooling-engine.md#job-state-reports)). A controller the
+  armed or the kernel still running gets `cnc/stop` and the engine's own
+  latch lock ([Cooling engine](cooling-engine.md#job-state-reports),
+  [the engine's latch hold](cooling-engine.md#the-engines-latch-hold)). A controller the
   supervisor stops on purpose is a death, not a hang: the supervisor clears the
   engine's last report at the stop, so the liveness probe it runs next, the one
   program that plays with no controller alive, is not counted as a silent one.
@@ -1303,6 +1311,7 @@ mode. Readers are unrestricted. This table is normative.
 | `cnc/*` motion, `/dev/glowforge` ring | GRBL controller, through the brokered fd | cloud client, through the brokered fd | none (controller suspended) |
 | `cnc/enable`, `cnc/disable` (40 V rail) | forgectrl (a standalone controller, no broker, enables at init; rail policy above) | forgectrl (the cloud client enables once at its start; rail policy above) | forgectrl |
 | `cnc/laser_latch` | GRBL controller (locked by forgectrl across handovers and on writer death) | cloud client (same) | none |
+| `cnc/laser_latch_cooling` | forgectrl engine | forgectrl engine | none (the engine's hold stands as the diagnostic found it) |
 | Button LEDs (`/sys/class/leds/button_led_*`) | GRBL controller (arm flow) | cloud client | none |
 | Head and lid illumination (camera lamps) | forgectrl (`lamp` on snapshot); the lid lamp's idle level is the `lid_lamp_idle` setting (0 to 255, default 240, the level the cloud client's `LLvl` 132 shows through the LED trigger), asserted at daemon start, on a settings change, and at every controller spawn | the cloud client drives the lid lamp while it runs (its `LLvl`); forgectrl re-asserts the idle level at the next spawn | forgectrl |
 | Cameras (V4L2, MIPI mux) | forgectrl; the lid camera only with the lid closed, the head camera with the lid open for a local viewer only ([privacy gate](video-pipeline.md#the-privacy-gate)) | forgectrl, same gate, including the cloud client's direct-capture fallback | forgectrl, same gate |

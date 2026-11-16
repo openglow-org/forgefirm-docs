@@ -65,7 +65,8 @@ immediately and stands the machine down through the normal cooldown, because
 a smoke clear is the right physical response to a job that died mid-cut. If
 the silence happens while the laser is armed, or while the pulse engine
 still says a program is playing, the engine additionally stops motion and
-locks the laser latch itself. It also refuses to let exhaust and intake drop
+locks the laser latch itself
+([The engine's latch hold](#the-engines-latch-hold)). It also refuses to let exhaust and intake drop
 below cooldown duty while a program is still running. A controller the
 supervisor stops on purpose does not count as silent: the supervisor clears
 the last report at the stop, and the engine has no reporter until the next
@@ -376,6 +377,39 @@ never corrected the shift.
 | `EXT` | An extension package's hold stands ([An extension's hold](#an-extensions-hold)): fire blocked, hold; released at the tick after the hold clears. The reason names the package and carries its words. |
 | `ACK` | A failure that waits for the operator's acknowledgment after its own verdict has gone ([The operator's attention](#the-operators-attention)): fire blocked, hold only while an armed window is open, motion free; released by the acknowledgment, or by a restart. The reason is the failure's. |
 
+### The engine's latch hold
+
+Where the engine locks the laser latch itself (the `FIRE` and `CRASH`
+fail tiers, a silent controller, and emission sensed with no armed window)
+it locks through its own holder, `cnc/laser_latch_cooling`. The kernel's
+rules for the two holders are on
+[Kernel module](kernel-module.md#laser_latch): the engine's lock locks the
+controller's hold too, and while the engine holds, every controller unlock
+is refused, so no arm and no relight can undo it. The writes are
+`cnc/stop`, then `cnc/laser_latch_cooling=1`, then `cnc/laser_latch=1`.
+The last changes nothing where the kernel has the cooling holder and is the
+lock that lands on a module without it; it comes after the engine's own, so
+a controller unlock that falls between the two is refused.
+
+The engine holds while a reason it locked for stands:
+
+- `FIRE`, until the alarm ends with its session (the `ACK` that follows
+  blocks fire through the verdict);
+- `CRASH`, until the run session ends;
+- a silent controller, until a report is fresh again;
+- emission with no armed window, until the witness reads no emission.
+
+It writes the release on every tick on which no reason stands, before that
+tick's verdict is published. The kernel also sets the cooling holder at
+every final close of the pulse device (both holders hold after one), which
+can come at any time: at a daemon restart, or later, when a controller that
+outlived the daemon closes the device. With no reason standing, such a hold
+is released at the engine's next tick. The release never unlocks the latch
+by itself: the controller's hold stands until the controller unlocks it, at
+its next arm, so the press that arms after a release is always one asked
+for after it. A release the kernel does not take is written again the next
+tick, and named once until one takes.
+
 ### An extension's hold
 
 A package with the operator's `hold` grant may withhold fire and never
@@ -663,8 +697,9 @@ The engine runs the physical-evidence witnesses at its 1 Hz tick.
   window's emitting samples on the gated output of the hardware AND-gate:
   evidence, not a commanded state. Emission with no armed window in the
   last 3 s (the sample window's lag past a disarm) gets the hung-controller
-  treatment (`cnc/stop` + `cnc/laser_latch=1`, repeated while the evidence
-  persists). The GRBL controller runs the same check in-process once a
+  treatment (`cnc/stop` and the engine's latch lock, repeated while the
+  evidence persists, the hold released once the witness reads none;
+  [The engine's latch hold](#the-engines-latch-hold)). The GRBL controller runs the same check in-process once a
   second and alarms on it ([The grblHAL driver](grblhal-driver.md#faults)).
 - **Laser supply power-good** is watched during an armed window: when fewer
   than half of the last second's samples read good, the engine warns once per
@@ -908,8 +943,9 @@ mode=idle|run|cooldown & armed=0|1 [& model=density|analog]
 - Silence with the armed window open, or with `cnc/state` still reading
   `running` (cloud mode preloads whole jobs, so the ring can play for
   minutes with no live feeder), is the **hung-controller dead-man**: the
-  engine itself writes `cnc/stop` + `cnc/laser_latch=1` (the supervisor
-  safes controller *deaths*; this covers *hangs*), and exhaust and intake
+  engine itself writes `cnc/stop` and its latch lock
+  ([The engine's latch hold](#the-engines-latch-hold); the supervisor safes
+  controller *deaths*, this covers *hangs*), and exhaust and intake
   never drop below cooldown duty while the kernel still reports a run in
   progress.
 

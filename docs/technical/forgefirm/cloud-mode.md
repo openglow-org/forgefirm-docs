@@ -294,7 +294,10 @@ buffered at once, not how long a job may be (below).
       verdict is clean again (`resume_ok` with `fire_ok`), the client
       unlocks the latch, sets the button breathing, and the print waits
       for a press the way a print paused on the button waits, with no
-      clock of its own. The press resumes it with the laser lead and
+      clock of its own. While the kernel refuses that unlock (the cooling
+      engine still holds its own lock) the print stays held with the
+      button dark, the unlock is tried again, and the hold's bound
+      still applies. The press resumes it with the laser lead and
       `print:resumed`; a press taken while the latch was locked does not
       count; the lid, the interlock loop, or a cancel ends it; and a
       verdict that closes again locks the latch and takes the print back
@@ -328,7 +331,10 @@ buffered at once, not how long a job may be (below).
       `cooling hold a fault waits for its Acknowledge on the control panel - relocking the laser`
       ([The operator's attention](cooling-engine.md#the-operators-attention)).
       Then the latch is unlocked and the button is asked for, bounded by
-      `laser_button_timeout_s`. A verdict that stops permitting fire, or
+      `laser_button_timeout_s`. An unlock the kernel refuses because the
+      cooling engine holds its own lock
+      ([The engine's latch hold](cooling-engine.md#the-engines-latch-hold))
+      cancels the print with no press asked for. A verdict that stops permitting fire, or
       goes missing, while the button waits does not cancel the print:
       within one 100 ms pass the button goes dark and the latch is
       locked, the verdict is waited out again, and the latch is unlocked
