@@ -221,8 +221,10 @@ jogs; a jog cancel, a feed hold, a cooling verdict, or a reset ends it. The
 core acts on a jog cancel when its main loop reads it out of the input
 stream, and that loop is waiting for `$H`, so while the jog runs the driver
 turns a jog cancel into a motion cancel itself. The
-home stands whatever becomes of the move, and a move that ends short of the
-origin is reported with where it stopped. There is no lid gate on the home
+home stands however the move ends, and a move that ends short of the origin
+is reported with where it stopped, unless the stream drops it under the move
+as it would under any other move (an underrun, or late step events that owed
+X or Y a full step). There is no lid gate on the home
 itself: the lid is open while the head is being pushed.
 
 The sender gets a warning at every manual home, and the anchor names its
@@ -360,7 +362,9 @@ Anything that invalidates position (an underrun, a stream fault, a soft reset
 whose position cannot be read back, a soft reset during the web-service
 homing session) drops the anchor deliberately, so a stale origin cannot be
 reused. A motor release drops
-X and Y from it and keeps Z
-([The grblHAL driver](grblhal-driver.md)). Z is never driven blind, homed or
+X and Y from it and keeps Z, and so do late step events that owed X or Y a
+full step; late step events that owed the lens a full step drop Z from it
+and keep X and Y, and the lens holds the step it comes to rest on
+([The grblHAL driver](grblhal-driver.md#faults)). Z is never driven blind, homed or
 not: the lens carriage is referenced against the hall sensor's edge, low in
 its travel ([The motion hardware](../machine/motion-hardware.md#the-lens-and-its-travel)).

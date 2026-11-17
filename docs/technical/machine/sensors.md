@@ -34,8 +34,47 @@ degC = 3380 / ln(R / Rinf) - 273.15
 
 Higher raw = colder (NTC), so a rising reading means a falling temperature.
 The constants are the factory's own, not a curve fit, which is why they are
-exact. Treat `raw <= 0` or `raw >= F` as an open or shorted sensor, not a
-temperature.
+exact.
+
+Some readings are not taken as temperatures. Every rule below is judged on
+the raw count, or on the raw count's own conversion, before any correction:
+
+- **A count of 0.** By the circuit, a shorted thermistor holds the divider
+  node at ground, and the gain stage reads 0 when its output reaches its
+  bottom rail.
+- **A count of 1023 or more.** By the circuit, an open or unplugged
+  thermistor (R → ∞) drives the reading toward F = 1331.2, and the 10-bit
+  converter clips it at 1023, its rail: full scale is R ≈ 33.2 kΩ, about
+  -3.5 °C. The attribute is a 16-bit register (`%hu`), so a garbled or absent
+  frame can carry any count up to 65535. Every count of 1023 or more is no
+  reading. Test it as `raw >= 1023` before the conversion: past F, the
+  conversion's resistance is negative, and its logarithm is not a number.
+- **A value under 0 °C.** An open sensor can read a few counts under the
+  rail. R = 28.2 kΩ is 0 °C, at count 982.9, so every count from 983 to 1022
+  converts under 0 °C. A value under 0 °C is taken as no reading: a loop that
+  cold is not fit to run either.
+- **In the cloud client, a value over 100 °C.** A short can read a few counts
+  over 0, which convert to hundreds of degrees (1 count is about 543 °C, 3 is
+  371 °C, 10 is 251 °C). R = 1.02 kΩ is 100 °C, at count 123.7, so every count
+  from 1 to 123 converts over 100 °C, 30 °C past the critical line's highest
+  setting. The client drives no fans, so the bound takes no cooling away.
+
+forgectrl has no upper bound on the converted value: a real over-temperature
+must stay a temperature, so the run ceiling holds it and forces the cooling
+fans. It judges the rules above as the client does, before the air-assist
+correction and `cool_temp_offset_c`: the 0 and the 1023-and-over checks on the
+raw count, and the 0 °C bound on the raw count's own conversion, so that every
+raw count of 0 and every raw count from 983 up is no reading. The corrections
+are applied only to a count that is a reading. Judged after them, the bound
+would let the open band pass: the full 60-count air-assist share lifts the
+rail's conversion to +1.7 °C, and a `cool_temp_offset_c` of +5 lifts every
+count from 983 to 1022 to between +1.5 and +5.0 °C. An upstream reading above
+70 °C (count 245 and under), the critical line's highest setting, is no
+reading for the cold side: it holds the floor shut, a warm-up's decision waits
+for a reading under it, and it drives no TEC
+([the cooling engine](../forgefirm/cooling-engine.md#low-temperature-the-floor-and-the-warm-up-hold)).
+What an unplugged or shorted sensor reads on the machine is not measured on
+the bench reference.
 
 Reference points: raw 640 → 27.0 C, 680 → 23.9 C, 740 → 19.2 C; inversely
 31.04 C → raw 591, 50.01 C → raw 391. Checked against a thermometer with the

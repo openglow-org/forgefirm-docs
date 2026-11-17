@@ -42,8 +42,10 @@ Four threads carry the work:
   event onto the pulse-byte grid.
 - **shipper thread** (`SCHED_FIFO`): writes due bytes to `/dev/glowforge`
   with a bounded queue (default 200 ms, which is also the feed-hold latency).
-  It owns the kernel run/stop/streaming/underrun state machine and the
-  factory's PIC run/hold stepper-current scheme. It builds each chunk under
+  It owns the kernel run/stop/streaming/underrun state machine and finds when
+  the PIC hold currents are owed; the PIC writes themselves (the run currents
+  at a start, the hold currents once the kernel idles) are the protocol
+  thread's, so no real-time thread waits on the PIC. It builds each chunk under
   the engine's lock and writes it with the lock released, so a write that
   blocks never holds the producer.
 - **cooling reporter thread**: reports the job state to the forgectrl
@@ -491,9 +493,13 @@ device must be the one the device tree names `switches`; on a host,
 controller ignores with `GFSINK` set
 ([Building](../../developers/building.md#grblhal-glowforge)). A device
 that cannot be opened refuses the
-arm, and a read that fails is never "still closed": a failing read ends an
-arm wait, and a lid cancel in flight goes on to its reset and its park
-without waiting on the device.
+arm, and a read that fails is never "still closed": one or two failed polls
+in a row keep the last reading, and from the third the lid reads open until a
+read succeeds (the armed window closes, a running job is shown the door as
+for a real lid and the lid policy acts, the episode is logged once, and the
+device is opened again, its name checked, once a second); a failed first
+read at startup reads open; a failing read ends an arm wait, and a lid cancel
+in flight goes on to its reset and its park without waiting on the device.
 
 **The safety door.** The signal is shown to the core only while it is in a
 job-time state (cycle, hold, tool change, door). A running job parks with a
@@ -683,15 +689,38 @@ The operator's table of what each stop does is on
   `ALARM:3`.
 - **Late step events.** A producer that falls behind real time (starved of
   CPU) has its late events clamped forward onto later bytes, and the clamp
-  is counted. Unarmed that is a warning in the log and the move completes.
+  is counted. Unarmed the move completes, and the clamp is a warning in the
+  log. Once X or Y has owed a full step in a stream (the microstep mode's
+  count of steps: 8, 16 or 32), the X and Y reference drops and the sender
+  is told `late step events: X and Y are no longer trusted - home again`;
+  once the lens has owed two half-steps, the lens reference drops and the
+  sender is told `late step events: Z is no longer trusted - the lens holds
+  until it is referenced again`. The blocks already planned run to their
+  end; until the lens is at rest it is held on the step they end on, so
+  lines that move X and Y alone run; then it is held where it stopped. X
+  and Y stay homed. Each drops once a stream: a motor can lose a jump of a
+  full step while every counter agrees.
   Inside an armed window it is a fault (`ALARM:17`): the burst the clamp
   compresses onto later bytes is energy where it was not commanded, so the
   stream stops the kernel, the latch locks, and the anchor drops.
 - **Uncommanded emission.** Once a second the driver reads the emission
   sample count on the gated output (`cnc/laser_on_sampled`). Emission with
   the window closed for more than 3 s (the sample window's lag past a
-  disarm) locks the latch and raises `ALARM:3`. The cooling engine runs the
-  same witness from its side ([The cooling engine](cooling-engine.md#the-fire-watch)).
+  disarm) locks the latch and raises `ALARM:3`. A check that reads no count
+  (a failed read, an empty one, one that is not a number) is no reading:
+  three in a row, about 3 s, are a blind witness, met the same way (the latch
+  relocked, `ALARM:3`), once until a count is read again. The cooling engine
+  runs the same witness from its side ([The cooling engine](cooling-engine.md#the-fire-watch)).
+- **The stepper drivers and the motor currents.** The drivers' configuration
+  (the X and Y microstep mode and decay, the motor lock) is written at the
+  controller's start and after a homing session; a write that does not take
+  refuses the start or the session's hand-back (`ALARM:18`). After a refused
+  hand-back every motion start writes the configuration again, and one that
+  still does not take is a stream fault (`ALARM:17`) before a step plays,
+  past any `$X`, until a write takes. The X and Y run currents are written
+  at every motion start, and one that does not take is a stream fault
+  (`ALARM:17`) before a step plays. A failed current write is
+  logged once per episode; the lens's refuses nothing.
 - **A kernel state that cannot be read** is never "still playing". The
   relock after a job waits for the kernel to idle, a state that stays
   unreadable is relocked after 2 s, and a run is refused rather than
@@ -702,7 +731,9 @@ The operator's table of what each stop does is on
 Anything that invalidates position (an underrun, a stream fault, a soft
 reset whose position cannot be read back, a soft reset during the
 web-service homing session) drops the homing anchor deliberately, so a
-stale origin cannot be reused. A controller restart drops it too: the
+stale origin cannot be reused. Late step events that owed a full step
+outside an armed window drop part of it: X and Y's when X or Y owed the
+step, the lens's when the lens did. A controller restart drops it too: the
 anchor belongs to the controller that wrote it, and a respawn starts
 unreferenced. forgectrl restarts the controller after a crash or hang and
 after the two fail-tier verdicts that end the controller, `FIRE` and
@@ -849,9 +880,13 @@ The lens is in the pulse path like X and Y (the driver writes
 `cnc/motor_lock` 0 at its start): a job's or a jog's Z moves it, in
 half-steps, at its drive current during a run and its hold current at
 rest. The lens is never moved without a reference: the driver's Z soft limit
-is always on, whatever `$20` says, and until Z is referenced it holds Z
-where it is (a jog is refused with error 15, a program move raises the
-soft-limit alarm before it starts). The hold rests on the Z homed bit,
+is always on, whatever `$20` says, and until Z is referenced it holds one
+half-step: the Z envelope is that step's cell, 0.49 of a half-step either
+side of it, so a line whose Z rounds to that step plans no Z step and runs,
+and any other Z is refused (a jog with error 15, a program move with the
+soft-limit alarm before it starts). Between a lens drop and rest the step
+is the planner's, where the queued motion ends; at rest (the controller and
+the kernel idle), and after a reset, it is where the lens stopped. The hold rests on the Z homed bit,
 which the core keeps only while a homing cycle names Z, so `$44`-`$46` are
 pinned ([The XY scale](#the-xy-scale)): a `$44=1` from a sender answers
 ok and changes nothing. X and Y join it after a home: a
@@ -859,8 +894,9 @@ successful home turns the driver's X and Y soft limits on with the bed as
 the envelope (from the home corner to the far edges, `$130` by `$131` unless
 the bed check measured them; [Homing](homing.md#the-far-edges)), whatever
 `$20` says,
-and whatever invalidates the position (an underrun, a stream fault, a soft
-reset whose position cannot be read back, a soft reset during the
+and whatever invalidates the position (an underrun, a stream fault, late
+step events that owed X or Y a full step, a soft reset whose position
+cannot be read back, a soft reset during the
 web-service homing session, a new homing session) turns them off again
 ([Homing](homing.md#the-position-after-a-home)). In practice Z is referenced from the
 start: forgectrl sweeps the lens onto its hall edge before the controller

@@ -88,7 +88,12 @@ are the laser-stream rules and the armed-window walk:
     A session that did not ask for a producer stall stops at once, as a
     host starve, when the controller logs the armed clamp (`late events
     while the laser is armed`): the producer missed its lead and the
-    stream faulted the run on purpose, so the rule did not run. The
+    stream faulted the run on purpose, so the rule did not run. A check
+    that fails in a session that needs a homed machine, after the
+    controller logged a dropped reference (`late step events dropped the X
+    and Y reference`, or the lens's: an axis owed a full step outside an
+    armed window), is a host starve too; that line in a session whose
+    checks pass changes nothing. The
     session runs once more from a new controller, and a second starve
     fails the harness; no other failure runs a session again. CI gives
     the controller `cap_sys_nice` before the harnesses, as the board runs

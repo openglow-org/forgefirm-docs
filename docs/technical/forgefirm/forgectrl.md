@@ -928,7 +928,10 @@ lines go out. The runner ends the program with `M2` if the program does not:
 the controller acknowledges `M2` only once every buffered motion has played,
 so every line acknowledged means the planner is empty; the runner then
 waits for the pulse engine to play the last of its ring (`cnc/state` idle)
-before the record says `done`, so `done` means the head has stopped. The
+before the record says `done`, so `done` means the head has stopped. A
+`fault` or an `underrun` ends the wait at once and is logged in its own
+words; a state that cannot be read is not idle, and the wait runs to its 5 s
+limit and says so. The
 ladder's and the laser burns' witnesses are sampled at 25 Hz, and so are a posted
 program's when it sets `lit_within_s`: it is judged by them, and at a lower
 rate a burn shorter than a sample period could read dark. Any other posted

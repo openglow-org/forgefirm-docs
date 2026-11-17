@@ -37,7 +37,8 @@ until the retry clears the fault.
 ## The button flashes red
 
 Firing is blocked by something you need to look at: a flame, a bump or a
-crash, a fan, a coolant sensor, or the critical coolant line. The banner at
+crash, a fan, a coolant sensor or a lid IR sensor, or the critical coolant
+line. The banner at
 the top of the control panel says what and since when
 ([The control panel](control-panel.md#the-page)). A failed motion check
 flashes the button red too, with no banner: the Status tab's Controller
@@ -83,6 +84,8 @@ its reference, and the controller starts; nothing else to do.
 | The job stays held after the cooling message clears, and the button flashes red | The cause still stood when the window closed, so it waits for your **Acknowledge** ([The button flashes red](#the-button-flashes-red)) | Press **Acknowledge** on the control panel; the button then breathes white and a press resumes the job. A press or `~` before that is refused, and the job stays held. |
 | Alarm 2 before a move, after `$H` | The move would leave the bed; the limits are on after a home | Fix the job's origin or size; `^X` then `$X` clears the alarm ([Homing](homing.md)). |
 | Error 15 on a jog | The jog would leave the bed after a home, or Z is unreferenced | Jog the other way; send an empty line before the next command. |
+| "late step events: X and Y are no longer trusted - home again" | The controller fell a full motor step behind during a move, so the head may not be where it thinks; X and Y are no longer homed | Home again before the next job. If it keeps happening, note what else the machine was doing (a camera stream, a diagnostic). |
+| "late step events: Z is no longer trusted - the lens holds until it is referenced again" | The controller fell a full motor step behind while the lens moved, so the lens may not be where it thinks. The move in progress finishes, then Z moves are refused; X and Y still move | The lens references itself again at the next controller start; move Z only after that. |
 | Alarm 17, "late events while the laser is armed" in the `grblhal` log | The controller fell behind real time during an armed job and stopped it rather than play the burst | `^X` then `$X` clears the alarm (`$X` alone answers error 79); re-home, start again. If it repeats, note what else the machine was doing (a camera stream, a diagnostic). |
 | The console repeats the same error for every line | After a refused line the controller answers the next lines with that error until an empty line or a `$` command clears it | Send an empty line. |
 | Error 8 | A `$` command sent while the machine is busy | Wait for Idle. |
@@ -117,9 +120,10 @@ when; this is what you do.
 |---|---|---|
 | `OVERTEMP` | A hold with the cooling airflow forced on | Wait. The hold ends once the upstream coolant is under the resume gate (31 °C by default), and the job resumes; if the button breathes white, press it. A jog is canceled instead of held. |
 | `CRITICAL` | Fire blocked, hold, no resume for the rest of the job; a resume under it is held again | Reset the job and let the loop cool. The next job judges the line afresh. A loop that ran through the pause tier and kept climbing needs looking at. |
-| `COLD` | Fire blocked; the coolant is under the floor | Let the room and the machine warm up. The gate clears a degree above the floor. |
-| `WARMUP` | The job holds with the loop heater on and the fans idle | Wait for the coolant to reach the warm-up gate; the job then runs. If the heater goes off after 30 minutes short of the gate (`WARM-UP: heater off after 30 min`), the job keeps holding: lower `cool_temp_start` or warm the room, then start the job again. |
-| `SENSOR` | Fire blocked, hold; the reason names the coolant sensor the machine cannot read | Wait a moment: a passing read failure clears by itself and the job resumes. One that stands means the sensor or its wiring needs looking at; the coolant readings on the Status tab show which one is missing. |
+| `COLD` | Fire blocked; the coolant is under the floor | Let the room and the machine warm up. The gate clears a degree above the floor. If the Status tab shows the upstream coolant over 70 °C, the sensor is shorted: it or its wiring needs looking at. |
+| `WARMUP` | The job holds with the loop heater on and the fans idle | Wait for the coolant to reach the warm-up gate; the job then runs. If the heater goes off after 30 minutes short of the gate (`WARM-UP: heater off after 30 min`), the job keeps holding: lower `cool_temp_start` or warm the room, then start the job again. If the heater stays off from the start, the upstream coolant sensor has no reading: see `SENSOR`. |
+| `SENSOR` | Fire blocked, hold; the reason names the coolant sensor the machine cannot read | Wait a moment: a passing read failure clears by itself a few seconds after the readings are back, and the job resumes. One that stands, or comes back again and again, means the sensor or its wiring needs looking at; the coolant readings on the Status tab show which one is missing. |
+| `SENSOR` (`lid IR channel N unreadable`) | Fire blocked, hold, during a job or its cooldown | A lid IR channel has stopped reading; the coolant readings are not the cause. The hold ends once all four channels read again. One that stays unreadable needs the lid sensor or its wiring looked at. |
 | `AIRFLOW` | Fire blocked, hold, no resume for the rest of the job; a resume under it is held again; the reason names the fan, the reading, and the floor | Reset the job and check that fan. The next job judges every fan afresh after the spin-up grace. A fan that reads differently from the shipped floor on a healthy machine gets its own floor on the Machine tab. |
 | `FLAME` | Hold, fire blocked, while a lid-IR reading is over its alert | Look at the bed. The hold releases when the reading is back under the alert. |
 | `EXT` | Fire blocked, hold; the reason names an extension package and says why it holds the job | Do what the package asks for (present the badge, change the filter). To run without it, turn the package or extensions off, or enter safe mode: the hold ends at once. A reason that says the extension host is not answering means a required hold is standing because the host is down. |

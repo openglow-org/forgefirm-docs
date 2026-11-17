@@ -866,7 +866,11 @@ least as old as it is, never newer.
 `means` and `snapshot` report what it holds. Both refuse with `ENODATA`
 while the sampler is off or its newest read is older than one second (two
 periods, at a rate under 2 Hz), so a reader cannot take stale values for
-current ones. Every other attribute reads the PIC itself.
+current ones. Every other attribute reads the PIC itself. A single
+register's attribute reads register 0 in the same transfer, and fails with
+`EIO` when register 0 does not hold the PIC's ID, so a reset, absent or
+out-of-step PIC never reads as a value. Every read the module sends carries a
+value of zero.
 
 ### button_led_1, button_led_2, button_led_3
 
@@ -1038,7 +1042,9 @@ watch off for its run), and `offset_probe.py` and the dead-man drill of
 
 Read/Write, ASCII, 0-65535
 
-Exhaust fan PWM period. 0: Off, 65535: Full speed.
+Exhaust fan PWM duty. 0: Off, 65535: Full speed. A read returns the duty in
+force, the last one the PWM took; a write the PWM refuses fails with the PWM's
+error and changes nothing.
 
 ### heater_pwm
 
@@ -1075,8 +1081,9 @@ loaded ([`heater_pwm`](#heater_pwm)).
 
 Read/Write, ASCII, 0-65535
 
-Intake fans PWM period. 0: Off, 65535: Full power. This controls the output
-for both intake fans.
+Intake fans PWM duty. 0: Off, 65535: Full power. This controls the output
+for both intake fans. A read returns the duty in force, the last one the PWM
+took; a write the PWM refuses fails with the PWM's error and changes nothing.
 
 ### tach_exhaust
 

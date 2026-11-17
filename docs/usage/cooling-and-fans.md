@@ -143,8 +143,11 @@ overheating loop. The banner says so.
 | Upstream coolant above 33 °C | `OVERTEMP`: hold + forced cooling; released under 31 °C. |
 | Upstream coolant at or over 38 °C during a job | `CRITICAL`: fire blocked, hold, no resume this job (a resume under it is held again within a second; reset the job); the ceiling's hold stands until the loop is under 31 °C. |
 | Coolant under `cool_temp_min` | `COLD`: fire blocked, hold; released a degree above the floor. |
+| Upstream coolant reading over 70 °C | `COLD` as well: a reading that high is a shorted sensor, not the loop ([Low temperature](../technical/forgefirm/cooling-engine.md#low-temperature-the-floor-and-the-warm-up-hold)). |
 | A session opened under `cool_temp_start` | `WARMUP`: hold with the loop heater on and the fans idle until the gate is reached, then the run starts. After 30 minutes the heater goes off and the hold stays. |
-| A coolant sensor unreadable for two ticks in a row | `SENSOR`: fire blocked, hold, heater off; released the moment both sensors read again. The other coolant gates keep their state meanwhile. |
+| A session opened with no upstream coolant reading | `WARMUP`: hold, heater off, until the sensor reads; then the warm-up or the run, as the reading decides. |
+| A coolant sensor with no reading for two seconds in a row, every other second, or six times in a minute | `SENSOR`: fire blocked, hold, heater off; released once both sensors have read for a few seconds in a row. The other coolant gates keep their state meanwhile. |
+| A lid IR channel with no reading for two seconds in a row during a job or its cooldown | `SENSOR` (`lid IR channel N unreadable`): fire blocked, hold; released once all four channels read. |
 | Lid IR over an alert threshold for two ticks | `FLAME`: hold, fire blocked; released once five readings in a row are back under the alert. |
 | Lid IR over a critical threshold | `FIRE`: motion stopped, laser locked, the controller stopped and started again, hold through the smoke clear and the cooldown; then `ACK`, with jogs allowed. |
 | Head accelerometer over an alert threshold | `BUMP`: hold, fire blocked; released after five quiet polls. |

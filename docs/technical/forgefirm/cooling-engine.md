@@ -372,9 +372,9 @@ never corrected the shift.
 | `OK` | Fire permitted. |
 | `OVERTEMP` | Hold with forced cooling airflow; released below the resume gate. |
 | `COLD` | The coolant under `cool_temp_min`: fire blocked, hold; back a degree above it. |
-| `WARMUP` | A session opened under `cool_temp_start`: held with the loop heater on and the fans idle until the gate is reached, then run. |
+| `WARMUP` | A session opened under `cool_temp_start`: held with the loop heater on and the fans idle until the gate is reached, then run. A session that opens with no upstream reading is `WARMUP` too, undecided: held, the heater off, the armed window not acknowledged, until a reading decides it ([Low temperature](#low-temperature-the-floor-and-the-warm-up-hold)). |
 | `CRITICAL` | The coolant at or over the critical line in a run session: fire blocked, hold, no resume this job. |
-| `SENSOR` | A coolant sensor unreadable for two ticks in a row: fire blocked, hold, heater off; released the moment both sensors read again. The other coolant gates keep their state while the engine is blind; a warm-up gets its heater back. |
+| `SENSOR` | A coolant sensor with no reading (a read that fails, or a count that is no temperature: 0, 1023 or more, or one that converts under 0 °C, judged on the count before the corrections; [Sensors](../machine/sensors.md#coolant-temperature-picwater_temp_1-picwater_temp_2)) on two ticks in a row, or on two ticks with one good tick between (a sensor that drops out every other tick), or on the sixth tolerated tick within 60 s (a sensor that drops out at a lasting rate): fire blocked, hold, heater off; released after three or four ticks in a row with both sensors reading (four after a pair, three after no reading, a reading, no reading). A single tick with no reading is otherwise tolerated, and logged at most once a minute with the count of the minute's tolerated ticks. The other coolant gates keep their state while the engine is blind; a warm-up gets its heater back. A lid IR channel unreadable for two ticks in the fire watch's phases is `SENSOR` too, released once all four read ([The fire watch](#the-fire-watch)). |
 | `AIRFLOW` | A fan under its floor: fire blocked, hold, no resume this job. |
 | `FLAME` | The fire watch's pause tier: hold, fire blocked; released when the reading clears. |
 | `FIRE` | The fire watch's fail tier: motion stopped, latch locked, the controller stopped and started again (the home is dropped), hold through the session's smoke and thermal phases. It ends when the engine is back at idle, or when a run session opens; `ACK` stands after it. |
@@ -455,7 +455,9 @@ hold, and the clearing are logged.
 holds only while `ext_enabled` is 1 and the safe-mode file
 `/run/forgefirm/ext-safe` does not exist. Turning extensions off, or
 entering safe mode, ends every hold at the next tick, whatever has become
-of the host that wrote it.
+of the host that wrote it. A settings file that cannot be read is not
+extensions off: the value last read stands until it reads again, and
+before its first read (a daemon start) the holds are honored.
 
 The two controllers treat the pause as they treat every pause. The GRBL
 controller holds the job and resumes it lit when the hold clears: with no
@@ -616,6 +618,24 @@ Two gates sit below the operating window:
   the fans idle until the gate is reached (verdict `WARMUP`, phase `warm-up`
   in `/cool/status`), then runs. At 0 the gate is off.
 
+  **A session is decided on a reading.** One that opens with the gate on and
+  no upstream reading (a read that fails at that tick, or no temperature)
+  holds as `WARMUP` with the heater off, and the armed window is not
+  acknowledged, so a controller's arm waits for the decision instead of
+  reading the hold as the warm-up's refusal. The first reading decides: under
+  the gate, the warm-up proper; at it or over, the run with the fans'
+  spin-up grace. A reading that never comes is `SENSOR` after its two ticks.
+
+- **The cold side takes no reading over 70 °C.** A short reads a few counts
+  over 0, hundreds of degrees ([Sensors](../machine/sensors.md#coolant-temperature-picwater_temp_1-picwater_temp_2)).
+  With the ceiling and the critical line at their off ends nothing else
+  judges such a reading, so an upstream reading over 70 °C, the critical
+  line's highest setting, holds the floor shut (`COLD`, fire blocked; it
+  clears on a reading under 70 °C and over the floor's release), leaves a
+  warm-up's decision waiting, and drives no TEC. With the ceiling on, it is
+  also `OVERTEMP`, which forces the cooling airflow at idle for as long as it
+  reads so.
+
   **The release judges a one-minute rolling minimum of the upstream reading,
   not the instant one.** With the pump running, a slug of the heater's output
   reaches the upstream sensor within seconds. On the bench reference it lifts
@@ -646,6 +666,7 @@ Two gates sit below the operating window:
   - **A blind sensor.** Off with the downstream sensor unreadable, and
     under `SENSOR`; a warm-up gets its heater back once both sensors read
     again.
+  - **An undecided session.** Off until a reading decides the warm-up.
 
 ### The TEC
 
@@ -659,7 +680,9 @@ When present: hysteresis on the upstream reading, on above `cool_tec_on_c`
 (default 20 °C), off below `cool_tec_off_c` (default 18 °C), and only while
 the fans run (the run, smoke-clear, and thermal phases, or a forced
 cooldown), because the cooler's heat sink sits in their airflow. Off at
-idle, off in the warm-up hold, off within a degree of the coolant floor.
+idle, off in the warm-up hold, off within a degree of the coolant floor, and
+off with no upstream reading or one over 70 °C (a shorted sensor would
+otherwise chill a loop the floor cannot see).
 Turning off is immediate; turning on waits a 30 s dwell after the last
 switch so sensor noise cannot chatter the part. The factory drives a Pro's
 TEC above its own threshold on the filtered upstream reading; what a Pro
@@ -723,9 +746,17 @@ The engine runs the physical-evidence witnesses at its 1 Hz tick.
   factory's statistic) are judged against two tiers per quartile, the
   factory's own shape. A first or second quartile over its alert threshold
   for two ticks is the pause tier (verdict `FLAME`, `hold`, fire blocked;
-  released by five readings in a row back under the alert). A read of the
-  channels that fails mid-session judges nothing: a standing `FLAME` stays,
-  and its count of clean readings starts over. The watch stands down when
+  released by five readings in a row back under the alert). A channel that
+  cannot be read, or reads past the converter's 1023, is unreadable (0 is a
+  reading: a dark lid reads a count or two). While one is, the channels that
+  read are judged on their own (with two or three, their quartiles sit at or
+  over those of all four, so nothing the four would trip goes unjudged; with
+  one, its reading stands for both quartiles and can sit under the four's
+  second, for the one tick before `SENSOR`), the
+  tick is not a clean one (a standing `FLAME` stays, and its count of clean
+  readings starts over), and two such ticks in a row are `SENSOR`
+  (`lid IR channel N unreadable`: fire blocked, hold), released once all four
+  read again. The watch stands down when
   the engine is back at idle, and the hold goes with it, into the
   acknowledgment. A `FLAME` that stands in a session's tail carries into
   the run session that opens over it and is released there the same way.
@@ -838,14 +869,22 @@ is on [Cooling and fans](../../usage/cooling-and-fans.md).
 | `cool_purge_min_current` | `purge` (current, raw) | 300 | 0 to 1023 | 150 to 500 | 0 |
 | `cool_fan_grace_s` | (the spin-up window, no gate) | 15 s | 0 to 120 s | 5 to 30 s | never |
 
-**A limit that is not a finite number keeps its default.** The gate
-validator refuses one, so it can only come from a file edited by hand. Every
-comparison against `nan` is false, so such a limit would never trip and
-never read as off: the engine keeps the default instead and logs
-`cool: <key> = <value> is not a finite number; the default <default> stands`
-at each run start. A `GFCOOL_*` override that is not finite is passed over
-the same way (`cool: <variable>=<value> is not a finite number; ignored`),
-and the setting or the default stands.
+**A value the setting does not take keeps its default.** The engine reads
+every gate setting through the parse the validators use, so the panel, the
+settings route and the engine read one value: text longer than 16
+characters, outside the legal range, or not a finite number is no value. The
+validators refuse it, so it can only come from a file edited by hand. A
+padded number (`0000000000000000688`) would otherwise read as one number to
+one reader and another to the next, and every comparison against `nan` is
+false, so such a limit would never trip and never read as off. The engine
+keeps the default instead and logs
+`cool: <key> = <value> is not a value the setting takes; the default <default> stands`
+at each run start; a value longer than the engine's read (31 characters) is
+never read as its prefix (`cool: <key> is longer than 31 characters; the
+default <default> stands`). `cool_temp_offset_c` holds to its own range, -5 to
++5 °C, the same way. A `GFCOOL_*` override that is not finite is passed over
+(`cool: <variable>=<value> is not a finite number; ignored`), and the setting
+or the default stands.
 
 **What an off gate does:** the engine skips the comparison (no verdict, no
 hold from it) and keeps measuring. With `coolant_max` off, the first reading
@@ -953,7 +992,11 @@ mode=idle|run|cooldown & armed=0|1 [& model=density|analog]
   ([The engine's latch hold](#the-engines-latch-hold); the supervisor safes
   controller *deaths*, this covers *hangs*), and exhaust and intake
   never drop below cooldown duty while the kernel still reports a run in
-  progress.
+  progress. A `cnc/state` that cannot be read counts as `running` for 5 s,
+  then as not running, logged once: a module that has gone plays nothing,
+  and the writes behind it fail as its reads do. The engine reads the
+  state once every tick, so the 5 s run on wall time from the first failed
+  read, whoever asks.
 
 ## The verdict file
 

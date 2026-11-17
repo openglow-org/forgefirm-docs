@@ -177,6 +177,12 @@ cannot be reused. So does a controller restart: the machine restarts the
 controller after it crashes or hangs, after a fire signal, and after a head
 crash signal. Re-home before you trust coordinates again.
 
+If the controller falls a full motor step behind during a move (the machine
+was too busy to keep up), it stops trusting that axis and tells your sender:
+for X and Y, home again; for the lens, the move in progress finishes, then
+Z holds where it is (X and Y still move) until the lens is referenced
+again, which it does at the next controller start.
+
 A cooling fault (an airflow or coolant fault) ends the job but keeps the home.
 
 ## Homing in cloud mode
