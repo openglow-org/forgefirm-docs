@@ -182,8 +182,9 @@ debug image one time to run the debug-kernel drills
 drills cycle the 40 V rail, so the machine must be idle.
 
 `forgefirm-image-dev` is a strict superset of `forgefirm-image`. It adds a
-root login without a password, python3, gdb and strace, the acceptance tool
-`forgetest`, and the bench tools. A release image never has them. The debug
+root login over SSH without a password, gdb and strace, the acceptance tool
+`forgetest` (with the standard-library modules it declares beyond the
+release image's: `mmap`, `ctypes`, and `statistics`), and the bench tools. A release image never has them. The debug
 features are in `forgefirm-image-dev.bb`, not in the kas configuration. Thus one build gives a hardened release image and a debug dev image.
 The rootfs lint and `release.sh` hold the release image to its root policy
 ([Image and BSP](../technical/forgefirm/image-and-bsp.md#the-images)).

@@ -54,14 +54,37 @@ modules ([Logging](logging.md)).
 Two images come from one bitbake run: `forgefirm-image` (the release image)
 and `forgefirm-image-dev` (the dev image, a strict superset that the bench
 runs). Both build on the BSP's `glowforge-image`. The dev image adds a root
-login without a password, the python3 `mmap` and `ctypes` modules, gdb and
+login without a password, the Python modules `forgetest` declares beyond
+the release image's (`mmap`, `ctypes`, and `statistics`), gdb and
 strace, the acceptance tool `forgetest`, and the bench tools; a release
 image never has them (it does carry the interpreter and the modules the
 cloud controller and the homing runner import). The release image's sshd
 refuses root and an empty password ([The rootfs lint](#the-rootfs-lint)),
 and `release.sh` refuses a release rootfs whose root entry carries a
-password (root has none and works at the console only)
-([Build](../../developers/building.md)).
+password ([Build](../../developers/building.md)).
+
+**The operator account is root-equivalent.** Root has no password. It
+logs in at the serial console, the recovery path, and SSH refuses it. Two
+set-uid `su` binaries are on the release image, shadow's (`/bin/su`) and
+busybox's (`busybox.suid su`), and both give root without a password: to
+the operator account at the console or over SSH, and, through busybox's,
+which needs no terminal, to any local process that can run it. Anyone who
+holds that account's password can therefore unlock the laser latch and
+write the pulse device directly, outside every software check: the armed
+window (one press for one job, the latch locked again once the job is
+idle), the coolant fire gates, the holds, and the remote-interlock cut,
+which is the kernel's drive of the interlock latch when the loop opens (an
+open loop by itself only stops the latch from clearing). What holds in
+hardware alone is the lid and the button latch. An open lid takes away the
+supply's high-voltage enable and sets the button latch, and the button
+latch, which the laser latch's lock also sets, is cleared only by a
+person's press of the button, made with the lid closed after the lock was
+last released
+([The safing chain](../machine/safing-chain.md#what-each-condition-does-in-hardware-alone)).
+A press made for any reason after that release arms what root streams
+next. Extension packages cannot reach root: they run with
+`no_new_privs`, which voids the set-uid bit
+([The extension sandbox](#the-extension-sandbox)).
 
 The release image installs, on top of the BSP base:
 
@@ -72,7 +95,8 @@ The release image installs, on top of the BSP base:
 - `gfcloud`: the full Glowforge web-service controller daemon, started when
   `controller_mode = cloud`; mutually exclusive with grblHAL. It pulls
   `python3-ffmachine`, the shared web-service machine glue.
-- `v4l-utils`: `media-ctl` and `v4l2-ctl` for the imx-media pipeline.
+- `v4l-utils`: `v4l2-ctl` for the imx-media pipeline (`media-ctl` is a
+  package of its own, which forgectrl pulls in).
 - `fwup`: applies signed `.fw` archives to the inactive rootfs slot.
 - `ffboot`: boot-slot inventory and switching (also ships `fw_env.config`).
 - `slotmigrate`: the boot-time reclaim of the legacy p4 layout.
@@ -140,8 +164,10 @@ too, and no campaign runs that image. The rules:
   ([The network](#the-network)).
 - **mdns**: there is no mDNS responder: no `/etc/avahi`, no `avahi-daemon`,
   no `libnss_mdns`, and no `mdns` source for host names.
-- **init-order**: runlevel 5 starts forgectrl before forgeext, and runlevel 6
-  stops grblhal before forgectrl and forgeext before forgectrl.
+- **init-order**: runlevel 5 starts forgectrl before forgeext, and runlevels
+  0 and 6 stop each controller (grblhal, gfcloud) and forgeext before
+  forgectrl. No runlevel starts a controller's init script: forgectrl's
+  supervisor starts the controller ([forgectrl](forgectrl.md)).
 - **logging**: a ForgeFIRM logging init script is on the image
   (`forgefirm-logging` or `forgefirm-logrotate`).
 - **watchdog**: there is no userspace watchdog init script
@@ -152,6 +178,9 @@ too, and no campaign runs that image. The rules:
   `bin` directory, and no `/usr/share/udhcpc/default6.script`.
 - **factory**: on the release image, no `/etc/fstab` line mounts anything
   under `/factory/`.
+- **dev-only**: on the release image, nothing of the dev image's: no dev
+  marker (`/etc/forgefirm-dev`), no `forgetest` init script, and no
+  `forgetest` package in a Python library.
 - **data-order**: `forgefirm-data` is on the image, and rcS starts it after
   `mountall.sh` (which mounts `/data`) and `slotmigrate` (which needs `/data`
   unmounted), and before every other rcS script that reads
@@ -180,9 +209,15 @@ forgetest's `test_image.py` runs the lint on fixture trees and the image
 check on small images it makes: one that holds every rule passes, and a
 drift of each rule fails it. The acceptance
 test `image.health` keeps the live half on the machine: what is running,
-what is mounted, and what the boot rendered. `release.sh` keeps three
-checks of the release rootfs: the empty root shadow field, `/` mounted
-read-only in the fstab, and the sshd host keys under `/data`.
+what is mounted, and what the boot rendered. `release.sh` reads the
+release rootfs itself, whatever the build configuration told the lint
+(the lint holds an image to the policy of the kind its recipe names): the
+empty root shadow field, `/` mounted read-only in the fstab, the sshd host
+keys under `/data`, no dev marker and no `forgetest` init script, both sshd
+configurations refusing root and an empty password, and a dev image whose
+Python modules beyond the release image's are only the ones `forgetest`
+declares (a release program that imported another would pass every
+campaign and fail on the release image).
 
 ## The read-only root filesystem
 
@@ -190,6 +225,7 @@ Both images mount the root filesystem read-only. The booted slot (eMMC p1
 or p2, or the SD card on the bench) is never written while it runs. `/data`
 (p3) is the one writable partition: the machine state, the logs, and the
 staged updates ([Install and update](install-and-update.md#the-update-manager)).
+It honors no set-uid bit and no device node (`nosuid,nodev`).
 A boot from the dev image's SD card adds the card's data partition, which
 holds ForgeFIRM's settings and logs in place of the eMMC's (the boot step
 `forgefirm-data`, below).
@@ -199,7 +235,11 @@ root line of `/etc/fstab` is `ro` (the BSP's `base-files` fstab), and
 `/etc/default/rcS` says `ROOTFS_READ_ONLY=yes`. The volatile links are made
 at build time: `/etc/resolv.conf` points into `/run`, and `/tmp`,
 `/var/tmp`, and `/var/log` point into `/var/volatile` (tmpfs, empty at every
-boot). From the first boot script on, `/var/lib` is a writable copy in RAM
+boot). The two tmpfs mounts are capped, so filling the world-writable
+`/tmp` cannot take the machine's memory: `/run` at 32 MiB (the largest file
+a daemon stages there is a posted job, 16 MiB at most) and `/var/volatile`
+at 64 MiB, which, like `/data`, honors no set-uid bit and no device node.
+From the first boot script on, `/var/lib` is a writable copy in RAM
 (the ntp drift file, nothing that must last). A package whose post-install
 step needs the machine fails the build. The packages a read-only rootfs
 cannot use are dropped: `shadow`, `base-passwd`, `update-rc.d`, and
@@ -209,9 +249,9 @@ What must last a reboot, or change at run time, is handled file by file:
 
 | What | Where | How |
 |---|---|---|
-| The operator accounts | `/etc/passwd`, `/etc/shadow`, `/etc/group`, `/etc/gshadow` | `forgefirm-users` renders the four files from the record `/data/forgefirm/users` into `/run/forgefirm/accounts` and bind-mounts each copy over its `/etc` file: at boot (S05, before sshd) and at every `reload` forgectrl asks for. The copies hold the image's own accounts plus the record's; a render writes through the mount, so a login that arrives mid-write is refused, never given a stale account. Until the first render the image's files are in effect, so root works at the console from the first second. The home directories are under `/data/forgefirm/home` (each `0700` and its account's; the directory of homes `0755`). An account walks through `/data/forgefirm` to get there, so every render gives that directory the search bit for group and others, whoever made it and under whatever umask: nothing is taken away, nothing in it becomes listable, and what is private in it is closed file by file. |
+| The operator accounts | `/etc/passwd`, `/etc/shadow`, `/etc/group`, `/etc/gshadow` | `forgefirm-users` renders the four files from the record `/data/forgefirm/users` into `/run/forgefirm/accounts` and bind-mounts each copy over its `/etc` file: at boot (S05, before sshd) and at every `reload` forgectrl asks for. The copies hold the image's own accounts plus the record's; a render writes through the mount, so a login that arrives mid-write is refused, never given a stale account. One render runs at a time: each takes a lock under `/run/forgefirm` and waits up to 30 s for it. An account's shadow line carries no aging (every field after the hash is empty), so no login reads its password as expired whatever the clock says. A record line that names root or a system account (one the image's files hold outside uids 1000 to 65533) is skipped, and while an account reset is pending (`users.reset`, until the new account is made) the record's accounts are left out. Until the first render the image's files are in effect, so root works at the console from the first second. The home directories are under `/data/forgefirm/home` (each `0700` and its account's; the directory of homes `0755`). An account walks through `/data/forgefirm` to get there, so every render gives that directory the search bit for group and others, whoever made it and under whatever umask: nothing is taken away, nothing in it becomes listable, and what is private in it is closed file by file. |
 | The machine's name | `/etc/hostname` | `forgefirm-hostname` names the machine `forgefirm-<xxxx>`, from the last four hex digits of the wlan0 MAC address (eth0 on a machine with no WiFi), at S38 in rcS: before poky's `hostname.sh` reads the file and before the network starts. The rootfs is read-only, so the file shows a bind-mounted copy under `/run/forgefirm`. The DHCP client sends the name as the hostname option, so a network with dynamic DNS publishes it. |
-| The console banner | `/etc/issue` | `forgefirm-banner` bind-mounts a copy under `/run/forgefirm` at the first address change after boot and writes the whole banner through it: the image's own lines, kept in a second copy, and one panel URL per global address ([forgectrl](forgectrl.md#http-api)). |
+| The console banner | `/etc/issue` | `forgefirm-banner` bind-mounts a copy under `/run/forgefirm` at the first address change after boot and writes the whole banner through it: the image's own lines, kept in a second copy, and one panel URL per global address ([forgectrl](forgectrl.md#http-api)). The boot's run and a lease event can come together, so each run holds a lock and the second waits. |
 | The sshd host keys | `/data/forgefirm/ssh/` | Made at the first start of sshd, kept across updates: the fingerprint of the machine does not change with a release. |
 | The boot timestamp | `/data/forgefirm/timestamp` | Written at shutdown and restored at boot when it is later than the clock; the board has no battery-backed RTC (`forgefirm-persist`). |
 | The random seed | `/data/forgefirm/random-seed` | Carried from shutdown to the next boot (`forgefirm-persist`). |
@@ -233,8 +273,10 @@ unmounted, and before anything reads `/data/forgefirm`. It does two things:
   the SD card (`root=/dev/mmcblk1p1`) whose card has a ForgeFIRM data
   partition (`/dev/mmcblk1p2` with `forgefirm/` and `log/`, which the dev
   image's card image makes), it mounts that partition under
-  `/run/forgefirm-card` (`noatime,errors=remount-ro`, so a filesystem error
-  found while the card is in use stops the writes to it) and
+  `/run/forgefirm-card` (`noatime,errors=remount-ro,nosuid,nodev`, so a
+  filesystem error found while the card is in use stops the writes to it,
+  and the folders shown over `/data` honor no set-uid bit and no device
+  node, as the eMMC's do) and
   bind-mounts its `forgefirm/` over `/data/forgefirm` and its `log/` over
   `/data/log/forgefirm`. A read-only, private bind of the eMMC's `/data`
   stays at `/run/forgefirm-emmc`, and the eMMC's factory archive is bound
@@ -263,7 +305,10 @@ unmounted, and before anything reads `/data/forgefirm`. It does two things:
   `/data/forgefirm` and reboots ([forgectrl](forgectrl.md#http-api)). The
   boot step then removes everything in the folder but `archive/`, `ssh/`,
   `tls/`, the boot timestamp, the random seed, and `legacy-logs/`, and
-  removes the marker last, and only when every removal succeeded. A wipe
+  removes the marker last, and only when every removal succeeded. The
+  setup record goes before the account file, and a record that cannot be
+  removed keeps the account file beside it: forgectrl reads a record
+  without its account's file as a machine with no account. A wipe
   cut short by a power loss finds the marker at the next boot and runs
   again. A wipe in which a removal failed keeps the marker and logs
   `the reset is not complete: the request stays, and the next boot clears
@@ -300,6 +345,15 @@ gone), so wait for the exit before the remount, or repeat the remount.
 covers (the account files, `/etc/hostname`, `/etc/issue`) is reached on the
 rootfs only after
 `umount` of the mount.
+
+**The kernel settings the boot applies** (`/etc/sysctl.conf`, applied by
+`bootmisc.sh` at S36 in rcS, before any login) beside poky's own: SYN
+cookies on (`net.ipv4.tcp_syncookies`, IPv4 and IPv6), ICMP redirects
+refused on every interface, IPv4 and IPv6 ([The network](#the-network) has
+wlan0's own), and the link protections on (`fs.protected_hardlinks`,
+`protected_symlinks`, `protected_fifos`, `protected_regular`): a root
+process that opens a path in `/tmp` does not follow a link, or write into a
+FIFO or a file, that another account planted there.
 
 ## The machine
 
@@ -345,18 +399,86 @@ init starts the rest of the boot, the console login included, only after
 the networking script returns, so the file starts nothing that waits on a
 server without a bound, and `ifup` returns before the rest of the boot.
 
+The `wlan0` stanza runs two commands before the interface comes up, and
+neither can fail (a failed one would stop `ifup` and leave the machine off
+the network). The WiFi credentials are the factory's
+`/data/etc/wpa_supplicant.conf`, which holds the network's passphrase and
+which no ForgeFIRM component writes: it is made root's alone (`0600`),
+whatever mode it was written with. And `wlan0`, which exists before
+`sysctl.conf` is applied, refuses ICMP redirects (IPv4 and IPv6) like every
+other interface.
+
+**What answers on the network.** The machine listens on TCP: the Grbl port
+(23), forgectrl's panel (80 and 443), sshd (22) when the panel turns it on,
+forgetest (8090) on the dev image, and a port an extension package with
+`net.listen` declares. SYN cookies are on, so spoofed connection requests
+cannot keep a listener refusing every client. Time comes from ntpd as a
+client only: it takes several servers from the pool (`pool.ntp.org`), so one
+wrong server is outvoted, and it serves no time, peer, or query to another
+host (`noserve`, `nopeer`, `noquery`).
+
+**The inbound filter.** Over IPv6 the machine takes global addresses formed
+from its MAC address (SLAAC), which a host anywhere can reach when the
+site's router lets unsolicited IPv6 traffic in. A new TCP connection over
+IPv6 is therefore taken from the link alone: from a link-local address,
+from a prefix the router announces as on-link, or from the prefix of one of
+the machine's own global addresses. The first segment of any
+other (SYN without ACK) is dropped, so a host off the link reaches no
+listener. The table is `ip6 inbound` (`/etc/forgefirm/inbound.nft`, recipe
+`forgefirm-inbound`), separate from the [extension sandbox's](#the-extension-sandbox):
+
+```
+set onlink     ipv6_addr, intervals
+chain input    type filter hook input priority filter; policy accept;
+               tcp flags & (syn | ack) == syn iifname != "lo"
+                   ip6 saddr != fe80::/10 ip6 saddr != @onlink counter drop
+```
+
+It is stateless: no connection tracking is built, the replies to the
+machine's own connections out (the cloud service, time, the extension
+catalog) are never judged, and a connection already open stays open. A
+first fragment carries the whole TCP header (the kernel discards one that
+does not), so a SYN is judged whole. `forgefirm-inbound` loads the table at
+S31 in rcS, before the network starts, and starts its watcher, which reads
+the kernel's IPv6 routes and the machine's own addresses every 5 seconds
+and replaces the set's elements in one transaction when the on-link
+prefixes change. A route's prefix is on-link when the route is up and has
+no gateway, and is not a default, link-local, multicast, reject, anycast,
+or local route, and not on `lo`. The prefix of each of the machine's own
+global addresses is on-link too: a router can hand out addresses in a
+prefix it does not announce as on-link, and the hosts beside the machine in
+it are on the same network. A client in a prefix that has just come on the
+link is dropped for up to one period (5 seconds); the client sends its SYN
+again (after about 1, 3, and 7 seconds), and the first one after the
+watcher's pass gets in. Every sixth
+pass (30 seconds), and on its first, the watcher writes the set whole and
+loads the rule file again if the table is gone, so a reload of the file by
+hand, which empties the set, or a removal of the table lasts no longer than
+that. The panel URLs the console banner prints for global
+addresses work from the link, and a computer on another IPv6 network
+(another subnet behind the router included) cannot open a connection over
+IPv6; it reaches the machine over IPv4, which the filter does not touch:
+what reaches the machine over IPv4 is the site router's to decide.
+`forgefirm-inbound status` prints the table, the set, and the watcher, and
+exits nonzero when either half is missing. `scripts/inbound-rules-test.py`
+in the `forgefirm` repository proves the rule file and the watcher on real
+traffic in a network namespace, in CI.
+
 The acceptance test `image.health` is the board check: `ifup` has returned
 for `wlan0`, the console login is up, `udhcpc` is running with `-b` and
 parent pid 1, no DHCPv6 client is running, `disable_ipv6` is 0,
 `accept_ra` is on, and a link-local address is up. No DHCPv6 client is on
-the image ([The rootfs lint](#the-rootfs-lint)).
+the image ([The rootfs lint](#the-rootfs-lint)). It also checks the
+settings above on the running board: SYN cookies, `wlan0` refusing
+redirects, the supplicant file `0600`, and the inbound filter loaded on the
+input hook with its watcher running.
 
 ## Kernel configuration
 
 The kernel configuration is `imx_v6_v7_defconfig` with the fragment
 `glowforge.cfg` merged on top. That defconfig targets every i.MX6 and i.MX7
 board NXP shipped; the fragment turns the result into the kernel for one
-board: an i.MX6 Solo with UART, eCSPI2 (the PIC), I2C1, I2C2, and I2C4,
+board: an i.MX6 Solo with UART, eCSPI2 (the PIC), I2C1 and I2C4,
 three uSDHC ports (WL1805 SDIO, SD, eMMC), PWM1, PWM2, and PWM4, EPIT1 and
 EPIT2, SDMA, MIPI CSI-2 into the IPU, the VPU, the GPU, CAAM, OCOTP, the
 SNVS RTC, WDOG1, and the glowforge nodes. Every line in the fragment is
@@ -378,7 +500,9 @@ What the board needs turned on:
 | `CONFIG_TLS=y`, `KERNEL_MODE_NEON=y`, `CRYPTO_CHACHA20POLY1305=y`, `CRYPTO_CHACHA20_NEON=y`, `CRYPTO_POLY1305_ARM=y`, `CRYPTO_GHASH_ARM_CE=y` | Kernel TLS. forgectrl's HTTPS records are sealed in the kernel: GnuTLS, built with `--enable-ktls` and turned on by `/etc/gnutls/config` (the `gnutls` bbappend in `meta-forgefirm`, which also carries an upstream fix for ChaCha20-Poly1305 over TLS 1.2), hands each connection's keys to the socket after the handshake. ChaCha20-Poly1305, the listener's first choice, is `rfc7539(chacha20-neon,poly1305-neon)`. The CAAM on this SoC (Era 4) has no GCM mode, so `gcm(aes)` pairs the CAAM's AES-CTR (`ctr-aes-caam`) with the NEON GHASH (`vmull.p8`; the Cortex-A9 has no PMULL), and patch 0016 ([below](#kernel-patches)) keeps each record the CAAM writes in cache lines of its own. Kernel-mode NEON runs with softirqs and preemption off, in sections of at most 4 KiB of data per call. Measured costs are on the [forgectrl](forgectrl.md#http-api) page. |
 | Media: `CONFIG_MEDIA_SUPPORT=y`, `MEDIA_SUPPORT_FILTER=y`, `MEDIA_SUBDRV_AUTOSELECT=y`, `MEDIA_CAMERA_SUPPORT=y`, `MEDIA_PLATFORM_SUPPORT=y`, `MEDIA_CONTROLLER=y`, `VIDEO_DEV=y`, `VIDEO_V4L2_SUBDEV_API=y`, `V4L_PLATFORM_DRIVERS=y`, `V4L_MEM2MEM_DRIVERS=y`, `VIDEO_CODA=m`, `VIDEO_OV5648=m`, `VIDEO_OV8856=m`, `STAGING_MEDIA=y`, `VIDEO_IMX_MEDIA=m`, `VIDEO_MUX=m`, `MULTIPLEXER=m`, `MUX_GPIO=m`, `MUX_MMIO=m` | Mainline OV5648 (5 MP) and OV8856 (8 MP, "HD" units) subdevs behind the imx6 IPU and MIPI-CSI2 (imx-media) capture path, with a GPIO video-mux modeling the factory CAM_SEL MIPI switch (lid/head). Both sensors share the `camera@36` dual-compatible node; whichever matches the chip id binds. `MEDIA_SUPPORT_FILTER` narrows the media stack to camera and platform drivers. `VIDEO_IMX_MEDIA` covers the whole 6.12 imx6 capture path (IPU CSI plus the imx6-mipi-csi2 receiver). The GPIO mux is CAM_SEL; the MMIO mux is the IPU CSI source select in IOMUXC_GPR. |
 | WiFi: `CONFIG_CFG80211=m`, `MAC80211=m`, `WLAN_VENDOR_TI=y`, `WLCORE=m`, `WLCORE_SDIO=m`, `WL18XX=m`; `CFG80211_DEFAULT_PS` not set; `RFKILL_INPUT` not set | cfg80211 and mac80211 as modules, so they load with wlcore after the rootfs is mounted and the regulatory database loads directly. Power save default-off: a mains-powered machine gains only latency and dropouts from it (forgectrl also pins it off at startup). The `doors` switch is EV_SW code 3 in the factory switch numbering, which collides with the Linux `SW_RFKILL_ALL` code: with the rfkill-input handler built in, every lid-open would soft-block all radios and drop the WLAN mid-session. The switch code is fixed UAPI (the factory DTB and gfhardware both use it), so the handler goes instead. |
-| `CONFIG_CGROUP_SCHED=y`, `FAIR_GROUP_SCHED=y`, `CFS_BANDWIDTH=y`, `MEMCG=y`, `CGROUP_PIDS=y`; `RT_GROUP_SCHED` not set; `CONFIG_SECURITY=y`, `SECURITY_LANDLOCK=y`; `CONFIG_NF_TABLES=y`, `NF_TABLES_INET=y`, `NFT_REJECT=y`, `NFT_LIMIT=y` | The kernel's share of [the extension sandbox](#the-extension-sandbox): the cgroup v2 cpu, memory, and pids controllers, landlock, and nftables, beside the seccomp filters and the cgroup core the defconfig already gives. |
+| `CONFIG_CGROUP_SCHED=y`, `FAIR_GROUP_SCHED=y`, `CFS_BANDWIDTH=y`, `MEMCG=y`, `CGROUP_PIDS=y`; `RT_GROUP_SCHED` not set; `CONFIG_SECURITY=y`, `SECURITY_LANDLOCK=y`; `CONFIG_NF_TABLES=y`, `NF_TABLES_INET=y`, `NFT_REJECT=y`, `NFT_LIMIT=y` | The kernel's share of [the extension sandbox](#the-extension-sandbox): the cgroup v2 cpu, memory, and pids controllers, landlock, and nftables, beside the seccomp filters and the cgroup core the defconfig already gives. The [inbound filter](#the-network) is an nftables table too. |
+| `CONFIG_SYN_COOKIES=y` | A listener whose queue of half-open connections is full answers a new SYN with a cookie instead of dropping it, so a LAN host sending spoofed SYNs cannot keep the Grbl port and forgectrl's listeners refusing every client. `sysctl.conf` turns the cookies on ([The read-only root filesystem](#the-read-only-root-filesystem)); one is sent only when the queue overflows. |
+| `CONFIG_SLAB_FREELIST_RANDOM=y`, `SLAB_FREELIST_HARDENED=y`, `HARDENED_USERCOPY=y`, `FORTIFY_SOURCE=y`, `LIST_HARDENED=y`, `BUG_ON_DATA_CORRUPTION=y`, `SECURITY_DMESG_RESTRICT=y` | Hardening that costs little on one core: the slab allocator's free lists randomized and their pointers checked, each copy to or from user space checked against the object it names, the fortified string functions checking their bounds, and a corrupted kernel list a BUG. With `PANIC_ON_OOPS` each detection is the safing panic instead of silent damage. Only root reads the kernel log. Modules are not signed: root loads modules, and the operator account reaches root ([The images](#the-images)). |
 | `CONFIG_SMP` not set | One core. The i.MX6 Solo has a single Cortex-A9, so the SMP kernel's spinlocks, IPIs, and per-CPU machinery buy nothing. The TWD stays the tick and the GPT the clocksource. |
 | `CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y`; the ondemand, conservative, powersave, and userspace governors not set | The CPU runs at its full 996 MHz always. A single core with a `SCHED_FIFO` step producer gains nothing from idling at 396 MHz and waiting for ondemand's sampling to notice a job, and the SoC sits at half its passive trip point at full clock. |
 | `CONFIG_ARCH_MULTI_V6` not set | Only the Cortex-A9 (ARMv7) i.MX6 Solo runs this kernel; ARMv7 alone gives the compiler the real target. |
@@ -398,7 +522,13 @@ digital TV, radio, SDR, CEC, PXP, other sensors), PMICs and GPIO expanders
 for other boards, LED triggers, ATAGs, suspend (which also hides kexec and
 the crash kernel; pstore is the crash record), swap, initrd formats beyond
 gzip, high memory (512 MB fits below the 3G/1G split), the BFQ and Kyber
-I/O schedulers, and the connector.
+I/O schedulers, and the connector. So are the kernel facilities no firmware
+program uses: kprobes, perf events, io_uring, and the `bpf()` system call
+(the extension sandbox's seccomp list denies the last three to packages as
+well). SysRq stays, with no trigger on the serial console: with one, a
+BREAK on `ttymxc0` (an adapter left attached without power can send one)
+followed by any byte would run a SysRq command. `/proc/sysrq-trigger`
+stays root's, and the default mask allows sync only.
 
 The debug fragment `glowforge-debug.cfg` (`CONFIG_DEBUG_MUTEXES`,
 `CONFIG_PROVE_LOCKING`, `CONFIG_DEBUG_ATOMIC_SLEEP`,
@@ -446,9 +576,12 @@ into `arch/arm/boot/dts/nxp/imx/` (6.12 keeps 32-bit device trees there).
 The Solo has one core, so the tree deletes the base include's `cpu@1`. The `chosen` node carries `console=ttymxc0,115200` only, as a
 fallback: U-Boot always overwrites `bootargs` from its environment
 (`mmcargs` carries the real `root=`). There is no `root=` in the tree, so a
-boot that fell through to it would stop at a visible rootfs panic instead of
-silently booting a hardcoded slot, and no `quiet`, because the recovery
-ladder ends at the serial console, which must show the early boot output.
+boot that fell through to it would panic for want of a root instead of
+silently booting a hardcoded slot, and with `CONFIG_PANIC_TIMEOUT=10` it
+panics and reboots every 10 s into the same slot; the way out is the
+button-hold recovery ([Recovery](../../install/recovery.md#the-factory-recovery-mode)).
+There is no `quiet`, because the recovery ladder ends at the serial
+console, which must show the early boot output.
 
 The switch inputs are a `gpio-keys` node ([forgectrl](forgectrl.md#switches-and-button)).
 The camera sensors share the `camera@36` dual-compatible node behind a GPIO
@@ -460,10 +593,13 @@ truth for the board; the hardware pages under
 
 The board has 511 MiB of usable DRAM, `0x10000000` to `0x2fefffff`. Memory
 reserved for DMA is a dedicated pool for the cnc SDMA pulse ring plus the
-default CMA for camera, IPU, and VPU capture buffers: **96 MiB in all**,
-leaving about 454 MiB to Linux. `MemTotal` reads about 464 MiB on the
-board-only kernel, and a machine idling in GRBL mode with the daemon and the
-controller up uses about 100 MiB of it.
+default CMA for camera, IPU, and VPU capture buffers, **96 MiB in all**.
+Only the pool, 32 MiB and no-map, leaves the kernel's memory: the 64 MiB CMA
+is reusable (movable allocations use it until a capture needs it) and
+counts in `MemTotal`. 511 MiB less the pool is 479 MiB, and `MemTotal`
+reads about 464 MiB on the board-only kernel on the bench reference, that
+less the kernel's own use. A machine idling in GRBL mode with the daemon
+and the controller up uses about 100 MiB of it.
 
 One more region sits above the memory node: the **1 MiB at `0x2ff00000`** that
 the factory bootloader already holds back. ForgeFIRM uses it for
@@ -532,7 +668,8 @@ gid 800 to 831, one group each, created when the image is built. No home
 below 1000 on purpose: the [account render](#the-read-only-root-filesystem)
 replaces only the accounts from 1000 up, so an account reset leaves the pool
 alone, and the read-only rootfs never needs an account made at run time. The
-image's other system ids count down from 999 and come nowhere near it.
+image's other system accounts take their ids when the image is built, and
+an id in use is never given twice, so none lands in the block.
 
 **The cgroup tree.** `forgefirm-sandbox` runs at S30 in rcS. It mounts cgroup
 v2 at `/sys/fs/cgroup`, hands the cpu, memory, and pids controllers down to

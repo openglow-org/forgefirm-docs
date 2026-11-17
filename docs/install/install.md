@@ -86,10 +86,12 @@ Grbl sender until its first steps are done
 setup's laser burns need the crumb tray in
 ([Setup](../usage/setup.md#the-laser-burns)).
 
-Root has no password and works at the serial console only; SSH refuses root.
+Root has no password and logs in at the serial console; SSH refuses root.
 SSH is off at every boot until you turn it on from the panel's System tab.
 It opens with your account's name and password
-([The control panel](../usage/control-panel.md#login)). A development image
+([The control panel](../usage/control-panel.md#login)), and that account
+reaches root with `su`, without a password
+([The control panel](../usage/control-panel.md#system)). A development image
 keeps SSH on ([Build](../developers/building.md)); it is for the bench,
 never for a machine in use.
 

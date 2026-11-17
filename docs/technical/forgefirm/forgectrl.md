@@ -983,8 +983,9 @@ or the cloud client runs at a time, spawned as a **direct child** of
 forgectrl. The parent-child relationship carries the pulse-device fd under
 the broker, and detects controller death the moment it happens: `SIGCHLD`
 wakes the lifecycle thread, which safes the machine within milliseconds of
-the exit. The boot init scripts do not start controllers; they defer to the
-supervisor and remain only as manual emergency stops.
+the exit. No runlevel starts the controllers' init scripts (the image
+installs only their stop links, which take each controller down before
+forgectrl at a halt or a reboot); they remain the manual emergency lever.
 
 - `GET /mode` returns
   `{"mode":"grbl|cloud","controller":"running|stopped|standby|waiting|motion-fault|gated","pid":N,"motion":"verified|unverified|fault","why":"..."}`.
@@ -1279,8 +1280,11 @@ region change.
 
 ## Clocks
 
-The board has no RTC: wall-clock time is whatever NTP last set, and it steps
-by years across a cold boot (`ntp.conf` carries `tinker panic 0` so it may).
+The board has no battery-backed RTC: at boot the wall clock is the later of
+the board's clock and the time the last clean shutdown saved
+([Image and BSP](image-and-bsp.md#the-read-only-root-filesystem)), so after
+a power loss NTP's first correction can step it by hours or years
+(`ntp.conf` carries `tinker panic 0` so it may).
 Every job, timeout, deadline, and freshness comparison in this stack is on
 `CLOCK_MONOTONIC`: the verdict `ts_mono` and its 2 s freshness, the report
 cadences, the button wait and disarm grace, the dead-man silences, the

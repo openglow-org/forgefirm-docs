@@ -241,8 +241,13 @@ dialog behind it. [Updating](../install/updating.md),
 
 Five more cards. **Remote access** turns SSH on until the next reboot: SSH
 is off at every boot, and a development image keeps it on. It opens with
-the panel account's name and password; root has no password and works at
-the serial console only. The machine's SSH host keys are made at the first
+the panel account's name and password. Root has no password and cannot log
+in over SSH, but `su` from the panel account gives root without one: that
+account can change anything in the machine's software, so keep its
+password to people you would trust with the machine itself. The laser
+still fires only after a person presses the machine's button
+([Image and BSP](../technical/forgefirm/image-and-bsp.md#the-images)). The
+machine's SSH host keys are made at the first
 start and kept on `/data`, so its fingerprint stays the same across
 updates. **Extensions** and **API tokens** are described below
 ([Extensions](#extensions), [Extension packages](#extension-packages),

@@ -21,8 +21,8 @@ works well). The console test points and their nets are in
 [Buses](../../technical/machine/buses.md).
 
 The console login is `root` with no password, on the factory firmware and
-on ForgeFIRM alike. On ForgeFIRM root works at the console only: SSH refuses
-root, and the panel's account opens SSH
+on ForgeFIRM alike. On ForgeFIRM root logs in at the console, not over SSH:
+SSH refuses root, and the panel's account opens SSH
 ([The control panel](../../usage/control-panel.md#login)).
 
 | Page | Contents |

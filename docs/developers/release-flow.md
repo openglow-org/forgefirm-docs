@@ -230,6 +230,13 @@ The gates:
   components left out, plus the platform. A dev rootfs that an earlier
   build of other sources left, or a rootfs with no manifest, stops the
   script.
+- **The release rootfs as built.** Read from the release ext4 itself,
+  whatever the build configuration said: the root policy, the read-only
+  root, the sshd host keys on `/data`, nothing of the dev image's (no dev
+  marker, no `forgetest`, sshd refusing root and an empty password), and a
+  dev image whose Python modules beyond the release image's are only the
+  ones `forgetest` declares
+  ([Image and BSP](../technical/forgefirm/image-and-bsp.md#the-image-check)).
 - **The signing key.** Its public half must be the release key the image
   trusts
   (`meta-forgefirm/recipes-forgefirm/forgefirm-keys/files/forgefirm-release.pub`):

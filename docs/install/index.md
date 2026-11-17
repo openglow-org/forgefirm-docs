@@ -103,6 +103,6 @@ After the install the machine boots into ForgeFIRM, and the serial console
 prints the panel's addresses. Open `https://<ip>/`, accept the browser's
 certificate warning once, and complete
 the setup ([Setup](../usage/setup.md)). Root has no password
-and works at the serial console only. SSH is off until you turn it on from
-the panel, and it opens with the account the setup creates
-([Install](install.md#after-the-first-boot)).
+and logs in at the serial console; SSH refuses it. SSH is off until you turn
+it on from the panel, and it opens with the account the setup creates, which
+reaches root with `su` ([Install](install.md#after-the-first-boot)).
