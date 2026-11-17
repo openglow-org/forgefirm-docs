@@ -19,7 +19,7 @@ hardware are on [The bench](bench.md) page. The pipeline is on the
 |---|---|---|
 | **forgetest** | `forgetest/` in the `forgefirm` repository; on the dev image, a daemon on HTTP port 8090 | Runs the catalog against the machine from a self-contained web page. Keeps the append-only result log under `/data/forgetest/`. Exports the release artifact. Serves the bench diagnostics page. Never on a release image. |
 | **The image manifest** | `/etc/forgefirm-manifest.json` in each image (`meta-forgefirm/classes/forgefirm-manifest.bbclass`, `forgefirm-image-manifest.bbclass`) | The inputs of the build. For each component: the revision of its checkout, and one `[path, blob-id]` pair for each source file the build compiled. Plus the platform identity: the machine, the kernel revision and configuration hash, the device tree hashes, the layer content hashes, the text of the kas configuration, and a mark on the debug-kernel image. A build section outside the identity records the state of each layer checkout and the hash of each file the components installed. |
-| **The artifact** | `releases/v<version>/acceptance.json` (with `acceptance.md`), committed to the `forgefirm` repository and attached to the GitHub release | The export of forgetest. For each catalog test: the PASS that counts, the fingerprint it ran under, whether it was inherited, and every other result on that fingerprint (each FAIL, ERROR, and ABORTED run, with the disposition that answered it). The last invalidate-all, with its place in the log. Signed with the bench key (below). |
+| **The artifact** | `releases/v<version>/acceptance.json` (with `acceptance.md`), committed to the `forgefirm` repository and attached to the GitHub release | The export of forgetest. For each catalog test: the PASS that counts, the fingerprint it ran under, whether it was inherited, and every other result on that fingerprint (each FAIL, ERROR, and ABORTED run, and each leftover charged to it, with the disposition that answered it). The last invalidate-all, with its place in the log. Signed with the bench key (below). |
 | **The gate** | `scripts/acceptance-gate.py`, called by `scripts/release.sh` | Checks the bench key's signature. Computes the fingerprint of each test again, from the manifest in the release rootfs. Requires that the recorded PASS agrees. |
 
 The manifest is content-defined. A component's entry lists what its build
@@ -43,10 +43,14 @@ Each test declares, in code (`forgetest/forgetest/suite/*.py`):
   `live` (laser emission is possible). For a `live` test, the page requires
   the acknowledgment for eye protection, fire watch, and exhaust. The
   physical arm press goes through the normal path of the controller.
-  forgetest never touches the laser latch.
+  The runner and the hand-back never unlock the laser latch. The kernel
+  drills unlock it for their own run, inside a takeover with HV held off.
+  Every hand-back locks it.
 - **hardware**: `api` or `takeover`. With `api`, forgectrl and the controller
   stay up. With `takeover`, forgectrl is stopped for the duration, and a
-  marker file makes a crash recoverable at the next start.
+  marker file makes a crash recoverable at the next start. The marker holds
+  the kernel attributes that the takeover saved, and the next start hands
+  the machine back before it starts forgectrl (see "The baseline").
 - **mode**: the controller mode that must be live when the test starts
   (`grbl` or `cloud`), or none. The runner switches the machine to that mode
   before the test, through `POST /mode`, settled and with the Grbl port
@@ -109,9 +113,14 @@ The **domain fingerprint** of a test is a hash of three things:
   judges joins every hash:
   `runner.py` (the `Context` a test is handed, and the takeover), `hw.py`
   (the sysfs, LED, switch, and HTTP readers behind it), `baseline.py` (the
-  idle state judged around every run), and `puls.py` (the dark job the
-  cloud and extension tests print). Every test runs through the first
-  three. The walk follows no import from the `forgetest` package itself
+  idle state judged around every run), `fixture.py` (the bench actuator,
+  which makes a test's presses and actions), `log.py` (how a result
+  lands), and `puls.py` (the dark job the cloud and extension tests
+  print). Every test runs through all of them but `puls.py`. A host test
+  requires each package module that the runner imports to be on the list,
+  or to be one of the few that judge nothing about the machine (the
+  campaign rules, the artifact, the registry, the provenance check). The walk
+  follows no import from the `forgetest` package itself
   (`from .. import`), so a package module that a suite module imports is a
   judge too, as `puls.py` is. The registry, `catalog.py`, is the
   exception: it judges nothing. A suite module imports the package and its
@@ -193,26 +202,103 @@ that passes on unchanged code does not clear it, and neither does an
 invalidate-all, so an intermittent failure is answered in words before the
 release goes out. After the disposition,
 the test needs a PASS newer than the FAIL. An ERROR that the test raised
-costs the same. An ERROR that the bench actuator raised (the fixture could
-not perform a step, so the test was not judged) closes the campaign and asks
-for a rerun only. An ABORTED run closes nothing and blocks nothing. The
-artifact carries every FAIL, ERROR, and ABORTED run on each test's
-fingerprint, with the disposition that answered it. A FAIL recorded by a
-version of the tool that did not ask for dispositions holds nothing.
+costs the same, and so does an ERROR for a hand-back that could not be
+judged. An ERROR that the bench actuator raised (the fixture could not
+perform a step, so the test was not judged) closes the campaign and asks
+for a rerun only, and so does an ERROR before the test ran (see "The
+baseline": the laser's safety state found off before the run, or a machine
+whose state could not be captured). An ABORTED run closes nothing and
+blocks nothing, unless the pass after it finds the laser's safety state off
+(the safety rule, below). Every run starts with a `start` record in the log, and a
+run that cannot write it does not start. A run whose result the log could
+not take is an ERROR too: the log gets a bare ERROR record that holds the
+fingerprint like a FAIL. A start with no result after it (the log took
+neither, or forgetest died mid-run) is the same ERROR, read from the log
+after any restart, and the tool refuses every export until the campaign is
+reset after it.
+
+**The safety rule.** A leftover on the laser's safety state goes into the
+log the moment a pass reads it, before the pass waits on anything after
+that read. The laser's safety state is the latch (unlocked, as the kernel
+or forgectrl reads it), the FIRE and LASER_ON readbacks (asserted), and an
+armed window the cooling engine still shows past its tick. An armed window
+counts because it is a session waiting for its press, and the client
+unlocks the latch for that press: a test that leaves one has left the
+laser's safety state wrong, whether or not the latch read unlocked at the
+moment the pass looked. Found in the pass after a test's run, the leftover
+is that run's: the run fails and asks for a disposition, whatever it was
+otherwise, an aborted run included. Found in the pass before a run, or in a
+bench tool's pass after it, it is charged to the newest run of this boot
+that finished, whatever campaign it was in and whatever its result, looking
+back past runs that never ended and past bench tools. Either way the
+`leftover` record holds that test's fingerprint until the operator records
+a disposition with a reason, and the test needs a PASS newer than the
+record as well, as after a FAIL. A record the log refuses is tried again at
+the end of the pass before a run, and one still refused stands on the
+run's own result, where it holds the same way. One that nothing in the log
+took (the record, the result and the run's bare record all refused, or a
+bench tool's, which has no result) stays with forgetest's runner, which
+tries it again before each start and each export and refuses both while it
+stands.
+A restart of forgetest loses it, as a process death loses a finding not yet
+written. Every pass locks the latch at its start, whatever it reads there,
+and reads it again at its end without forgectrl, locking it when it finds
+it clear or cannot read it. It also reads the latch, and the cooling
+engine's window, before everything it asks for that ends a controller's
+session: a controller stop, mode change or controller start, a settings
+write-back that can restart the controller, and a connection to the Grbl
+port. forgectrl locks the latch on every controller exit, and a Grbl
+connection ends another sender's window, so either would otherwise erase
+an unlock unseen. A takeover reads both before its controller stop, which
+ends the window when forgectrl stops the controller. A finding there is
+charged as the pass before a bench tool charges it, or is the test's own,
+and nothing else is taken over; a window read that forgectrl does not
+answer refuses the takeover the same way, judged nowhere, and fails a
+test's run. A refused takeover still makes its stop when its read of the
+mode found a controller running or went unanswered, and says what the stop
+answered. With no controller running there is no session to end, and it
+makes none: a stop holds forgectrl's supervisor in standby, and one made
+while the setup gate is closed would still hold it there after the gate
+opens. The pass after the run starts a controller that the stop left in
+standby. Each finding falls under the rule. The charge follows time, not cause: a client that arms
+during a later test's run is charged to that later test, not to the test
+whose client it was.
+
+**What a leftover costs.** Any other leftover that the pass before a run
+finds is charged to the test that ran last: the newest run in the log
+before this one, when it ended in a PASS of the open campaign recorded in
+this boot. Nothing is charged when that newest run is a bench tool's, or a
+run that started and left no result. A `leftover` record holds that test's
+fingerprint in the same way as a FAIL, until the operator records a
+disposition with a reason; the test's row shows what was found. The
+operator may have touched the machine between the runs, and the
+disposition says so. After the disposition the PASS counts again. What the
+pass could not judge is charged to nobody: a forgectrl that does not
+answer, a kernel or a laser readback that cannot be read. It still stops
+the run. When the operator aborts the pass, its waits end early, and
+nothing more than the safety rule's records is charged.
+
+The artifact carries every FAIL, ERROR, and ABORTED run on each test's
+fingerprint, and every leftover charged to it, with the disposition that
+answered it. A FAIL recorded by a version of the tool that did not ask for
+dispositions holds nothing.
 
 For each test, in this order:
 
-1. A FAIL or ERROR on the current fingerprint that waits for a disposition
-   holds the test: it is **required**, reason `disposition`.
-2. A PASS in the open campaign, with the current fingerprint, satisfies it.
+1. A FAIL or ERROR on the current fingerprint that waits for a disposition,
+   or a leftover charged to it that waits for one, holds the test: it is
+   **required**, reason `disposition`.
+2. A PASS in the open campaign, with the current fingerprint and newer than
+   every leftover on the laser's safety state charged to it, satisfies it.
 3. Otherwise, if the test is not core, the tool looks for the newest PASS in
    the history with the current fingerprint that was earned on its pins as
-   built (below). A PASS after the last invalidate-all is **inherited**. Its
+   built (below), with no FAIL, ERROR or safety leftover on the fingerprint
+   after it. A PASS after the last invalidate-all is **inherited**. Its
    origin (run time, image, campaign) is kept and exported.
 4. Otherwise the test is **required**. The reason is `always`,
-   `never-passed`, `domain-changed`, `failed-since` (a FAIL after the last
-   PASS), or `not-as-built` (it passed on this fingerprint only on a build
-   that was not its pins as built).
+   `never-passed`, `domain-changed`, `failed-since` (a FAIL, an ERROR or a
+   safety leftover after the last PASS), or `not-as-built` (it passed on
+   this fingerprint only on a build that was not its pins as built).
 
 "After" and "before" are places in the result log, never the records'
 clock times. Every record carries its place (`seq`) and the kernel's boot id
@@ -220,8 +306,8 @@ clock times. Every record carries its place (`seq`) and the kernel's boot id
 power cycle and before the clock is set carries a time older than the
 records before it. No two records share a place: a line that a power cut
 left without its newline is ended before the next record is written, and a
-whole record on it keeps its place. A disposition answers only a FAIL or
-ERROR before it, on the page as at the gate.
+whole record on it keeps its place. A disposition answers only a FAIL,
+ERROR or leftover before it, on the page as at the gate.
 
 **Release authorized** means: a campaign is open, each catalog test is
 satisfied, and each PASS that satisfies one was earned on its pins as
@@ -425,6 +511,19 @@ the service drives. One is the connect-time hunt with the lid open. The
 other is the web-service homing (`$H` with `homing_mode = gfcloud`) after
 the switch back.
 
+Cloud mode exists only while the `cloud_enabled` setting is on. When a test
+declares cloud mode and the setting is off, the runner turns it on with
+the phrase that the cloud step asks for, and says so in the run's log. The
+setting stays on afterward, as a cloud job that the owner ran would leave
+it: the runner changes it before the capture, so the hand-back keeps it.
+
+A cloud test that fails, errors, or is aborted during a print ends that
+print before the result is recorded. The offline service's print is
+canceled as the app cancels one, a stop and a park, never a press of the
+button, which during a pause resumes the print. The app's print, or a
+print that the cancel did not end, ends with the controller's stop, and
+the hand-back starts the controller again.
+
 The cloud tests split by what they prove:
 
 - **The service protocol** is `cloud.service-protocol`. It covers sign-in,
@@ -565,10 +664,22 @@ item:
   that take the lens and the one that measures the purge fan by switching
   it off are the ones that must. For forgectrl: the controller
   running with motion verified, no diagnostic, the camera engine and the
-  cooling engine idle.
+  cooling engine idle, no quiet hold left standing, and the coolant pump on
+  while the engine idles in its own posture. The hand-back writes the pump
+  on itself when it finds it off there
+  ([One owner, two clients](../technical/forgefirm/cooling-engine.md#one-owner-two-clients)
+  names the exception). It does not judge the fan duties: the engine keeps
+  them ([Airflow gates](../technical/forgefirm/cooling-engine.md#airflow-gates-a-fan-that-is-not-moving-the-air)).
 - **Preserved** state, with no resting policy, that a run must hand back as
   it found it: the position counters, the settings map, the controller
-  mode.
+  mode, and the GRBL controller's `$` settings. A `$` setting the driver
+  derives from forgectrl's settings
+  ([The XY scale](../technical/forgefirm/grblhal-driver.md#the-xy-scale), and
+  the laser floor of [Laser control](../technical/forgefirm/grblhal-driver.md#laser-control))
+  is logged, not judged: the settings map is judged, and a job's arm moves
+  the floor's. One that the driver pins, or a laser setting, that differs is
+  a leftover and is not written. Any other is written back through the Grbl
+  port, read back there, and is a leftover too.
 
 The mode in force decides what the baseline owns. In cloud mode, the own
 configuration of the cloud client is left to it. That is the init values of
@@ -594,13 +705,80 @@ and never touched, and since it is found after every run it fails every
 run, so extensions are turned off (or safe mode entered) before a campaign.
 `image.health` refuses a machine with any package installed.
 
+Each pass judges emission first, then motion. It reads the laser's
+readbacks (the FIRE line and LASER_ON) before it waits for anything, and
+before the lock, which changes what the FIRE pad reads
+([`laser_latch`](../technical/forgefirm/kernel-module.md#laser_latch)).
+Then it locks the latch, whatever it read. A latch found unlocked, or a
+readback that cannot be read, is a leftover. Only after the lock does the
+bench actuator let go of what it holds, since a lid or interlock loop it
+held open closes the safety chain when it lets go; a release whose answer
+cannot be read is a leftover too. Then an armed window that is still open
+past the cooling engine's next tick is named (the safety rule, above) and
+ended, by a stop of the controller. With a controller running, a machine
+that does not reach idle within 30 s is stood down the same way, and both
+come before the pass waits on a diagnostic, the cameras, or the cooling
+engine. A read that would show either and goes unanswered stands the
+machine down as if it had; so does a later one forgectrl is asked after
+that stand-down settled and does not answer. A window found armed later in
+the pass, at any read of the cooling engine (its own, the pump's, the
+kernel side's) or while the pass waits for a hold to clear, is named and
+ended at once. A read in that wait that goes unanswered ends it at once
+too, since a window could open behind it; a silence in a cooldown that
+holds nothing is no state a run left, and is charged to nobody. Everything
+the pass asks for that ends a controller's session comes after a read of
+the latch and the window (the safety rule, above). While the supervisor is
+still starting a controller, the head moves for the supervisor's own
+checks, and that motion is waited out with the supervisor before the
+machine is judged at rest. After a stand-down the pass judges the
+supervisor by where the stand-down left it, reading `/mode` again past any
+silence when the settle was cut short. When that read goes unanswered too,
+the supervisor is read once more before it is judged: an answer then is
+judged as any other, and with none the supervisor is named, judged nowhere
+and charged to nobody, and nothing is started. A stand-down
+in cloud mode brings the client back without the service's hunt. Each
+check stands the machine down at most once a pass: the armed-window check,
+the state check, the cooling engine's read and its waits, the pump's and
+the kernel side's reads of a window, unplayed bytes in the ring, and the
+last read of the window; the first three can come from an unanswered read,
+and so can the last when a window was named before it. Each takes up
+to about 30 s for the controller to stop and 150 s for the supervisor to
+settle, plus request timeouts, and all of them come after the lock. The
+GRBL controller's own values are judged in GRBL mode
+only, and none is written while a program still plays. Near the end the
+pass reads the window once more, when forgectrl answered at the pass's
+start or the pass named a window: a window named before something that did
+not end it (a settings write-back that restarts nothing) or one that opened
+after the kernel side's read is still armed there, and is named and ended
+the same way, as is one named before whose read goes unanswered. Last, the
+pass reads the latch again, without forgectrl, and locks it when it finds
+it clear or cannot read it (the safety rule, above).
+
+A side that does not answer is never read as clean. Each pass waits once,
+up to 60 s, for forgectrl to answer. A request that goes unanswered after
+that is a leftover of its own, `forgectrl`, and so is a kernel whose state
+cannot be read. One missed request silences forgectrl for 30 s, never past
+its pass; forgectrl is asked again after that. The unit tests run the hand-back with neither,
+by design: they set `FORGETEST_HOST_RUN=1`, and the hand-back then skips
+those sides and says so in the log. Nothing on a machine sets it, and the
+provenance check refuses a process that carries it.
+
 Deviations are **leftovers**. They are logged in the run pane, kept in the
 `evidence` of the result (`baseline.pre`, `baseline.post`), and shown in
 the message line of the page. A leftover found before a run belongs to the
-previous run. One found after is a defect of the run itself, **and it fails
-that run**. A leftover the baseline put back fails it too: the restore is
-the bench cleaning up after a defect, not the defect's absence. A test
-passes only when the machine is handed back as it was found.
+previous run and is charged to it (see "The safety rule" and "What a
+leftover costs"). A leftover on the laser's safety state found before a
+run, or a machine whose state the pass before it could not capture, stops
+the run: the run would be judged on a machine that the pass has just
+locked, or against nothing. The run is an ERROR that closes the campaign
+and asks for a rerun only. A leftover found after a run that passed is a
+defect of the run itself, **and it fails that run**; one on the laser's
+safety state fails the run whatever it was. A
+leftover the baseline put back fails it too: the restore is the bench
+cleaning up after a defect, not the defect's absence. A pass after the run
+that cannot finish (an answer of a shape it does not expect) has not judged
+what came after the point it stopped, and the run is an ERROR, never a
+PASS. A test passes only when the machine is handed back as it was found.
 
 A restore that counts as a pass hides the defect from everyone but the
 bench. The airflow check measures the purge fan by switching it off: a
@@ -635,11 +813,22 @@ by sequence number, every notice up to one, so when a notice from before
 the run still stands none is dismissed, and the log says so.
 
 A takeover run
-also captures the kernel attributes that the controller owns, on entry. It
-writes them back before forgectrl restarts. Thus the liveness probe of the
-supervisor runs on the machine that it expects. The runner waits for
-the supervisor of forgectrl to settle (motion verified, or the verdict of
-the ladder) before and after each takeover.
+also captures the kernel attributes that the controller owns, on entry,
+and keeps them in its marker. At its end it locks the latch, acknowledges
+an underrun so that forgectrl starts on an idle kernel, and writes the
+attributes back, before forgectrl restarts. A program still playing gets
+a controlled stop first, and the attributes go back only once the kernel
+is idle; a program that plays on keeps them, and forgectrl's probe halts
+it. The probe writes the attributes that its own move needs, and the
+controller writes its configuration at its start. An underrun or a
+program found at the end, a forgectrl that does not start, and one that
+does not answer after the start are leftovers of the run. When forgetest starts and finds a takeover that a
+dead forgetest never ended, it writes the attributes back only to a
+machine nothing else drives: with a process still holding the pulse
+device, the kernel still running, or forgectrl already up, it locks the
+latch and leaves the rest. The runner waits for the supervisor of
+forgectrl to settle (motion verified, or the verdict of the ladder) before
+and after each takeover.
 
 **Power-cycle before a campaign.** forgetest takes a **fresh-boot
 reference** once for each boot (`/data/forgetest/boot-<boot_id>.json`),
@@ -687,7 +876,12 @@ The gate requires:
   the place the artifact carries for each (`invalidate_epoch` holds the
   invalidate-all's, whether or not a campaign followed it);
 - no FAIL or ERROR on a test's fingerprint that asked for a disposition and
-  has none, whatever invalidate-alls came after it.
+  has none, and no leftover charged to it with none, whatever
+  invalidate-alls came after it;
+- each recorded PASS newer, by its place in the log, than every FAIL or
+  ERROR on its fingerprint, and than every leftover on the laser's safety
+  state charged to it, answered or not. A leftover record that names a
+  safety item is one, whatever its own flag says.
 
 Any problem stops the script before the sign step.
 `FORGEFIRM_ACCEPTANCE_SKIP=1` bypasses the gate on purpose and prints a loud

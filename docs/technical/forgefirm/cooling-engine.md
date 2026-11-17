@@ -35,7 +35,13 @@ every run start (the flow watch's `cool_flow_*` keys every 5 s), with
 The cooling engine is the **only** thing that writes fans, pump, TEC, and
 heater. The one sharer is its own coolant flow watch: when an owner turns it
 on, it borrows the heater while the engine does not need it, and gives it
-back first whenever the engine does ([Coolant flow](#coolant-flow)).
+back first whenever the engine does ([Coolant flow](#coolant-flow)). The
+exception is the acceptance tool's hand-back on the bench's dev image,
+around each test run: it writes the heater off when the flow watch does not
+hold it, and the pump on when the engine idles in its own posture with no
+quiet hold and no diagnostic. At idle the engine writes neither again on
+its tick, so a run that left either is put back there
+([Acceptance](../../developers/acceptance.md#the-baseline)).
 Whichever controller is running, GRBL or cloud, is a client of the engine,
 over two channels:
 
