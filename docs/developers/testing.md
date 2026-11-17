@@ -64,13 +64,39 @@ are the laser-stream rules and the armed-window walk:
       expiry;
     - a producer stall while armed faults the stream with no step burst,
       the same stall unarmed is a warning and the move completes, and a
-      stall of the sink's write leaves the producer on pace.
+      stall of the sink's write leaves the producer on pace;
+    - a laser state that no motion carries lights nothing: after a push
+      at Idle (a `G1` to the current position, a dot, a jog of zero
+      length, a power override), a jog canceled by the sender or the
+      cooling client, and a safety-door byte, the rapid and the `S0` move
+      that follow ship dark, and the cut after them is lit; a status
+      report during a laser jog reads spindle 0;
+    - with `G1` modal under `M3` or `M4`, the moves of a `G28` and a `G30`
+      ship dark; under `M3`, so does every move of the canned cycles
+      `G73`, `G81`, `G82`, `G83`, `G85` and `G89`, whether `G0`, `G1` or
+      `G2` was modal before them (under `M4` a canned block is planned on
+      the same static path);
+    - a cut that the planner runs dry in the middle of relights for the
+      rest of its block.
     The stand-in engine takes `GFSINK_STALL_MS` (the producer starved
-    once) and `GFSINK_WRITE_STALL_MS` (the sink's write held once), and
+    once) and `GFSINK_WRITE_STALL_MS` (the sink's write held once), the
+    driver's test hook `GFSINK_PROTO_STALL_MS` holds the protocol thread
+    once, so the planner runs dry mid-block, and
     every session reads the latch sideband: with `GFSINK_LATCH_LOG` set the
     controller appends one line per latch write, so a rule can say which
     locks and unlocks a job made.
-- `laser_lifecycle_test.py` walks the operator-armed window:
+    A session that did not ask for a producer stall stops at once, as a
+    host starve, when the controller logs the armed clamp (`late events
+    while the laser is armed`): the producer missed its lead and the
+    stream faulted the run on purpose, so the rule did not run. The
+    session runs once more from a new controller, and a second starve
+    fails the harness; no other failure runs a session again. CI gives
+    the controller `cap_sys_nice` before the harnesses, as the board runs
+    it, so its producer runs `SCHED_FIFO`; a host busy enough can still
+    starve it.
+- `laser_lifecycle_test.py` walks the operator-armed window, and treats
+  the armed clamp the same way, case by case (`ctlport_test.py`,
+  `envelope_test.py` and `mcode_test.py` too, for their armed cases):
     - the re-consent after a sender change, and the hold that a sender
       change puts a running job into;
     - the disarm grace that counts down in Hold, and the resume that

@@ -200,11 +200,41 @@ power onto the pulse stream's power bytes and fire bits:
 - The **fire bit** (bit 4 of a step byte) requests emission for that one
   tick, and only that tick. Because power and fire travel with the steps,
   power and position cannot drift apart.
-- Fire only ever rides motion segments of laser blocks. Rapids and homing
-  are fire-free by construction, not by convention. A jog carries the modal
-  spindle in Grbl, so the stream masks fire for as long as the core is
-  jogging: every jog tick ships dark whatever S is in force, and the cut
-  after it lights from the state the jog did not disturb.
+- Fire only ever rides motion segments of laser blocks. Every other motion
+  is fire-free by construction, not by convention: in laser mode the core
+  plans a `G0`, both moves of a `G28` or `G30`, every move of a canned
+  drilling cycle and a `$J=` jog at zero power, whatever motion mode and
+  S are modal, and homing runs with the spindle off. The canned cycles the
+  controller accepts are `G73`, `G81`, `G82`, `G83`, `G85`, `G86` and
+  `G89`, the dwelling ones (`G82`, `G86`, `G89`) with a `P` word; it
+  refuses `G84`, which needs a spindle that reports reaching its speed,
+  and the core has no `G87` or `G88`. The stream masks fire for as long as the core is jogging as
+  well, so a jog is dark on two counts. A sender's status report shows a
+  spindle speed of 0 during a jog, as during a rapid; the modal S is
+  unchanged, and the cut after the jog runs at it.
+- How a laser state reaches the stream. The core keeps a record of the
+  level it last sent, and a segment carries a laser update only when its
+  level differs from that record: the first segment of every laser block
+  is compared, and every segment of an `M4` cut. The stream keeps the
+  state the core last asked for,
+  turns the beam off at the end of every run, and lights the next run's
+  first byte with that state (within the armed window, and never while
+  jogging); a segment's update on the same byte wins. Each way out of a
+  state keeps the two in step:
+    - A laser state set with nothing moving (an `S` word or an `M3` at
+      Idle, a `G1` to the current position, a power override at Idle)
+      marks the core's record unknown, so the next block's first segment
+      carries its own level: a rapid or an `S0` move ships dark from its
+      first byte. A cut at the same S after an `M3` at Idle carries no
+      update (the core records the level once the state is set), and the
+      first byte's state lights it.
+    - A run the core stops itself (a canceled jog, a stop) forgets the
+      wanted state, and the core's record of the level is then zero, so
+      nothing is lit for the next run until a block or a state asks for it.
+    - A run that the planner ran dry keeps both, the record and the wanted
+      state, so the rest of its block relights from the next run's first
+      byte. A hold that ends a run turns the laser off with a push of its
+      own.
 - The driver obeys the three stream rules of the hardware: power before
   fire, no two power bytes in a row, and end dark. The reasons are on
   [The laser](../machine/laser.md). The duty setting persists after a

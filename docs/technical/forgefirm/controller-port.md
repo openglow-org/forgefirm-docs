@@ -87,10 +87,10 @@ same way, because it would be a second request that had passed no check.
 ## Why the only motion is a jog
 
 Under an open armed window, with `M3` modal and `S` above zero, an injected
-`G1` would fire. A jog cannot, and the reason is one site: the stream engine
-masks FIRE for as long as the core is jogging
-([The grblHAL driver](grblhal-driver.md)). No other motion has that
-property. So the port's only motion line begins with `$J=`, and `G0`,
+`G1` would fire. A jog cannot, on two counts: the core plans a laser jog at
+zero power, and the stream engine masks FIRE for as long as the core is
+jogging ([The grblHAL driver](grblhal-driver.md)). So the port's only motion
+line begins with `$J=`, and `G0`,
 `G1`, `G2`, `G3`, `S`, `M3`, and `M4` are not in any set. The one g-code
 line it forms besides is `tray`'s `M103 P0` or `P1`, which moves nothing and
 carries no laser word.

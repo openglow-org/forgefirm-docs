@@ -357,6 +357,7 @@ sets them.
 | `GF_VERDICT_FILE` | A cooling verdict file the harness writes, in place of the engine's. |
 | `GF_LED_ROOT` | The LED class, default `/sys/class/leds`, so a host test can read what the controller writes to the button lamp. |
 | `GF_STATE_DIR` | The state directory, default `/run/forgefirm`: where the controller publishes `grbl.state` and `grbl.settings`, opens its control socket `grbl.ctl`, reads the lens marker `lens.home` and keeps the release marker `motors.released`. |
+| `GFSINK_PROTO_STALL_MS` | Milliseconds (at most 2000) that the protocol thread sleeps, once, a second into a cycle, so a harness can run the planner dry in the middle of a block. |
 | `gfcloud_home_cmd` | The homing runner to spawn for `$H`. |
 | `laser_power_model`, `laser_floor_analog` | Select the retired analog rendering and its duty floor, which exist only as the harness's conservatism reference ([the grblHAL driver](../technical/forgefirm/grblhal-driver.md#laser-control)). |
 

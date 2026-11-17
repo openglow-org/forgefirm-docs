@@ -153,9 +153,12 @@ the kernel relocks it whenever the pulse device is closed.
 Emission permission is FIRE ∧ chain. The laser-off guarantee rests on FIRE, and
 the kernel drops FIRE within one tick on end-of-data or underrun.
 
-Fire only ever rides motion segments of laser blocks. Rapids and homing are
-fire-free by construction, not by convention; a jog is shipped dark by the
-stream whatever the modal spindle says.
+Fire only ever rides motion segments of laser blocks. Rapids (`G0`, and the
+moves of `G28` and `G30`), canned drilling cycles
+([which ones](../forgefirm/grblhal-driver.md#laser-control)), jogs and homing are
+fire-free by construction, not by convention: the controller plans each at
+zero power whatever the modal
+spindle says, and the stream masks fire during a jog as well.
 
 ## Emission witnesses
 

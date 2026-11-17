@@ -74,9 +74,15 @@ for example `$J=G91X40F1200`.
   (a mode switch away and back, or a reboot). `$$` reports the new value at
   once, but the mapping in force stays the one loaded at start.
 
-Fire only ever rides motion segments of laser blocks. Rapids and homing are
-fire-free by construction, not by convention, and a jog is always shipped dark,
-even with the laser on and the button pressed: the Move panel never fires.
+Fire only ever rides motion segments of laser blocks. Rapids (`G0`, and the
+moves of `G28` and `G30`), canned drilling cycles (the ones the controller
+accepts are listed on
+[The grblHAL driver](../technical/forgefirm/grblhal-driver.md#laser-control)),
+jogs and homing are fire-free by construction, not by convention, whatever S
+and motion mode are modal, even with the laser on and
+the button pressed: the Move panel never fires. During a jog your sender's
+status shows a spindle speed of 0, as during a rapid; the next cut runs at the
+S you set.
 
 ## Arming: the button press is part of every job
 
@@ -149,6 +155,7 @@ under an `S` above zero that it sent since, ends it with alarm 3 and
 | Cycle start (`~`) | Resumes from the hold, lit from the first step: a pause is a sharp corner in time, and the corner rolloff governs its mark. If the window closed during the pause, the button breathes white first, and after your press the job resumes once the fans are back up to speed. Under a standing pause-tier verdict, a resume with the window still open moves dark and is held again within a second, and the console says why; with the window closed the resume is refused and the job stays held (below). |
 | Your sender disconnects mid-job | A laser job is held where the cut stopped and the window closes. The next sender finds it in Hold: `~` sets the button breathing and a press resumes it, or `^X` ends it. A motion-only job continues to its end. |
 | Jog cancel (`0x85`) | Controlled stop, jog abandoned, position kept. |
+| Safety door (`0x84`) | Nothing: the controller ignores the byte. The machine's door is the lid, and opening it is what stops a job (below). |
 | Soft reset (`^X`) | The laser locks and the machine slows to a stop. The position stays true. The machine is in Alarm: `$X` clears it. If the console says that the position cannot be read back, home before you trust the coordinates ([Homing](homing.md)). |
 | Press the button mid-job | Pause; press again to resume (below). |
 | Open the lid or the interlock loop | The job is **canceled**, not paused (below). |
