@@ -27,6 +27,11 @@ Machine tab sets it, and the driver re-reads the file on every `$H`:
 - `switches`: the planned limit-switch cycle. `$H` is refused (error 53).
 - `none`: `$H` is rejected (error 5).
 
+The core's own homing cycle never runs: `$22`'s homing bits are pinned off
+whatever a sender writes ([The grblHAL driver](grblhal-driver.md#the-xy-scale)),
+so `$H` under `none` and `$HX`, `$HY` and `$HZ` under every method answer
+error 5.
+
 The methods are rows of one table in the driver, `homing_providers[]` in
 `glowforge_homing.c`: an id, a kind, and the function `$H` runs. The kind is
 a property of the code, never of configuration. A `builtin` provider is a
@@ -64,20 +69,37 @@ shadows the core's homing cycle. Under `gfcloud`:
    configuration and `step_freq`, then writes the homing anchor,
    `/run/grblhal.homed`, which forgectrl uses to serve position.
 
-`^X` aborts the session (SIGTERM, then SIGKILL) with `ALARM:6`, and the
+`^X` aborts the session (SIGTERM, then SIGKILL 5 s later) with `ALARM:6`, and the
 position is lost ([Faults](grblhal-driver.md#faults)). A failure or a timeout
 queues `ALARM:18`, like a failed core homing cycle; the budget is
-`gfcloud_home_timeout_s` (default 300 s, held to 10 to 3600 s: a value
+`gfcloud_home_timeout_s` (default 300 s, held to 30 to 3600 s: a value
 outside is clamped with a log line, as `gfcloud_home_x` and
 `gfcloud_home_y` are to the axis travel either side of the origin). The `ok` for `$H` is sent when the
 session ends, so a sender that waits for it waits the whole session while
 the status reports keep flowing.
 
+The runner is handed its share of the budget as a deadline on the monotonic
+clock the two processes share (`GFHOME_DEADLINE`): the budget less 30 s, or
+half of a budget of 60 s or less, counted from the `$H`, so its own start-up
+counts against it. The runner ends its session by then and keeps the rest
+for its last steps: the lens moves, its stop and its socket close. Its
+sign-in and its socket connect are waited for with the deadline and SIGTERM
+watched. SIGTERM stops the machine from the runner's handler at once: the
+running action is canceled, so a motion still loading never starts, the
+kernel is stopped and the latch locked. The handler takes no lock the main
+thread can be holding: a second SIGTERM that lands inside the handler
+returns at once. The lens reference and the park read the stop before every
+step, so a lens move under way stops at its next step, with the driver
+rested at its hold current, and the run is not homed. The runner stops the
+machine before it closes the socket.
+
 ### The homing session
 
 The runner dispatches with `allow_print=False`, so a print can never run
-inside a homing session. It drives the `GFUIService` dispatch loop itself,
-because the stock `run()` loop can neither stop nor close the socket. The
+inside a homing session. It reads the service's actions from the socket and
+calls `dispatch_action` for each itself, because it judges every action as
+it ends: a motion that did not run whole, a repeated correction, and the
+quiet that ends the sequence. The
 service's sequence, as it runs against the current service, is `settings`,
 `hunt`, `lid_image`, a single corner move, `lid_image`, then silence: the
 service takes a lid image, moves the head, takes another, and computes where
@@ -87,10 +109,14 @@ borrows the service for its camera homing only.
 
 Completion is guarded:
 
-- The runner treats a hunt, plus at least one motion window witnessed by the
-  head accelerometer, plus 10 s of quiet as complete.
-- A run of near-identical service corrections aborts: the machine is not
-  physically moving.
+- The runner treats a hunt, plus at least one motion that ran whole, plus at
+  least one motion window witnessed by the head accelerometer, plus 10 s of
+  quiet as complete.
+- A service that does not start homing (no hunt) within 120 s fails the
+  session.
+- A run of near-identical service corrections aborts: four motions in a
+  row, each ending within 60 microsteps of the one before on both axes. The
+  machine is not physically moving.
 - **A quiet service without an accelerometer-witnessed motion window is a
   failure, not a homing.** Position counters advancing are not proof of
   motion.
@@ -101,6 +127,19 @@ Completion is guarded:
 
 After the service goes quiet the lens takes the run's one reference, on the
 hall sensor's edge, and the driver places it in Z.
+
+The runner writes only what the session needs. Its first write locks the
+laser latch, and every motion it plays starts locked and refuses a FIRE
+byte before the ring. It leaves the button lamp to the GRBL controller, in
+its start, its motions and their ends, and the lid lamp's level and the rail
+to forgectrl: its lid images go through forgectrl's snapshot, and only the
+direct-capture fallback, when the daemon cannot be reached, lights
+`pic/lid_led` for its grab and puts it back. It writes no `cnc/enable` and
+starts only from an idle kernel: a stepper fault met there is not the
+session's to clear, and the session fails
+([forgectrl](forgectrl.md#pulse-device-ownership)). Run by hand with no
+broker, the runner enables the rail once at its start, as the cloud client
+does.
 
 ### The lid
 

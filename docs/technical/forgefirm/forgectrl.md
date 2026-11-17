@@ -1362,12 +1362,14 @@ inherited fd; the real-time feed path is never proxied.
   emergency halt may still disable it deliberately), and the GRBL controller
   writes `cnc/enable` at init and at homing resume only when it runs
   standalone, on a device it opened itself (listed in the ownership table
-  below). The cloud clients, `gfcloud.py` and the `gfhome.py` homing
-  runner, write `cnc/enable` once at their start, on the brokered fd and
-  standalone alike. That write is not a rail cycle: it is never paired with
-  a `cnc/disable`, and on a device already enabled it changes nothing
-  ([Kernel module](kernel-module.md#enable)). A cloud client writes
-  `cnc/disable` at its shutdown only when it runs standalone.
+  below). The cloud client, `gfcloud.py`, writes `cnc/enable` once at its
+  start, on the brokered fd and standalone alike, and logs a stepper fault
+  that write clears, with its lines. That write is not a rail cycle: it is
+  never paired with a `cnc/disable`, and on a device already enabled it
+  changes nothing ([Kernel module](kernel-module.md#enable)). A cloud client
+  writes `cnc/disable` at its shutdown only when it runs standalone. The
+  `gfhome.py` homing runner writes no `cnc/enable` on the brokered fd: it
+  starts only from an idle kernel ([Homing](homing.md#the-homing-session)).
 
 ### Watchdog scope
 
@@ -1424,10 +1426,10 @@ mode. Readers are unrestricted. This table is normative.
 | `thermal/*` fans, pump, TEC, heater; `head/air_assist_pwm`; `head/purge_air` | forgectrl engine; the heater also the engine's coolant flow watch, when an owner turns it on and the engine does not need the heater ([Cooling engine](cooling-engine.md#coolant-flow)) (plus the controller's stale-verdict fallback for the fans) | forgectrl engine and its flow watch, the same way (plus fallback) | forgectrl runner, through the engine's guarded diag writes (take/release; fire blocked) |
 | `cnc/*` motion, `/dev/glowforge` ring | GRBL controller, through the brokered fd | cloud client, through the brokered fd | none (controller suspended) |
 | `cnc/enable`, `cnc/disable` (40 V rail) | forgectrl (a standalone controller, no broker, enables at init; rail policy above) | forgectrl (the cloud client enables once at its start; rail policy above) | forgectrl |
-| `cnc/laser_latch` | GRBL controller (locked by forgectrl across handovers and on writer death) | cloud client (same) | none |
+| `cnc/laser_latch` | GRBL controller (locked by forgectrl across handovers and on writer death; a camera home's runner locks it as its first write, and never unlocks it) | cloud client (same) | none |
 | `cnc/laser_latch_cooling` | forgectrl engine | forgectrl engine | none (the engine's hold stands as the diagnostic found it) |
-| Button LEDs (`/sys/class/leds/button_led_*`) | GRBL controller (arm flow) | cloud client | none |
-| Head and lid illumination (camera lamps) | forgectrl (`lamp` on snapshot); the lid lamp's idle level is the `lid_lamp_idle` setting (0 to 255, default 240, the level the cloud client's `LLvl` 132 shows through the LED trigger), asserted at daemon start, on a settings change, and at every controller spawn | the cloud client drives the lid lamp while it runs (its `LLvl`); forgectrl re-asserts the idle level at the next spawn | forgectrl |
+| Button LEDs (`/sys/class/leds/button_led_*`) | GRBL controller (arm flow; a camera home's runner writes none) | cloud client | none |
+| Head and lid illumination (camera lamps) | forgectrl (`lamp` on snapshot; a camera home's direct-capture fallback, when the daemon cannot be reached, lights the lid lamp for its grab and puts it back); the lid lamp's idle level is the `lid_lamp_idle` setting (0 to 255, default 240, the level the cloud client's `LLvl` 132 shows through the LED trigger), asserted at daemon start, on a settings change, and at every controller spawn | the cloud client drives the lid lamp while it runs (its `LLvl`); forgectrl re-asserts the idle level at the next spawn | forgectrl |
 | Cameras (V4L2, MIPI mux) | forgectrl; the lid camera only with the lid closed, the head camera with the lid open for a local viewer only ([privacy gate](video-pipeline.md#the-privacy-gate)) | forgectrl, same gate, including the cloud client's direct-capture fallback | forgectrl, same gate |
 | `/data/forgefirm/forgefirm.conf` settings | read (re-read per `$H` and run start) | read | read; forgectrl writes (409 while busy) |
 | `/run/grblhal.homed` anchor | GRBL controller writes | none | none |

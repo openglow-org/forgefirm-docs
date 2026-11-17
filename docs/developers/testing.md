@@ -101,6 +101,14 @@ are the laser-stream rules and the armed-window walk:
       change puts a running job into;
     - the disarm grace that counts down in Hold, and the resume that
       re-arms a held job (the sender's `~` and the button);
+    - a `$63=7` and a spindle-stop override (`0x9E`) a sender sends: a hold
+      past the grace, the sender's or the cooling verdict's pause tier,
+      still closes the window, and nothing ships lit (counted in FIRE
+      ticks) until a press;
+    - an `M6` in an armed job with `$341=0` written parks nothing, so
+      the grace closes the window and the `~` and the next cutting move
+      ship no FIRE tick; a `$673=3` written does not delay a resume
+      inside the grace past it, so the job resumes lit;
     - a sender change that cancels a re-arm;
     - a lid opened on a job the button holds: canceled, returned to its
       start, and not resumed by a later press;

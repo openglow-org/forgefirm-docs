@@ -73,17 +73,33 @@ over the same distance. `$100`/`$101` are re-asserted from the mode on
 every settings dispatch, in RAM only, the way `$35` is: a `$100` typed by a
 sender is overwritten on the spot. `$110`/`$111` are held under the feed the
 tick carries (one step per tick per axis), which only bites when the bench
-lowers the tick with `GFSINK_RATE`. `$102` (the lens screw's half-steps per
-millimeter), `$32` (laser mode), bit 0 of `$63` (laser off in a hold) and
-`$44`-`$46` (the homing cycle masks) are
-pinned the same way: a typed `$102` would move the Z envelope off the head,
-laser mode is the machine's, not a sender's choice, a held job's laser is
-off whatever a sender typed (the disarm grace under a hold rests on it; the
-other bits of `$63` stay the sender's), and the core keeps an
-axis homed only while a homing cycle names it, so a typed `$44` would drop
-the Z homed bit that the lens hold rests on. The cycles stay the core's
-defaults (`$44=4`, `$45=3`, `$46=0`); the driver's `$H` never runs them
-([Homing handover](#homing-handover)). The driver writes the mode to the
+lowers the tick with `GFSINK_RATE`. These are pinned the same way:
+
+| Setting | Pinned to | Why |
+|---|---|---|
+| `$102` | the lens screw's half-steps per millimeter | a typed value would move the Z envelope off the head |
+| `$32` | 1 (laser mode) | laser mode is the machine's, not a sender's choice |
+| `$63` | 3: the laser off in a hold (bit 0), the laser state restored on resume (bit 1), the laser not held at its floor (bit 2 clear) | a held job's laser is off whatever a sender typed. The window's grace counts in a hold whatever the laser reads ([The armed window](#the-armed-window)), so neither a laser left at its floor nor a sender's spindle-stop override (`0x9E`), which turns the laser state back on in a hold, keeps the window open past it. With bit 1 clear a resumed job would run dark past its buffered blocks |
+| `$34` | 0 (the laser's off value) | the core turns the laser off between blocks at 0, and the driver judges fire against `$34`, so any other value would read that off as fire |
+| `$22` | the homing cycle's bits off (enable, single-axis commands, homing at start, set origin, manual, override locks); the word's other bits stay the sender's | the core's cycle drives an axis one and a half times its travel toward a switch the machine does not have, so it never runs ([Homing](homing.md#the-homing-methods) says what `$H` and the axis forms answer) |
+| `$341` | 4 (ignore `M6`) | a laser has no tool to change. Under the default mode (0) an `M6` parks the job in Tool Change with the laser state on. Tool Change is not a hold, so the core leaves the laser state on there and the sender's cycle start resumes the job, and a lit job's armed window would stay open for as long as it sat parked. Modes 1 to 3 run the core's tool change, which turns the laser off and moves the lens to its home position. `M6` is accepted, and its tool number is taken at once |
+| `$673` | 0 (no coolant on-delay) | `M8` and `M9` drive the fan profile here ([The cooling engine](cooling-engine.md#what-the-fans-do-and-when)), so a delay serves nothing. A hold's resume would wait it out in the hold, after the laser is restored and before the cycle starts, and a grace that ran out in that wait would close the window under the resume, which would then run on dark |
+| `$44`-`$46` | the core's defaults (`$44=4`, `$45=3`, `$46=0`) | the core keeps an axis homed only while a homing cycle names it, so a typed `$44` would drop the Z homed bit that the lens hold rests on; the driver's `$H` never runs them ([Homing handover](#homing-handover)) |
+
+**Startup lines** (`$N0`, `$N1`) take modal-state words only: the plane
+(`G17`-`G19`), the units (`G20`, `G21`), the work coordinate system
+(`G54`-`G59.3`), the distance modes (`G90`, `G91`, `G91.1`) and the feed
+mode (`G93`, `G94`), in every block of the line. The core runs them at every
+controller start and every soft reset, with no sender connected, X and Y
+unreferenced and the lens not yet referenced, and it checks a line by
+running it when it is stored, in Alarm too. So a line with anything else (a
+motion, an axis word, a spindle word, an offset write, an M-code) is refused
+when it is stored (error 20, with a message naming the words a line may
+hold), and a stored line holding anything else is cleared at the
+controller's start, before the core first runs the lines, with a log line
+that names it.
+
+The driver writes the mode to the
 drivers' MODE pins at its start, at idle. A change of the setting takes a
 controller restart, which forgectrl does for an idle machine when the
 setting is saved. Cloud mode runs at the service's own 8.
@@ -234,7 +250,10 @@ power onto the pulse stream's power bytes and fire bits:
     - A run that the planner ran dry keeps both, the record and the wanted
       state, so the rest of its block relights from the next run's first
       byte. A hold that ends a run turns the laser off with a push of its
-      own.
+      own. A sender's spindle-stop override (`0x9E`) in the hold turns the
+      laser state back on at level 0, which fires nothing; the job cuts
+      again only once it resumes under an open window
+      ([The armed window](#the-armed-window)).
 - The driver obeys the three stream rules of the hardware: power before
   fire, no two power bytes in a row, and end dark. The reasons are on
   [The laser](../machine/laser.md). The duty setting persists after a
@@ -382,13 +401,23 @@ latch, when any of these happens:
   ends on `%` closes its window by the grace;
 - the sender's connection changes (the consent belonged to that session);
 - `laser_disarm_s` (default 60 s) of grace. It counts with the laser off
-  in Idle, in a jog, and in a job parked in Hold, Door, and Tool Change,
-  and with `M3`/`M4` still modal whenever the machine is at rest: Idle with
-  nothing planned, or a jog. A window does not outlive its job at rest, and
-  a jog is not the job the press consented to. Only a cycle, or a laser
-  the core left on in a parked job, keeps the window open, and bit 0 of
-  `$63` is pinned so that a hold leaves it off
-  ([The XY scale](#the-xy-scale));
+  in Idle, in a jog, and in a job parked in Hold or Door, and with
+  `M3`/`M4` still modal whenever the machine is at rest: Idle with
+  nothing planned, a jog, or a hold. A window does not outlive its job at
+  rest, and a jog is not the job the press consented to. A hold counts
+  whatever the laser reads, whether the sender or the cooling verdict's
+  pause tier took it: `$63` is pinned so that a hold turns the laser off
+  ([The XY scale](#the-xy-scale)), and a sender's spindle-stop override
+  (`0x9E`), which turns it back on in the hold, does not keep the window
+  open either. A resume past the grace, the sender's `~` or the verdict's
+  clear, asks for the button; a `0x9E` sent after the window has closed
+  asks for nothing and leaves the job held and dark (`laser not armed -
+  hold and resume again to re-arm`). A hold's resume inside the grace
+  starts its cycle with no wait after the laser is restored (`$673` is
+  pinned to 0).
+  Only a cycle, or a laser the core left on in a job parked in Door, keeps
+  the window open. No job parks in Tool Change: `$341` is pinned so that
+  `M6` is ignored;
 - the cooling verdict's fail tier (`FIRE`, `CRASH`, `AIRFLOW`, `CRITICAL`):
   the latch locks, the job is reset the way `^X` resets it, and `ALARM:3`
   says why ([The cooling client](#the-cooling-client));
@@ -412,7 +441,7 @@ job parked, the controller turns the modal state off once, at Idle
 parser and in the reports), and says
 `laser off (M5): the armed window closed - the next M3 or M4 asks for the button`.
 The next `M3`/`M4` is then a state change and runs the arm. A job parked in
-Hold, Door, or Tool Change keeps its `M3`/`M4`: the resume gate re-arms a held job by that
+Hold or Door keeps its `M3`/`M4`: the resume gate re-arms a held job by that
 state ([Lid, interlock, and button](#lid-interlock-and-button)), and a
 window that opens again cancels the drop.
 

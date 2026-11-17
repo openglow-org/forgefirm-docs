@@ -86,6 +86,11 @@ Do not let a sender home automatically on connect: LightBurn's **Auto-home on
 startup** stays off, and you run `$H` deliberately from its Console tab when you
 want a true machine origin ([LightBurn](lightburn.md)).
 
+Homing stays off whatever a sender writes to `$22`: the generic Grbl homing
+cycle would drive the head into the frame on this machine, so the controller
+never runs it. A Grbl sender that hides its Home button while `$22` is 0
+keeps it hidden; send `$H` from its console instead.
+
 ## Manual homing
 
 With `homing_mode = manual` you are the homing cycle. You push the head into
