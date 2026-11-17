@@ -349,7 +349,7 @@ the air-assist offset diagnostic's Apply button.
 | `GET /status` | Machine operational status as JSON (state, position when homed, fans, coolant, switches, `gates_off`, the `grbl` state block while a GRBL controller runs, the `diag` flag) |
 | `GET /settings` | Current settings as JSON (plus `machine_id`, the fuse-derived identity, the firmware version, `tls_fingerprint`, and the `gates` table: range, recommended band, off end and state per gate setting) |
 | `POST /settings?key=value&...` | Set any subset of known keys ([Settings](settings.md)) |
-| `GET /mode` | Supervisor state: mode, controller (`running`, `stopped`, `standby`, `waiting` with `why` naming what is open, `motion-fault`, or `gated` with `why`), pid, motion verdict |
+| `GET /mode` | Supervisor state: mode, controller (`running`, `stopped`, `standby`, `waiting` with `why` naming what is open, `motion-fault`, or `gated` with `why`), pid, motion verdict, `stepper_fault` (a motion fault stands and the kernel reads `fault`: retried through `POST /controller/start`) |
 | `POST /mode?controller=grbl\|cloud` | Live idle-gated mode switch; also the retry lever after a motion fault |
 | `GET /extensions` | The Extension packages page |
 | `GET /ext/status` | What is installed, what is running, and the keys you trust ([Extensions](extensions/index.md)) |

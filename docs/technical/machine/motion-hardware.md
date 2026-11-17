@@ -144,7 +144,11 @@ complementary from one Y step and direction pair. The drivers expose:
   differ by design; the factory runs X at 135 (33 at hold) and Y at 22 (5 at
   hold), and ForgeFIRM writes the same.
 - Fault lines from the drivers: bit 0 = X, bit 1 = Y1, bit 2 = Y2
-  (`faults`); each can be masked (`ignored_faults`).
+  (`faults`); each can be masked (`ignored_faults`). A fault latches the
+  kernel in its `fault` state, where every move is refused until an
+  explicit `enable` clears it, which the kernel allows only once every
+  unmasked fault line reads clear again. Under forgectrl that enable is the motion
+  probe's ([forgectrl](../forgefirm/forgectrl.md#mode-supervision)).
 - A per-motor lock (`motor_lock`, bits X, Y1, Y2, Z) that holds an axis still
   while a program runs.
 

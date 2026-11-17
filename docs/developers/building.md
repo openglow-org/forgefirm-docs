@@ -412,7 +412,8 @@ Every other `GF_*`, `GFCOOL_*`, and `FORGECTRL_*` variable the daemon reads
 is a seam for its host tests or a bench override. The seams are the machine
 paths (the data and run directories, the settings file, the sysfs root, the
 switch device and a switch word file, the pulse device, the LED tree, the
-lens sysfs and its cadence), the two controllers and sshd's init script,
+lens sysfs and its cadence, the iio devices the motion probe finds the head
+accelerometer among), the two controllers and sshd's init script,
 the release and catalog URLs, the extension host and its files, the log
 tree, and the host tests' stand-ins (the host-test switch, curl, the
 setup's snapshots, the fuse serial, the license bundle, the controller

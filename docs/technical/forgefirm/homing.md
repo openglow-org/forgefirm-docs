@@ -226,10 +226,10 @@ registered.
 | `$MD` | Waits up to 3 s for the kernel to finish a move's tail, then releases X and Y by taking their step currents (`pic/x_step_current`, `pic/y_step_current`) to 0. On the bench reference that lets the gantry and the head move freely by hand, with the steppers' detents still felt; the drivers stay enabled and the 40 V rail stays up. Accepted in Idle or Alarm with the kernel idle, and refused while a laser job is armed or arming. It drops the X and Y reference at once (homed bits, soft limits, their part of the anchor) and keeps Z's. |
 | `$ME` | Energizes X and Y: the hold currents. The position stays invalid until a home. The machine returns to the state it was in before the release, so an alarm that was already standing is not cleared. |
 
-**While released, every motion is refused, and nothing but `$ME` or a manual
-`$H` energizes the motors.** The operator's hands are on the gantry, and a
-stray jog from a sender, the panel, or a bounced button must not snap the
-rotors to a detent under them. The lock is the core's own alarm state
+**While released, the controller refuses every motion, and nothing but `$ME`
+or a manual `$H` energizes the motors.** The operator's hands are on the
+gantry, and a stray jog from a sender, the panel, or a bounced button must
+not snap the rotors to a detent under them. The lock is the core's own alarm state
 (ALARM:11), where the core refuses every g-code line and every jog with an
 error, whoever sent it. The driver makes the lock unpickable:
 
@@ -246,7 +246,9 @@ error, whoever sent it. The driver makes the lock unpickable:
   takes the release over before it writes its first current, and comes up
   locked.
 - forgectrl reads the same marker: its motion probe is skipped and a switch
-  to cloud mode is refused while it stands
+  to cloud mode is refused while it stands. Its lens sweep before a new
+  controller still runs, since the lens is not released, and it waits for
+  the lid and the interlock to close like every start
   ([forgectrl](forgectrl.md#mode-supervision)).
 
 A refused line gets a `[MSG:]` that says the motors are released, at most one
@@ -282,16 +284,21 @@ references Z against the hall sensor. Hunts are not lid-gated.
 The lens does not wait for a home. Before any controller starts, forgectrl
 sweeps the lens onto the hall sensor's rising edge in the motion-verify
 window, and the controller reads the focal height of that edge out of
-`lens_hall_edge_z_mm`. Z is therefore referenced on every start, on its own,
+`lens_hall_edge_z_mm`. A controller moves the lens (a sender's Z, a camera
+home's park, a cloud session's own homing), so every controller exit drops
+the reference, and forgectrl sweeps the lens again before the next GRBL
+controller starts. Z is therefore referenced on every start, on its own,
 while X and Y wait for a home ([forgectrl](forgectrl.md#mode-supervision)).
-The one exception is a setup step that moves the lens and then cannot put
-it back on its edge
-([forgectrl](forgectrl.md#the-setup-burns-and-the-lens)).
+The exceptions are a sweep that cannot reach the edge, and a setup step
+that moves the lens and then cannot put it back on its edge
+([forgectrl](forgectrl.md#the-setup-burns-and-the-lens)): the controller
+then starts with Z unreferenced, and refuses Z moves.
 
-A lens that cannot reach its edge is a **hard fault**, not a fallback: the
-lens motor is wedged, the carriage is jammed, or the hall sensor is dead, and
-a machine whose focal height would be a guess does not get to run. The
-supervisor holds every controller down and the panel names the reason.
+A lens that cannot reach its edge behind the motion probe is a **hard
+fault**, not a fallback: the lens motor is wedged, the carriage is jammed,
+or the hall sensor is dead, and a machine whose focal height would be a
+guess does not get to run. The supervisor holds every controller down and
+the panel names the reason.
 
 ## Running unhomed
 

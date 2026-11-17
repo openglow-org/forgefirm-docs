@@ -159,8 +159,11 @@ every time the machine brings a controller up, so focus heights are good
 without homing and Z reads its height while X and Y show as unreferenced. The
 panel's **Homed** row names the axes that carry a reference, so an unhomed
 machine reads `Z only` rather than a plain no. If the lens cannot find its
-sensor the machine refuses to run at all and the panel says why: that is
-broken hardware, not a state to work around.
+sensor during the motion check, the machine does not run and the panel says
+why: that is broken hardware, not a state to work around. If it cannot at a
+later controller start, the controller starts with Z unreferenced and refuses
+Z moves until the lens finds its sensor again
+([Homing internals](../technical/forgefirm/homing.md#the-lens-reference-at-every-start)).
 
 Anything that invalidates position, an underrun, a stream fault, a soft reset
 whose position cannot be read back, a soft reset during a camera-referenced

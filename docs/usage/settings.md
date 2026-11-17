@@ -74,7 +74,7 @@ and `POST /settings?key=value&...` ([The control panel](control-panel.md)).
 | `laser_corner_gamma` | 2 | The corner rolloff under M4: delivered light follows (v/v_programmed)^gamma, so 1 is plain proportionality and higher values starve the slow spots where heat accumulates. Rides the curve. Range 0.25 to 4. |
 | `laser_pulse_ticks` | 20 | Density base period in ticks of the 28160 Hz reference tick (35.5 us each); the driver scales it to the tick in force, so the period is a time at every microstep mode. |
 | `laser_pulse_min_ticks` | 3 | Shortest density pulse in the same ticks; below it a period is skipped and its debt carried. |
-| `rail_settle_s` | 2.5 | Motor-rail off period when a controller takes the device standalone. 0 disables. |
+| `rail_settle_s` | 2.5 | Motor-rail off period when the GRBL controller takes the device standalone, outside forgectrl (which does not read it). 0 disables. |
 | `cloud_pause_backtrack_ticks` | 2000 | Cloud pause: laser-off backtrack after the stop (500 to 30000). Lengthened when the resume needs more to get back up to speed. |
 | `cloud_resume_lead_ticks` | 1950 | Cloud resume: laser-off lead before firing again (500 to 30000). Lengthened to cover the resume's acceleration at the print's tick, with a small margin. |
 | `cloud_hold_max_s` | 1800 | Cloud: how long a print may be held on the cooling verdict before it is canceled (60 to 7200). |

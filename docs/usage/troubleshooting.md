@@ -24,7 +24,11 @@ move and confirms it with the accelerometer in the print head. If it sees no
 motion it powers the motor rail down and retries with progressively longer off
 periods. If the stepper drivers still will not wake, it reports a **motion
 fault** instead of starting a controller: `GET /mode` reads `motion-fault`,
-and the panel offers a retry (`POST /mode`). Retry from the panel. Position
+and the panel offers a retry. Retry from the panel. A stepper driver that
+reports a fault holds the controllers the same way, with the fault's words;
+Retry clears it once its cause is gone (the panel then starts the
+controller, `POST /controller/start`, as `POST /mode` waits for an idle
+machine). Position
 counters advancing are never accepted as proof that the machine moved: the
 drivers on this board can latch into a state where the counters count while
 the motors produce nothing ([Modes](modes.md)). The button flashes red

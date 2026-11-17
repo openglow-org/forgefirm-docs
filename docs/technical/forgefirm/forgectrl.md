@@ -63,7 +63,9 @@ Parts of the contract live on their own pages:
   move and verifies it *physically happened* via the head accelerometer,
   with a rail-off recovery ladder and an explicit `motion-fault` state. The
   lens takes its hall-edge reference in the same window, and fails to the
-  same state. The probe moves the gantry, so with a lid or the interlock
+  same state; every controller exit drops that reference, and the lens is
+  swept onto its edge again before the next GRBL controller starts. The
+  probe moves the gantry, so with a lid or the interlock
   open the gate waits instead of starting a controller unverified: `/mode`
   says `waiting` and what is open, and the button blinks amber until the
   enclosure closes.
@@ -167,7 +169,7 @@ costs one bounded error, never a pinned thread.
 | `GET /status` | Machine operational status as JSON: state, position with `homed_axes` naming the axes that carry a reference and `home_source` naming what set it (`gfcloud`, `manual`, or `startup` for the lens reference alone), `motors_released` (the release marker stands, [Homing](homing.md#the-motor-release)), `lease` (who has the machine, [The machine lease](#the-machine-lease)), `sender_out` (the package that keeps the Grbl sender out, and the notice when one stopped while it did, as `GET /motion/sender` answers), fans, coolant, switches, `gates_off`, `temps`, `sys`, the `grbl` block ([Telemetry](#telemetry)) |
 | `GET /settings` | Current settings as JSON, plus `machine_id` (the fuse-derived identity), the firmware version, `tls_fingerprint`, and the `gates` table: range, recommended band, off end, and state per gate setting |
 | `POST /settings?key=value&...` | Set any subset of known keys. An empty value clears a key to its built-in default. Refused (409) unless the machine is idle. `cloud_enabled=1` from 0 takes `phrase=I UNDERSTAND` (400 without it); `cloud_enabled=0` takes `homing_mode` to `none` and `controller_mode` to `grbl` when they point at the cloud |
-| `GET /mode` | Supervisor state: mode, controller (`running`, `stopped`, `standby`, `waiting` with `why` naming what is open, `motion-fault`, or `gated` with `why`), pid, motion verdict, and `why` behind an unverified or faulted verdict (the probe's own words) |
+| `GET /mode` | Supervisor state: mode, controller (`running`, `stopped`, `standby`, `waiting` with `why` naming what is open, `motion-fault`, or `gated` with `why`), pid, motion verdict, `stepper_fault` (a motion fault stands and the kernel reads `fault`), and `why` behind an unverified or faulted verdict (the probe's own words) |
 | `POST /mode?controller=grbl` or `=cloud` | Live idle-gated mode switch; also the retry lever after a motion fault |
 | `POST /controller/stop`, `POST /controller/start` | The manual emergency lever ([Mode supervision](#mode-supervision)) |
 | `GET /events` | The machine's events as server-sent events ([The event stream](#the-event-stream)). 503 with the reason when every stream is taken |
@@ -508,12 +510,17 @@ wherever the lens stands. A hunt that cannot find the edge leaves no
 marker, and the controller holds Z unreferenced (Z moves are refused,
 [The grblHAL driver](grblhal-driver.md#the-lens-z)) until the lens is
 referenced again: a camera home, a burn or a Lens travel check whose hunt
-finds the edge, or forgectrl's next start
+finds the edge, or the sweep before the next GRBL controller
 ([Homing](homing.md#the-lens-reference-at-every-start)). A controller that
 does not stop in the supervisor's grace, or an engine that does not go idle,
 keeps the lens where it stands: the session steps nothing, drops the marker
-the same way, and hands the machine back. A manual home keeps Z as it
-stands.
+the same way, and hands the machine back; this holds for the burns and for
+every exit of the Lens travel check. An exit's rehome runs after an abort
+too, and the daemon's own stop ends it between two steps, ahead of the
+shutdown's bound on the session: the lens motor goes back to its hold
+current and the marker stays absent. The Motion check drops the marker when
+its five lens passes do not all run and agree, since the lens may then
+stand anywhere. A manual home keeps Z as it stands.
 
 forgectrl's `tests/host_setup.sh` drives the checks on a host as the page
 drives them, on scripted readings: the sensors check (a judge that fails
@@ -527,7 +534,19 @@ reason), the bed check (refused unhomed; homed, a lid nobody closes ends it
 with its reason before the envelope opens; the keys the ends less 1 mm; a
 Grbl sender's line ends it with nothing written; a jog the port hangs up
 on, and one that holds past its 60 s wait, each end it with its reason and
-nothing written).
+nothing written), a controller that exits over a stepper fault (a motion
+fault named a stepper fault; the Cloud header step is skipped under it with
+cloud mode off and refuses with it on, a burn refuses, the Motion check
+starts over it), an operator's stop (the Motion check and a burn refuse
+under it; it stands after the Lens travel check's hand-back), the Motion check with a stand-in head
+accelerometer (its probe passes; ended during its lens passes it is
+followed by a fresh sweep before the controller; run whole it reaches the
+crash watch's borrow, refused on a host, and hands the machine back from
+its loopback posture), the Lens travel check (the fallback window written,
+since a host has no accelerometer bus; with the pulse engine busy at its
+end, the lens stays where it stands and the marker goes), and the daemon's
+stop during a check's lens rehome over a stuck sensor (the rehome ends
+short of its bound, the motor at its hold current).
 It runs the floor burn with no laser fired: refused without Focus on the
 record; a thickness outside the lens window is not stored and is asked again, with no
 program line streamed, nothing armed, and the floor unwritten; the floor and
@@ -552,7 +571,10 @@ sends no second. Refused once and pressed again, the start goes once: the
 press cancels the first press's second start. Refused once, with the
 diagnostic started by another client and aborted by the operator, the
 first press's second start never goes, and the Abort clears the press's
-starting text. And once, from `tests/host_setup.sh`, against the page
+starting text. Over a motion fault the mock names a stepper fault, the
+Retry beside the controller's state goes through `POST /controller/start`,
+never `POST /mode`, and the controller comes back. And once, from
+`tests/host_setup.sh`, against the page
 the daemon serves,
 through a relay of the walk's own (`--daemon`), the button pressed by the
 switch word: `GET /wiz`
@@ -995,12 +1017,14 @@ installs only their stop links, which take each controller down before
 forgectrl at a halt or a reboot); they remain the manual emergency lever.
 
 - `GET /mode` returns
-  `{"mode":"grbl|cloud","controller":"running|stopped|standby|waiting|motion-fault|gated","pid":N,"motion":"verified|unverified|fault","why":"..."}`.
+  `{"mode":"grbl|cloud","controller":"running|stopped|standby|waiting|motion-fault|gated","pid":N,"motion":"verified|unverified|fault","stepper_fault":bool,"why":"..."}`.
   `why` names what holds the machine: the gate's reason beside a `gated`
   controller ([Setup and the gate](#setup-and-the-gate)),
   what is open beside a `waiting` one, and otherwise the probe's own words
   behind an `unverified` or `fault` verdict (empty when there is nothing to
-  say).
+  say). `stepper_fault` is true while a motion fault stands and the kernel
+  reads `fault`, however the fault was found; the panel's Retry then starts
+  the controller (`POST /mode` refuses a kernel in `fault`).
 - `POST /mode?controller=grbl` or `=cloud` is the live switch: idle-gated
   (machine idle, no diagnostic), stops the active controller (SIGTERM to
   SIGKILL escalation on its process group), persists `controller_mode`,
@@ -1011,9 +1035,25 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   emergency lever (the controller init scripts route here). Stop halts the
   active controller and HOLDS supervision suspended; it is deliberately
   **not** idle-gated, and the exit safing writes run as always. The lever
-  reaches a motion probe in flight too: the probe's ladder ends between its
-  steps with motion stopped, and the request returns once the probe is
-  gone. Start resumes supervision of the selected mode. A bare `pkill` of a
+  reaches a motion probe in flight too, its waits and its lens hunt
+  included, and the lens sweep before a respawn: each ends between its
+  steps with motion stopped, the probe's move unstarted when the lever
+  lands before its run (the probe asks after its current settle, as a
+  stop written to an idle kernel is lost), and the request returns once it
+  is gone. A stop, or a check's takeover, that lands before the probe or
+  the sweep has begun is followed by neither, and by no controller start;
+  a check's probe under the stop's hold moves nothing. The daemon's own
+  shutdown ends a probe or a sweep in flight the same way. A probe
+  the lever cuts short decides nothing about the drivers: no rail-off rung
+  follows it, and motion stays unverified. A setup check or a diagnostic
+  that takes the machine hands back its own takeover and nothing else, so
+  a stop made before or during it stands after it; a check that needs a
+  controller of its own (the Motion check's loopback controller, a burn's,
+  the Cloud header step's cloud client) refuses to start while the stop
+  stands, and the burns and the Cloud header step while a motion fault
+  does, each in those words (the Cloud header step only with cloud mode
+  on: off, it is skipped). Start resumes supervision of the selected
+  mode, and clears a motion fault (the retry). A bare `pkill` of a
   controller would just be safed and respawned seconds later.
 - **Controller exit safing.** The supervisor safes the machine (`cnc/stop`,
   `cnc/laser_latch=1`) **before it signals a child to stop**, on **every**
@@ -1042,13 +1082,19 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   that opens the device itself.
 - **Diagnostics takeover** rides the same machinery: suspend (controller
   down, mode unchanged) and resume. The controller that comes back is the
-  selected mode's.
+  selected mode's. The setup checks take the machine the same way. The
+  hand-back ends the takeover alone: a stop lever pulled meanwhile, and a
+  motion fault the check found or found standing, outlive it, so a failed
+  Motion check leaves the machine with no controller until the operator
+  retries, as at power-on.
 - A **busy** controller survives a forgectrl stop: it is left running
   (unmanaged; its own fd carries the dead-man) rather than e-stopping a live
-  job. A supervisor that finds an unmanaged controller, at startup or after
-  its own crash-respawn (the init script runs the daemon under a respawn
-  wrapper), stands by and **retakes supervision automatically once the
-  machine is idle**: it stops the unmanaged controller, holds the pulse
+  job. A controller over a kernel that plays nothing (idle, disabled, a
+  stepper fault, an underrun) stops with forgectrl. A supervisor that finds
+  an unmanaged controller, at startup or after its own crash-respawn (the
+  init script runs the daemon under a respawn wrapper), stands by and
+  **retakes supervision automatically once the kernel plays nothing**: it
+  stops the unmanaged controller, holds the pulse
   device, re-probes motion, and starts a supervised controller of the
   selected mode (a new process; the old one's inherited fd cannot be
   adopted). `POST /mode` remains the manual lever. Until the orphan's first
@@ -1066,10 +1112,40 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   accepted as proof that the machine moved. What the probe reads, the
   thresholds it judges against, and why the drivers wedge are on
   [Motion hardware](../machine/motion-hardware.md#what-the-motion-witness-reads).
-  A kernel still playing (a controller that died mid-move) makes the probe
-  wait and ask again a second later; only a missing head accelerometer
-  skips it. The fans are not quieted for the probe: its thresholds sit twice
-  away from what the bench reference reads with the fans at their idle duty.
+  Before its first rung the probe reads the kernel as the last holder left
+  it: a program still playing (a controller that died mid-move) is waited
+  for, up to 10 s, then halted and said so; an underrun is acknowledged
+  (`cnc/stop`), since the enable is refused in it; a latched stepper fault
+  is logged with its mask (`cnc/faults`), and the first rung's enable clears
+  it once its lines have cleared, which is logged too. A refused enable is
+  never retried: at any rung, a kernel that refuses it (a fault line still
+  asserted, a fault latched while the rail was off) ends the probe as a
+  motion fault whose words name the state and the mask, with no further
+  rail cycle. A setup write the probe makes
+  that does not land (the PIC refusing the run current, or the hold current
+  after the move, an attribute that does not take its value), a pulse
+  program or a run the kernel refuses, and a move that yields no
+  accelerometer sample are motion faults too, named, with no rail cycle:
+  each would make a live gantry read as dead. Only a
+  missing head accelerometer skips the probe. The fans are not quieted for
+  the probe: its thresholds sit twice away from what the bench reference
+  reads with the fans at their idle duty.
+- **A stepper fault and its way out.** The probe's enable is the only
+  stepper-fault clear in GRBL mode (the GRBL controller writes `cnc/enable`
+  only standalone, [Pulse-device ownership](#pulse-device-ownership)). A
+  fault raised under a running controller leaves every move in alarm, and
+  the way out is the Motion check
+  ([Setup](../../usage/setup.md)), which runs over a stepper fault where every
+  other check needs an idle machine: it takes the machine, its probe gives
+  the fault its one enable and verifies the gantry, and the controller comes
+  back once motion is verified. `POST /controller/start` does not reach a
+  controller that is still alive: it neither stops it nor probes. A
+  controller that exits over a stepper fault is not started into it: the
+  supervisor holds the controllers down as a motion fault naming the mask
+  (`stepper_fault` in `GET /mode`), with no halt. There, with no controller
+  alive, `POST /controller/start` is the retry, and the panel's Retry
+  sends it; `POST /mode` is idle-gated and refuses while the kernel reads
+  `fault`.
 - **The gate waits for the enclosure.** The enclosure check runs before
   every spawn, respawns included: no controller starts while a lid or the
   interlock is open, or while the switch device cannot be read (fail
@@ -1081,18 +1157,35 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   so the probe runs the moment the enclosure closes, the lens takes its
   reference, and the controller starts. A `POST /mode` made while the
   enclosure is open stores the mode and returns at once with the `waiting`
-  state. A probe the machine cannot run for another reason (no head
-  accelerometer) still lets the controller start, with `motion: unverified`
-  and the reason in `why`.
+  state. The probe also reads the enclosure with every sample of its move:
+  a lid or the interlock opening under the move, or switches that stop
+  answering, stop it (`cnc/stop`), and the probe waits and runs again; the
+  enclosure is read once more just before the run, so one that opened
+  during the current settle starts no move. The stopped move leaves the
+  head where the stop caught it, at most 15 mm toward +X of its start, and
+  the next probe goes +X first from there. Only a move that runs whole,
+  out and back, ends that walk: a probe that moves nothing (the enclosure
+  open before its move, a busy kernel, the lever) leaves the count as it
+  was. The third stopped move with no whole move between is a motion fault
+  ("the enclosure opened under the probe's move 3 times"), so one episode
+  leaves the head at most 45 mm toward +X of where it began; a retry after
+  the fault starts a fresh count, the operator's choice. The lens hunt
+  behind a passed probe waits for an open enclosure the same way, before it
+  starts and between any two of its steps. A probe the machine cannot run for
+  another reason (no head accelerometer) still lets the controller start,
+  with `motion: unverified` and the reason in `why`.
 - **A motor release is not ended from here.** While the GRBL controller's
   release marker stands (`motors.released` in the run directory,
   [Homing](homing.md#the-motor-release)), the supervisor does not run the
   probe, which would energize X and move the gantry under the operator's
-  hands: it writes nothing, reports `motion: unverified` with the reason, and
-  starts the controller, which takes the release over. `POST /mode` to
-  `cloud` is refused while the marker stands, because cloud homing moves the
-  head. The probe and that switch are the only two things the daemon
-  originates that energize X or Y.
+  hands: it writes nothing to the rail or to X and Y, reports
+  `motion: unverified` with the reason, and starts the controller, which
+  takes the release over. The lens sweep before that controller still
+  runs: the release leaves the lens motor at its hold current, the sweep
+  steps Z alone, and it waits for the lid and the interlock to close like
+  every start. `POST /mode` to `cloud` is refused while the marker stands,
+  because cloud homing moves the head. The probe and that switch are the
+  only two things the daemon originates that energize X or Y.
 - **The engine's fail tiers end the controller.** On a lid IR fire signal or
   a head crash signal the cooling engine, after its own kernel writes, asks
   the supervisor to stop the controller the deliberate way (the safing pair
@@ -1108,6 +1201,25 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   as a dead gantry does: a wedged lens motor, a jammed carriage, or a dead
   sensor would leave every focal height a guess. The bound also keeps a dead
   sensor from stepping the carriage onward into a stop.
+- **The reference lasts until a controller runs.** A controller moves the
+  lens (a sender's Z, a camera home's park, a cloud session's own homing),
+  so every controller exit drops the reference marker, and before the next
+  GRBL controller starts the supervisor sweeps the lens onto its edge again:
+  behind the enclosure check, with no controller alive, any homing runner
+  gone, and the kernel idle. Every respawn, restart, mode switch back to
+  GRBL, settings restart, diagnostic and setup check therefore costs one
+  sweep, a few seconds on a healthy head. A sweep there that cannot find the
+  edge starts the controller with Z unreferenced (Z moves refused) rather
+  than holding it down, since the lens is then declared nowhere, and no
+  later start in the broker hold sweeps again (a sensor stuck clear would
+  drive the carriage onto its stop each time) until a hunt finds the edge:
+  a setup check's, a burn's, or the next hold's probe. A kernel that is not
+  idle skips the sweep, with Z unreferenced the same way. A lid or the
+  interlock opened during it, or switches that stop answering, end it
+  between two steps and hold the spawn until they read closed; the stop
+  lever, a check's takeover and the daemon's shutdown end it the same way
+  and hold the spawn. A standing motor release does not skip it. The cloud
+  client homes the lens itself and gets no sweep.
 
 Switching modes is a live operation from the panel's Status tab, allowed
 only when the machine is idle. The two modes side by side are on
@@ -1238,8 +1350,10 @@ inherited fd; the real-time feed path is never proxied.
   while a writer runs leaves the writer's dup as the last reference, so the
   writer's own exit becomes the final close: the kernel backstop either way.
 - **Rail policy.** `cnc/enable` and `cnc/disable` are forgectrl's writes
-  (the liveness ladder, diagnostics under its takeover rules), and every
-  deliberate re-enable observes `rail_settle_s`. **The rail stays up while
+  (the liveness ladder, diagnostics under its takeover rules). The ladder's
+  off periods are its own (5, 15 and 30 s); `rail_settle_s` is the GRBL
+  controller's, observed only on a standalone takeover, and forgectrl does
+  not read it (the panel labels the field so). **The rail stays up while
   the machine is on; there is no idle-rail-off policy.** The stepper drivers
   can come out of any power-up unserviceable, so each cycle is a fresh
   gamble and the cheapest policy is not to cycle. With a brokered fd in play

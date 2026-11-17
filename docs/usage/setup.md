@@ -124,7 +124,13 @@ and the record keeps the values before and after.
    controller starts in loopback posture and the head jogs 50 mm each way on
    X and on Y at 3000 mm/min, the accelerometer as the witness and the crash
    watch armed. Each move is judged once the pulse engine has played it to
-   the end. Keep the bed clear.
+   the end. Keep the bed clear. If the probe finds no motion, the machine
+   starts no controller until you retry, as at power-on: run this check
+   again, or press Retry on the control panel. The check also runs while
+   the stepper drivers report a fault: its probe clears the fault once its
+   cause is gone, and the controller comes back when the gantry moves. The
+   check does not start while the controller is held stopped (its stop
+   from the init script), and says so: start the controller first.
 5. **Cameras.** With the lid closed, a snapshot from the lid camera and one
    from the head camera. You confirm each view.
 6. **Coolant offset.** The air-assist offset diagnostic
