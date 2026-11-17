@@ -57,7 +57,8 @@ These couplings cross the repositories:
 - The CIs of `forgectrl` and `forgeext` build `holds_wire_test` from each
   other ([Continuous integration](testing.md#continuous-integration)): a
   change to the hold-file wire that needs both sides fails the CI of
-  whichever is pushed first. Push the two together.
+  whichever is pushed first. Push the two together. The `forgetest-ci`
+  workflow of `forgefirm` builds it from the two pins: bump them together.
 - The CI of `kernel-module-glowforge` cross-builds the module against the
   BSP from `meta-openglow` at the head of `scarthgap`, unpinned. Push
   `meta-openglow` before a module change that needs a BSP change.
@@ -67,15 +68,17 @@ These couplings cross the repositories:
   `Glowforge-Utilities` change before the `python3-gfhardware` change that
   needs it.
 - The `forgetest-ci` workflow of `forgefirm` reads the BSP recipes and their
-  pins from `meta-openglow` at the head of `scarthgap`, unpinned, for the
-  tree manifest that the coverage lint reads. Push a BSP pin bump to
-  `meta-openglow` before the `forgefirm` coverage change that needs it.
-- The `forgetest-ci` workflow of `forgefirm` and the check of
+  pins from `meta-openglow` at the commit the kas lock names, the BSP the
+  build takes, for the tree manifest that the coverage lint reads. A BSP pin
+  bump reaches the lint with the lock change that takes it.
+- The `catalog-ci` workflow of `forgefirm` and the check of
   `forgefirm-extensions-catalog` each compare the extension key and the
   catalog's address with the other repository at the head of its default
   branch ([Continuous integration](testing.md#continuous-integration)). A
   change to either fails the CI of whichever is pushed first. Push the two
-  together.
+  together. The release's host-test gate does not require `catalog-ci`, so
+  a release that changes either side is made before the catalog's `main`
+  moves; run `catalog-ci` again after it moves.
 - The CI of each OpenGlow extension package runs the shared workflow and
   the kit of `forgeext` at the head of `main`
   ([A repository for your package](extensions.md#a-repository-for-your-package)).
@@ -106,107 +109,215 @@ committed. Refresh it only when you decide to.
 
 ## At release time
 
-1. Set `FORGEFIRM_RELEASE` in
-   `meta-forgefirm/recipes-forgefirm/images/forgefirm-release.inc` to the
-   version being cut. That file holds the number and nothing else, and the
-   manifest leaves it out of the layer content hash, so the bump is not a
-   platform change and does not invalidate the campaign
-   ([Acceptance](acceptance.md#domain-fingerprints-and-inheritance)). Set it whenever
-   you like, before or after the campaign.
-2. Check that `kas/forgefirm-glowforge.yml` takes `meta-openglow` from its
-   pinned-remote block, as committed, and not from the commented
-   local-sibling form, and that the lockfile names the `meta-openglow`
-   commit the release builds. The pipeline refuses the local-sibling form,
-   and a layer checkout that differs from its commit.
-3. Refresh `kas lock`.
-4. Tag `forgefirm` with `v<version>`. The release version belongs to ForgeFIRM
-   alone: the components (`forgectrl`, `grblHAL-glowforge`,
-   `kernel-module-glowforge`, `python3-gfhardware`, `Glowforge-Utilities`) and
-   the BSP layers keep their own version lines, and the pins record the
-   revision of each that the release uses. The pipeline tags `forgefirm-docs`
-   itself (below).
-5. Commit the acceptance artifact that the bench exported for this image, as
-   `releases/v<version>/acceptance.json` and `acceptance.md`. There is one
-   directory for each release. Its campaign runs on the pins-only dev image
-   of this build, as built: no PASS earned on a local-source, dirty,
+1. Merge the firmware repositories' `next` into their release branches,
+   build the images from `master`, and run the campaign on the pins-only dev
+   image of that build, as built: no PASS earned on a local-source, dirty,
    hot-deployed, or debug-kernel build counts
-   ([Acceptance](acceptance.md#campaigns)).
-6. Make sure this site is current for the release and pushed (the currency
-   rule, on [Contribute](contributing.md)). The pipeline tags it, and it
-   refuses a documentation checkout with uncommitted changes.
-7. Run the pipeline. Every Yocto build, the release included, runs on the
-   build host ([Build](building.md)); nothing builds the images on a hosted
-   runner.
+   ([Acceptance](acceptance.md#campaigns)). The kas lock names the
+   `meta-openglow` commit of the merge, set by hand: `kas lock --update`
+   moves every locked layer, and a refresh after the merge would change what
+   was built. The pipeline's release-branch check refuses the commented
+   local-sibling form of `meta-openglow` and a lock commit off `scarthgap`.
+2. On `master`, set `FORGEFIRM_RELEASE` in
+   `meta-forgefirm/recipes-forgefirm/images/forgefirm-release.inc` to the
+   version being cut, and commit it. That file holds the number and nothing
+   else, and the manifest leaves it out of the layer content hash, so the
+   bump is not a platform change and does not invalidate the campaign
+   ([Acceptance](acceptance.md#domain-fingerprints-and-inheritance)).
+3. Export the acceptance artifact on the bench and commit it as
+   `releases/v<version>/acceptance.json` and `acceptance.md`, with the bench
+   key's and the sums key's lines of `releases/allowed_signers` when they
+   are new ([Acceptance](acceptance.md#run-a-campaign)). The draft release
+   notes go in the same directory, as `releases/v<version>/notes.md`, and
+   are approved before the release commit, and so before the tag, any push,
+   and `gh release create`: the staging run stages the notes of the commit
+   it builds, bound by their hash, and the sign step refuses an edit to
+   them. There is one directory for each release. One commit with step 2 is
+   fine: none of these files is in a fingerprint.
+4. Push `master`, and wait for its `forgetest-ci` run to pass: the
+   pipeline's host-test gate requires that run, at the commit it builds.
+5. Tag `forgefirm` with `v<version>` on HEAD, locally, on the build host;
+   the sign step prints the push. A sign step on another machine needs the
+   tag in its own checkout, fetched from the build host's. The release version belongs to ForgeFIRM alone: the components
+   (`forgectrl`, `grblHAL-glowforge`, `kernel-module-glowforge`,
+   `python3-gfhardware`, `Glowforge-Utilities`) and the BSP layers keep their
+   own version lines, and the pins record the revision of each that the
+   release uses.
+6. Make this site's `next` current for the release (the currency rule, on
+   [Contribute](contributing.md)), and run its three checks: `zensical
+   build`, `python scripts/check-style.py` and
+   `python scripts/check-interfaces.py` ([This site](docs.md)). It stays
+   local, and is pushed after the release is published. The pipeline tags it
+   ([below](#the-documentation-tag)).
+7. Run the pipeline ([below](#the-pipeline-scriptsreleasesh)):
+   `bash scripts/release.sh <version> --publish` on the build host, then
+   `scripts/release-sign.sh <version>` with the private keys, then
+   publication. Every Yocto build, the release included, runs on the build
+   host ([Build](building.md)); nothing builds the images on a hosted runner.
 
 ### The documentation tag
 
 Firmware on a machine needs the documentation that agrees with it, so
 `forgefirm-docs` carries **the same tag as the release**. The pipeline makes
 that tag itself, from the checkout `FORGEFIRM_DOCS_DIR` names (by default the
-sibling one), and prints the command that pushes it.
+sibling one), and the sign step prints the command that pushes it.
 
-The tag is made during the staging step and pushed **with** the release, never
-before it: a documentation tag for a release that never shipped is worse than
-no tag. `FORGEFIRM_DOCS_SKIP=1` releases without one, loudly, and is never the
+The documentation of a release is this site's `next`, which stays local
+until the release is published and is then merged into `main` by
+fast-forward. So the tag names `next`: before the build, the staging run
+requires the checkout to be clean and on `next`, `main` on GitHub to be an
+ancestor of it (so that `main` can fast-forward to it), and a tag
+`v<version>` that an earlier run made to name it. The tag is made once every
+gate has passed and pushed **with** the release, never before it: a
+documentation tag for a release that never shipped is worse than no tag.
+`FORGEFIRM_DOCS_SKIP=1` releases without one, loudly, and is never the
 default.
 
 ## The pipeline: `scripts/release.sh`
 
-`release.sh` runs on the Yocto build host.
+A release is made in three steps. No step but the second reads a private
+key.
 
 ```
-release.sh <version> [--publish]   the full release: gates, build, pack, sign,
-                                   checksums, stage, and the publish command
+release.sh <version> [--publish]   the staging run, on the Yocto build host:
+                                   gates, build, the rootfs gates, and the
+                                   unsigned release staged for signing
+release-sign.sh <version>          the sign step, with the private keys at
+                                   hand: checks what it signs, signs, and
+                                   prints the publish commands
 release.sh --dev                   build and pack a dev-signed .fw for the
                                    upload path of the panel; no staging
 ```
 
-| Variable | Meaning |
-|---|---|
-| `FWUP` | The host `fwup` for the pack step. Default: `fwup` on `PATH`. |
-| `FWUP_COMPAT` | A factory-era fwup 0.14.2 binary. When set, the script verifies the packed archive with it (raw-format key). This replicates the factory-compatibility guarantee. |
-| `FORGEFIRM_SIGNING_KEY` | The private key for release mode. Required, with no default, so that the key choice is always deliberate. |
-| `FORGEFIRM_DEV_KEY` | The private key that signs the dev archive: the `forgefirm-dev.fw` of a release, and the archive of `--dev` mode. Required for both. Both modes refuse it when it is the release key (the dev key gate, below). |
-| `RELEASE_STAGING_DIR` | The directory for the staged release assets. Default: `<repo>/release-staging`. |
-| `FORGEFIRM_ACCEPTANCE_SKIP` | `1` bypasses the acceptance gate. The script prints a loud warning, attaches `NO-ACCEPTANCE.txt` in place of the acceptance artifact, and publishes the release as a prerelease. This is never the default. |
-| `FORGEFIRM_SOURCE_SKIP` | `1` builds the release without the source bundle. The licenses of the software in the image make source necessary, so this is never the default. |
-| `FORGEFIRM_DOCS_DIR` | The `forgefirm-docs` checkout to tag with this release. Default: the sibling checkout. |
-| `FORGEFIRM_DOCS_SKIP` | `1` releases without tagging the documentation. Never the default. |
+The third step is publication: the owner pushes the release tag and the
+documentation tag and runs the `gh release create` command that the sign
+step printed. The release notes it publishes were approved before the
+release commit ([At release time](#at-release-time), step 3).
 
-The script runs its gates, builds both images, packs and signs
-`forgefirm.fw` and `forgefirm-dev.fw`, stages the assets with
-`sha256sums.txt`, and prints the `gh release create` command. The assets
-are made in `<staging>/v<version>.tmp` and renamed to `<staging>/v<version>`
-only when every gate has passed. What an earlier run staged for the version
-is removed before the build, once the key, repository, and version gates
-have passed, so from there on the directory the publish command reads holds
-the assets of this run or nothing. The release notes are
-`releases/v<version>/notes.md` when the release carries that file (staged
-beside the assets, not uploaded as one); otherwise GitHub generates them.
-The gates:
+**The keys live off the build host, except while the sign step runs.** The
+release key, the dev key, and the sums key are kept on removable media (or
+on another machine) and are read by the sign step alone, never by the
+staging run, which runs the build and the third-party code it fetches. The
+staging run checks the public halves it needs from the tree: the release key
+the image trusts and the key the installer embeds. The sign step runs where
+the keys are: on the build host with the media attached, or on another
+machine that holds the staging directory and a clean `forgefirm` checkout of
+the commit the staging run built, with `fwup`, `ssh-keygen` and `debugfs`.
+Both tags are made on the build host: the release tag before the staging
+run, and the documentation tag by it. On another machine, the `forgefirm`
+checkout carries the release tag, and for a run with `--publish` a
+`forgefirm-docs` checkout beside it (or at `FORGEFIRM_DOCS_DIR`) carries the
+documentation tag, each fetched from the build host's checkout. The sign
+step prints the tag pushes for the checkouts it ran with.
 
+| Variable | Step | Meaning |
+|---|---|---|
+| `RELEASE_STAGING_DIR` | both | The directory for the staged release assets. Default: `<repo>/release-staging`. |
+| `FORGEFIRM_ACCEPTANCE_SKIP` | staging | `1` bypasses the acceptance gate. The script prints a loud warning, attaches `NO-ACCEPTANCE.txt` in place of the acceptance artifact, and marks the release a prerelease, and the sign step signs `forgefirm.fw` with the dev key, which no machine trusts, so it installs only with the machine button held. `--publish` refuses it. Never the default. |
+| `FORGEFIRM_SOURCE_SKIP` | staging | `1` builds the release without the source bundle. The licenses of the software in the image make source necessary, so this is never the default, and `--publish` refuses it. |
+| `FORGEFIRM_DOCS_DIR` | both | The `forgefirm-docs` checkout: the staging run tags it with this release, and the sign step checks that tag. Default: the sibling checkout. |
+| `FORGEFIRM_DOCS_SKIP` | staging | `1` releases without tagging the documentation. Never the default. |
+| `FORGEFIRM_SIGNING_KEY` | sign | The release private key (fwup's format, its public half beside it as `.pub`). Required for a release whose acceptance gate ran, with no default, so that the key choice is always deliberate. |
+| `FORGEFIRM_DEV_KEY` | sign, and `--dev` | The private key that signs the dev archive: the `forgefirm-dev.fw` of a release, and the archive of `--dev` mode. Required for both. Both refuse it when it is the release key. |
+| `FORGEFIRM_SUMS_KEY` | sign | The sums private key, an OpenSSH Ed25519 key. It signs `sha256sums.txt`. Its public half must be the `forgefirm-sums` line of `releases/allowed_signers`. |
+| `FWUP` | sign, and `--dev` | The host `fwup` for the pack step. Default: `fwup` on `PATH`. |
+| `FWUP_COMPAT` | sign | A factory-era fwup 0.14.2 binary. Required: the sign step verifies `forgefirm.fw` with it (raw-format key), which replicates the factory-compatibility guarantee. |
+| `FWUP_COMPAT_SKIP` | sign | `1` signs without the factory-era verification. The release then carries `NO-FACTORY-CHECK.txt` and is marked a prerelease. Never the default. |
+
+A skip variable takes the value `1` and no other: any other value, `0`
+included, stops the script.
+
+**The staging run** runs its gates, builds both images, copies each root
+filesystem into the stage and records its SHA-256, runs the rootfs gates on
+those copies, stages the assets, tags the documentation, and writes the
+sign request (`SIGN-REQUEST`: the commit it built, the documentation commit
+it tagged, the hash of the artifact the gate accepted, the hash of each
+rootfs copy and of every staged file, what to sign and to publish), under a
+temporary name renamed into place. The assets are made in
+`<staging>/v<version>.tmp`. What an earlier run staged for the version is
+removed before the build, and a run that a gate stops leaves nothing staged.
+The release notes are the `releases/v<version>/notes.md` of the commit
+built, approved before the release commit, when the release carries that
+file (staged beside the assets and bound by its hash, not uploaded as one);
+otherwise GitHub generates them.
+
+**The sign step** reads no key before it has checked the request against
+its own checkouts. Its checkout must be clean as the staging run's must be
+(no untracked file that only a local exclude hides and no edit the index
+ignores where the release reads) and at the request's commit, and the tag
+`v<version>` must name that commit (for a run with `--publish`, and
+whenever the tag exists). For a run with `--publish` that tagged the
+documentation, the documentation tag `v<version>` must name the commit the
+staging run checked and tagged. Every rootfs copy and every staged file the
+request lists (the SD card images, the acceptance files, the source bundle,
+the notes) must have the hash the request records, and every asset to
+publish must be one of them. For a release whose gate ran, the committed
+artifact must be the one the staging run's gate accepted, and
+`scripts/acceptance-gate.py`, run again in the sign step with its checkout's
+catalog and allowed signers on the staged rootfs's manifest, must authorize
+the build: a request that says the gate ran, and that the gate does not
+confirm, is refused, and a request the staging run never writes (the gate
+skipped, with `--publish`) is refused. The hashes catch a stage that changed
+or went stale between the two steps; what binds the release key is the
+gate's verdict, made in the step that holds the key. A build host that runs
+code of its own can still hand the sign step a build of its own making:
+keeping the key off that host protects the key, not the build.
+
+Then the sign step packs and signs `forgefirm.fw` and `forgefirm-dev.fw`
+(`scripts/mkfw.sh`, which checks each signature with the public half before
+the archive reaches its place), verifies `forgefirm.fw` with fwup 0.14.2,
+stages the dev key's public half as `forgefirm-dev.pub`, writes
+`sha256sums.txt` over every asset and signs it (`sha256sums.txt.sig`, with
+`ssh-keygen -Y sign` in the namespace `forgefirm-sums`), and renames the
+stage to `<staging>/v<version>` without the copies and the request. It
+prints the publish commands only for a staging run that ran with
+`--publish`, and so passed the publish gates.
+
+The staging run's gates:
+
+- **The version.** `<version>` must be a version (`a.b.c`), since it names
+  directories the run empties and a tag.
+- **The installer key.** The public key in the installer must be the release
+  key the image trusts
+  (`meta-forgefirm/recipes-forgefirm/forgefirm-keys/files/forgefirm-release.pub`).
+  Keys are compared as their decoded 32 bytes, not as text, and a file that
+  does not hold such a key stops the script.
 - **The repository state.** The build tree must be a clean git checkout: a
-  dirty tree stops the script. Where the build reads (`meta-forgefirm/`,
-  `kas/`, `forgetest/`, `scripts/`) so does an untracked file that only a
-  local exclude (`.git/info/exclude`, a global excludes file) hides, since
-  bitbake reads every file its globs match, and so does a tracked file
-  marked skip-worktree or assume-unchanged, whose edits `git status` does
-  not report. A tool's output elsewhere in the checkout, hidden the same
-  way, is read by nothing and stops nothing. With `--publish`, a HEAD commit that is not
-  its upstream's (a commit not pushed, an empty one included) and a build
-  tree that is not a git
-  checkout (an rsynced copy) each stop it too, so a published release is
-  built from the pushed commit its tag names. Staging without `--publish`
-  only warns about either. With `--publish` the tag `v<version>` must also
-  exist in the build tree and name HEAD: the release is attached to that
-  tag, and `gh release create` runs with `--verify-tag`, so it makes no tag
-  of its own.
+  dirty tree, and a tree that is not a git checkout, stop the script. Where
+  the release reads (`meta-forgefirm/`, `kas/`, `forgetest/`, `scripts/`,
+  and `releases/`, whose artifact and allowed signers the gate reads) so
+  does an untracked file that only a local exclude (`.git/info/exclude`, a
+  global excludes file) hides, since bitbake reads every file its globs
+  match, and so does a tracked file marked skip-worktree or
+  assume-unchanged, whose edits `git status` does not report. A tool's
+  output elsewhere in the checkout, hidden the same way, is read by nothing
+  and stops nothing. A HEAD commit that is not its upstream's (a commit not
+  pushed, an empty one included) stops it too, with or without `--publish`:
+  the release-branch check and the host-test gate refuse one anyway, so a
+  release is built from a pushed commit. With `--publish` the tag
+  `v<version>` must also exist in the build tree and name HEAD: the release
+  is attached to that tag, and `gh release create` runs with
+  `--verify-tag`, so it makes no tag of its own. All of it is checked again
+  after the build, and once more before the sign request is written: a
+  commit, a moved tag or an edit made while the build or the gates ran
+  stops the script, and the request names the commit built.
+- **The release branches.** `scripts/release-branch-check.py`, with every
+  check, at HEAD: HEAD is on `forgefirm`'s `master` on GitHub, each component
+  pin and the core commit the driver's gitlink names is on its repository's
+  release branch, the kas lock's `meta-openglow` commit is on `scarthgap`,
+  and the recipes and the kas configuration name those branches. It runs
+  before the tag is pushed, so a release that would build from anything else
+  never has a tag on GitHub.
+- **The documentation.** Clean, on `next`, which `main` on GitHub can
+  fast-forward to ([The documentation tag](#the-documentation-tag)).
 - **The build's inputs.** The build configuration is the kas files and
   nothing else: a `build/conf/site.conf` or `build/conf/auto.conf`, which
   bitbake reads and no manifest records, stops the script. Every repository
   that `kas dump` names, this one aside, must come from its `url` at a
   commit the lock file names: a repository with no `url` (the commented
-  local-sibling form of `meta-openglow`) stops it.
+  local-sibling form of `meta-openglow`) stops it. `debug-tweaks` anywhere
+  in the resolved configuration stops it: it belongs to the dev image's
+  recipe alone. The dump is read whole, after its exit status is checked.
 - **Built from its pins.** After the build, the manifest of each rootfs
   must record no component built from a local checkout or from a working
   tree that differs from its commit, no layer checkout and no kas
@@ -230,43 +341,57 @@ The gates:
   components left out, plus the platform. A dev rootfs that an earlier
   build of other sources left, or a rootfs with no manifest, stops the
   script.
-- **The release rootfs as built.** Read from the release ext4 itself,
-  whatever the build configuration said: the root policy, the read-only
-  root, the sshd host keys on `/data`, nothing of the dev image's (no dev
-  marker, no `forgetest`, sshd refusing root and an empty password), and a
-  dev image whose Python modules beyond the release image's are only the
-  ones `forgetest` declares
+- **The release rootfs as built.** Read from the staged copy of the release
+  ext4 itself, whatever the build configuration said: the root policy, the
+  read-only root, the sshd host keys on `/data`, nothing of the dev image's
+  (no dev marker, no `forgetest`, sshd refusing root and an empty password),
+  and a dev image whose Python modules beyond the release image's are only
+  the ones `forgetest` declares
   ([Image and BSP](../technical/forgefirm/image-and-bsp.md#the-image-check)).
-- **The signing key.** Its public half must be the release key the image
-  trusts
-  (`meta-forgefirm/recipes-forgefirm/forgefirm-keys/files/forgefirm-release.pub`):
-  a machine verifies an update against the key its own image carries. Keys
-  are compared as their decoded 32 bytes, not as text, and a file that does
-  not hold such a key stops the script.
-- **The dev key.** The key that signs `forgefirm-dev.fw` must not be the
-  release key. The script refuses a dev key whose public half is the
-  in-tree release key every machine trusts
-  (`meta-forgefirm/recipes-forgefirm/forgefirm-keys/files/forgefirm-release.pub`),
-  in release mode and in `--dev` mode alike, and in release mode also one
-  whose public half is the signing key's.
-- **The installer key.** The public key in the installer must agree with the
-  signing key.
-- **The factory-era verification.** The packed archive must verify with
-  fwup 0.14.2.
-- **The acceptance gate.** `scripts/acceptance-gate.py` computes the
-  fingerprint of each catalog test again, from the manifest in the release
-  rootfs. The recorded PASS in the committed artifact must agree.
+- **The acceptance gate.** `scripts/acceptance-gate.py` checks the bench
+  key's signature and computes the fingerprint of each catalog test again,
+  from the manifest in the release rootfs. The recorded PASS in the
+  committed artifact must agree ([Acceptance](acceptance.md#the-gate)).
+- **The host tests.** `scripts/host-test-gate.py` runs the coverage lint on
+  the release rootfs's manifest, with the workflows read at the commits the
+  release pins, and requires the newest run of each workflow that a
+  `HOST_TESTED` row names, at the commit the release pins for its
+  repository, to have concluded success, as `gh api` reports it, and so
+  forgefirm's `forgetest-ci` at HEAD. GitHub runs a workflow for a pushed
+  commit only, so a pin on a commit that was never a branch's head has no
+  run and is refused. The staging run needs the network and an
+  authenticated `gh`.
 - **The source bundle.** Each recipe of the image whose license makes
-  source necessary must have its source in the bundle (see below).
-- **The documentation.** A `forgefirm-docs` checkout must exist and be
-  clean. The pipeline tags it with the release version. A tag `v<version>`
-  that the checkout already carries must name its HEAD; one that names
-  another commit stops the script.
+  source necessary must have its source in the bundle (see below). The
+  deploy directory's `sources/` is emptied before the build, and only an
+  archive of the recipe's own version answers for it.
 
-A problem in a gate stops the script. Three gates run after the two
-archives are signed: the factory-era verification, whose input is the
-signed archive, the source bundle, and the documentation. A gate that
-stops the script there leaves the signed archives in
+A problem in a gate stops the script, and leaves nothing staged. The sign
+step's own checks, the first four before it reads any key:
+
+- **The commit.** Its clean checkout is at the request's commit, and the tag
+  names it. With `--publish`, the documentation tag names the documentation
+  the staging run tagged.
+- **The staged files.** Each rootfs copy and each staged file has the
+  SHA-256 the staging run recorded, and every asset to publish is one of
+  them.
+- **The request.** It is one the staging run writes: the gate skipped never
+  with `--publish`.
+- **The acceptance gate, again.** For a gated release, the committed
+  artifact is the one the staging run's gate accepted, and the gate,
+  run here, authorizes the staged rootfs.
+- **The signing key.** Its public half must be the release key the image
+  trusts: a machine verifies an update against the key its own image
+  carries.
+- **The dev key.** It must not be the release key. `--dev` mode refuses it
+  the same way.
+- **The sums key.** Its public half must be the `forgefirm-sums` line of
+  `releases/allowed_signers`.
+- **The factory-era verification.** `forgefirm.fw` must verify with fwup
+  0.14.2, against the key it was signed with.
+
+A check that stops the sign step before it signs leaves the stage as it
+was; one that stops it after leaves the signed archives in
 `<staging>/v<version>.tmp` and nothing in `<staging>/v<version>`.
 
 The installer and the update manager of the panel download the assets by
@@ -280,17 +405,23 @@ acceptance.json
 acceptance.md
 ```
 
-The release carries three assets more. They are for a person, and no
+The release carries five assets more. They are for a person, and no
 machine downloads them:
 
 ```
+sha256sums.txt.sig
 forgefirm-source-v<version>.tar.gz
 forgefirm-dev.fw
 forgefirm-image-dev-glowforge.rootfs.wic.gz
+forgefirm-dev.pub
 ```
 
-The last two are the dev image of the release, the archive for a slot and
-the image for an SD card. The SD card image carries a data partition of the
+`sha256sums.txt.sig` is the sums key's signature of `sha256sums.txt`, which
+a person checks before writing an SD card image
+([Recovery](../install/recovery.md#check-a-downloaded-image)). The last
+three are the dev image of the release, the archive for a slot and the image
+for an SD card, and the dev key's public half, which checks the dev
+archive's signature. The SD card image carries a data partition of the
 card's own: booted from the card, the machine keeps its settings, extensions,
 and logs there, starting from a finished setup, while the archive for a slot
 keeps the eMMC's `/data` ([The bench](bench.md#the-sd-card)).
@@ -302,13 +433,16 @@ a red DEVELOPMENT IMAGE bar
 ([The control panel](../usage/control-panel.md#the-page)).
 
 The pipeline adds nothing about the dev image to the release body, because
-every machine's update notice shows that body. Instead the two dev assets
+every machine's update notice shows that body. Instead the three dev assets
 carry a label on the release page, after the file name:
 `development only: root SSH open, not release-signed (docs.forgefirm.org/developers/bench)`.
 
-`sha256sums.txt` covers every other asset, the source bundle and the two dev
-assets included. With the acceptance gate skipped, `NO-ACCEPTANCE.txt` takes
-the place of the two acceptance files and the release is a prerelease.
+`sha256sums.txt` covers every other asset, the source bundle and the three
+dev assets included. With the acceptance gate skipped, `NO-ACCEPTANCE.txt`
+takes the place of the two acceptance files, `forgefirm.fw` carries the dev
+signature, and the release is a prerelease; with the factory-era
+verification skipped, `NO-FACTORY-CHECK.txt` is added and the release is a
+prerelease.
 
 ## The source bundle
 
@@ -372,8 +506,9 @@ cd forgefirm
 python3 scripts/source-bundle.py <version> --build
 ```
 
-The maintainer keeps the production release key offline. The installer
-embeds its public key. Thus releases are signed with that key only. The
+The maintainer keeps the production release key on removable media, off the
+build host except while the sign step runs, and only the sign step reads it. The installer embeds its
+public key. Thus releases are signed with that key only. The
 archive format is compatible in both directions. An archive from a modern
 fwup applies with the factory-era 0.14.2. A modern fwup verifies and applies
 the `.fw` of the factory. `scripts/mkfw.sh` is the packer that

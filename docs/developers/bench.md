@@ -183,6 +183,11 @@ filesystem written to a dev card's p1: the card's data partition is the
 dev image's alone, and a release image booted from a card leaves `/data`
 as `mountall` made it.
 
+`forgefirm-dev.fw` is signed with the dev key. Each release carries the dev
+key's public half as `forgefirm-dev.pub`, and the release's signed checksums
+cover all three dev assets
+([Recovery](../install/recovery.md#check-a-downloaded-image)).
+
 ## Bench hygiene
 
 Remove everything that you put on the board for a test, in the same

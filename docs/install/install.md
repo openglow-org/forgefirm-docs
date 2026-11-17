@@ -38,6 +38,25 @@ sh /tmp/install-forgefirm.sh
 
 If you receive a certificate error, wait a few moments and try again. Your device hasn't set its clock yet.
 
+The installer comes from GitHub as it stands, so a first install trusts
+GitHub for the installer itself. What it installs, it checks: the installer
+carries the release public key and applies only a `forgefirm.fw` that key
+signed. You can check that the installer you downloaded carries the release
+key before you run it:
+
+```sh
+grep '^PUBKEY=' /tmp/install-forgefirm.sh
+```
+
+It must print this line, the release key byte by byte:
+
+```text
+PUBKEY='\x7c\x7c\x3f\x37\x91\xff\xe6\xdb\x81\xc6\x34\x41\x4b\x6f\xab\xed\x14\x65\xfb\x29\x25\xb6\xb1\x63\xb2\x1d\x38\xcb\xfb\x85\x91\x75'
+```
+
+On a ForgeFIRM machine, `/etc/forgefirm/keys/forgefirm-release.pub` holds
+the same key in base64: `fHw/N5H/5tuBxjRBS2+r7RRl+ykltrFjsh04y/uFkXU=`.
+
 For an offline install, place a `forgefirm.fw` on `/data` beforehand and
 pass its path:
 

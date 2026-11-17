@@ -29,16 +29,21 @@ than producing an unflashable release.
 ### The signature
 
 Release artifacts are built and signed by the maintainer, and uploaded to
-GitHub. The Ed25519 signing key is held offline and never leaves the
-maintainer. GitHub is untrusted hosting, so a machine verifies the signature
-before it applies anything. The public key is embedded in the installer and
+GitHub. The Ed25519 signing key is held offline: it is kept on removable
+media, off the build host except while the release's separate sign step
+runs, and only that step reads it
+([Release flow](../developers/release-flow.md#the-pipeline-scriptsreleasesh)).
+GitHub is untrusted hosting, so a machine verifies the signature before it
+applies anything. The public key is embedded in the installer and
 shipped in the image at `/etc/forgefirm/keys`, next to the Glowforge keyring
 that a factory restore verifies against. Automatic paths (the release
 updater and the cloud restore) require a valid signature: ForgeFIRM's or
 Glowforge's, respectively.
 
 Development archives (`forgefirm-dev.fw`) are signed with a separate dev
-key, never left unsigned. A machine trusts the release key only, so it takes
+key, never left unsigned; each release carries the dev key's public half as
+`forgefirm-dev.pub`, under the release's signed checksums
+([Recovery](recovery.md#check-a-downloaded-image)). A machine trusts the release key only, so it takes
 a dev-signed archive as unsigned: the automatic paths refuse it, and a manual
 upload asks "The archive is not signed with the release key. Install it
 anyway?" and installs it only with the physical button held: the dialog

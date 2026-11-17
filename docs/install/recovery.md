@@ -22,12 +22,40 @@ Work down the ladder. Each step is more involved than the one before it.
 3. **An SD card.** The bootloader can boot from an SD card that carries the
    release disk image (`forgefirm-image-glowforge.rootfs.wic.gz`). The boot
    selector and `ffboot` list the card as a target
-   ([Build](../developers/building.md) for how the image is written).
+   ([Build](../developers/building.md) for how the image is written). The
+   machine boots a card with no check of its own, so check the image before
+   you write it ([below](#check-a-downloaded-image)).
 4. **The serial console.** Log in at the console
    ([Serial access](serial-access/index.md)). From the factory firmware,
    rerunning the installer recovers a broken ForgeFIRM install: it skips
    the archives it already has and rewrites the ForgeFIRM slot
    ([Install](install.md)).
+
+## Check a downloaded image
+
+A machine verifies `forgefirm.fw` before it applies it, but nothing checks
+an SD card image: the factory boot loader boots what the card holds. Each
+release carries `sha256sums.txt`, which lists every asset with its SHA-256,
+and `sha256sums.txt.sig`, the signature of that list with the release's sums
+key. The key's public half is the `forgefirm-sums` line of
+`releases/allowed_signers` in the
+[`forgefirm` repository](https://github.com/openglow-org/forgefirm/blob/master/releases/allowed_signers).
+Put `sha256sums.txt`, `sha256sums.txt.sig`, `allowed_signers`, and the
+image in one directory, and run:
+
+```sh
+ssh-keygen -Y verify -f allowed_signers -I forgefirm-sums -n forgefirm-sums \
+    -s sha256sums.txt.sig < sha256sums.txt
+sha256sum --ignore-missing -c sha256sums.txt
+```
+
+The first command prints `Good "forgefirm-sums" signature` when the list is
+the one the sums key signed; the second prints `OK` beside each file of the
+list that is in the directory. `ssh-keygen` comes with OpenSSH on Linux,
+macOS, and Windows. Write the image only when both pass. The same list
+checks `forgefirm-dev.fw` and the dev SD card image, and `forgefirm-dev.pub`,
+the dev key's public half, which checks the dev archive's signature
+(`fwup -V -p forgefirm-dev.pub -i forgefirm-dev.fw`).
 
 ## `ffboot`
 

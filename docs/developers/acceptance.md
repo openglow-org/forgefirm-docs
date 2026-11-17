@@ -19,8 +19,8 @@ hardware are on [The bench](bench.md) page. The pipeline is on the
 |---|---|---|
 | **forgetest** | `forgetest/` in the `forgefirm` repository; on the dev image, a daemon on HTTP port 8090 | Runs the catalog against the machine from a self-contained web page. Keeps the append-only result log under `/data/forgetest/`. Exports the release artifact. Serves the bench diagnostics page. Never on a release image. |
 | **The image manifest** | `/etc/forgefirm-manifest.json` in each image (`meta-forgefirm/classes/forgefirm-manifest.bbclass`, `forgefirm-image-manifest.bbclass`) | The inputs of the build. For each component: the revision of its checkout, and one `[path, blob-id]` pair for each source file the build compiled. Plus the platform identity: the machine, the kernel revision and configuration hash, the device tree hashes, the layer content hashes, the text of the kas configuration, and a mark on the debug-kernel image. A build section outside the identity records the state of each layer checkout and the hash of each file the components installed. |
-| **The artifact** | `releases/v<version>/acceptance.json` (with `acceptance.md`), committed to the `forgefirm` repository and attached to the GitHub release | The export of forgetest. For each catalog test: the PASS that counts, the fingerprint it ran under, and whether it was inherited. Self-hashed. |
-| **The gate** | `scripts/acceptance-gate.py`, called by `scripts/release.sh` | Computes the fingerprint of each test again, from the manifest in the release rootfs. Requires that the recorded PASS agrees. |
+| **The artifact** | `releases/v<version>/acceptance.json` (with `acceptance.md`), committed to the `forgefirm` repository and attached to the GitHub release | The export of forgetest. For each catalog test: the PASS that counts, the fingerprint it ran under, whether it was inherited, and every other result on that fingerprint (each FAIL, ERROR, and ABORTED run, with the disposition that answered it). The last invalidate-all, with its place in the log. Signed with the bench key (below). |
+| **The gate** | `scripts/acceptance-gate.py`, called by `scripts/release.sh` | Checks the bench key's signature. Computes the fingerprint of each test again, from the manifest in the release rootfs. Requires that the recorded PASS agrees. |
 
 The manifest is content-defined. A component's entry lists what its build
 compiled: the tracked files as the working tree holds them, and the
@@ -184,18 +184,44 @@ open until a **FAIL** (or a test that errors), an **invalidate-all**, an
 explicit **reset**, or a different image or catalog. A reboot into the same
 image continues it.
 
+**What a FAIL costs.** A FAIL closes its campaign, so every core test runs
+again in the next one. It also holds its own test: until the operator
+records a **disposition** for that test and that fingerprint, with a reason
+(*record a disposition* on the test's row, or `POST /disposition`), no PASS
+on the fingerprint counts, in the open campaign or by inheritance. A rerun
+that passes on unchanged code does not clear it, and neither does an
+invalidate-all, so an intermittent failure is answered in words before the
+release goes out. After the disposition,
+the test needs a PASS newer than the FAIL. An ERROR that the test raised
+costs the same. An ERROR that the bench actuator raised (the fixture could
+not perform a step, so the test was not judged) closes the campaign and asks
+for a rerun only. An ABORTED run closes nothing and blocks nothing. The
+artifact carries every FAIL, ERROR, and ABORTED run on each test's
+fingerprint, with the disposition that answered it. A FAIL recorded by a
+version of the tool that did not ask for dispositions holds nothing.
+
 For each test, in this order:
 
-1. A PASS in the open campaign, with the current fingerprint, satisfies it.
-2. Otherwise, if the test is not core, the tool looks for the newest PASS in
+1. A FAIL or ERROR on the current fingerprint that waits for a disposition
+   holds the test: it is **required**, reason `disposition`.
+2. A PASS in the open campaign, with the current fingerprint, satisfies it.
+3. Otherwise, if the test is not core, the tool looks for the newest PASS in
    the history with the current fingerprint that was earned on its pins as
-   built (below). A PASS newer than the last invalidate-all is
-   **inherited**. Its origin (run time, image, campaign) is kept and
-   exported.
-3. Otherwise the test is **required**. The reason is `always`,
-   `never-passed`, `domain-changed`, `failed-since` (a FAIL newer than the
-   last PASS), or `not-as-built` (it passed on this fingerprint only on a
-   build that was not its pins as built).
+   built (below). A PASS after the last invalidate-all is **inherited**. Its
+   origin (run time, image, campaign) is kept and exported.
+4. Otherwise the test is **required**. The reason is `always`,
+   `never-passed`, `domain-changed`, `failed-since` (a FAIL after the last
+   PASS), or `not-as-built` (it passed on this fingerprint only on a build
+   that was not its pins as built).
+
+"After" and "before" are places in the result log, never the records'
+clock times. Every record carries its place (`seq`) and the kernel's boot id
+(`boot`). The board has no battery-backed clock, so a record written after a
+power cycle and before the clock is set carries a time older than the
+records before it. No two records share a place: a line that a power cut
+left without its newline is ended before the next record is written, and a
+whole record on it keeps its place. A disposition answers only a FAIL or
+ERROR before it, on the page as at the gate.
 
 **Release authorized** means: a campaign is open, each catalog test is
 satisfied, and each PASS that satisfies one was earned on its pins as
@@ -298,11 +324,15 @@ campaign that authorizes a release runs on the pins-only image, as built.
 
 **Invalidate all** (in the page footer, with a reason) records that the
 bench itself changed. Examples: a new tube, a driver swap, cable work, a
-judgment call. It forces a full campaign. Nothing before it can be inherited.
+judgment call. It forces a full campaign. Nothing before it in the log can be
+inherited, whatever time the board's clock gave either record. It answers no
+FAIL: a FAIL before it still holds its test's fingerprint until a
+disposition answers it.
 
 **Inheritance is local.** The history that a bench inherits from is its own
 results log. There is no import of a published `acceptance.json`. A second
-bench, or one whose `/data` was wiped, starts with a full campaign.
+bench, or one whose `/data` was wiped, starts with a full campaign, and with
+a new bench key (below).
 
 ## Run a campaign
 
@@ -320,8 +350,36 @@ bench, or one whose `/data` was wiped, starts with a full campaign.
    the Campaign card is on. That switch unlocks each Start. The browser
    remembers it, and a run started under it says so in its record.
 4. When *Release authorized* reads *YES*, click **Export release
-   artifact**. Download `acceptance.json` and `acceptance.md`. Commit them
-   as `releases/v<version>/acceptance.json` and `.md`.
+   artifact**. The export waits for a run in progress. Download
+   `acceptance.json` and `acceptance.md`. Commit them as
+   `releases/v<version>/acceptance.json` and `.md`.
+
+**The bench key.** forgetest signs each export with an Ed25519 key of the
+bench's own, which it makes at its first export as
+`/data/forgetest/bench-key` (the private half, mode 0600, which never leaves
+the board) and `bench-key.pub`. The export's message names the key's
+fingerprint. The gate accepts an artifact signed by a key whose public half
+`releases/allowed_signers` in the `forgefirm` repository holds, as a line of
+`ssh-keygen`'s allowed-signers format:
+
+```
+forgetest-bench namespaces="forgetest-acceptance" ssh-ed25519 AAAA...
+```
+
+Read the public half in an SSH session as root, which checks the board's
+host key (`cat /data/forgetest/bench-key.pub`), and commit the line once for
+each bench key. The page is plain HTTP, so a key read from it could be
+anyone's. A wiped `/data`, or another SD card, makes a new key, and
+the gate refuses its exports until its line is committed.
+
+What the signature proves, and what it does not: on the dev image root has
+no password, root SSH is open, and forgetest runs as root, so anyone who can
+reach the bench's SSH, and any root process on the board, can read the key
+and sign an artifact that claims any result for any build. The signature
+proves that the file came from someone with root on a listed bench and that
+nobody edited it since. It does not prove that the campaign it describes
+ran. It does stop an edit of the committed file: a self-hash alone would let
+anyone who edits the file compute it again.
 
 The raw log (`/data/forgetest/results.jsonl`, *Raw log* in the footer) is
 the record of the bench. The artifact is the record of the release. The
@@ -611,7 +669,9 @@ scripts/acceptance-gate.py releases/v<version>/acceptance.json <manifest>
 
 The gate requires:
 
-- the self-hash of the artifact intact;
+- the signature of a bench key that `releases/allowed_signers` holds, over
+  the artifact's self-hash, and the self-hash intact (it catches a damaged
+  file; the signature is what an edit cannot make again);
 - `authorized: true`;
 - the catalog in the tree identical to the catalog of the artifact;
 - for each test, a recorded PASS whose fingerprint equals the one
@@ -619,18 +679,36 @@ The gate requires:
 - each recorded PASS earned on its pins as built, whether it was inherited
   or not: the release is a build of its own, so a PASS whose verdict is not
   clean, or that carries none, speaks for it no more than for another;
-- inherited results not core, and newer than the invalidate epoch.
+- inherited results not core. Whether a result was inherited is read from
+  its record: a record from another campaign than the artifact's is
+  inherited, whatever the artifact's flag says, and a flag that disagrees is
+  refused;
+- each recorded PASS after the last invalidate-all in the bench's log, by
+  the place the artifact carries for each (`invalidate_epoch` holds the
+  invalidate-all's, whether or not a campaign followed it);
+- no FAIL or ERROR on a test's fingerprint that asked for a disposition and
+  has none, whatever invalidate-alls came after it.
 
-Any problem stops the script before the signature.
+Any problem stops the script before the sign step.
 `FORGEFIRM_ACCEPTANCE_SKIP=1` bypasses the gate on purpose and prints a loud
-warning. It is never the default. When the gate accepted the artifact, it is
-staged and attached to the GitHub release next to `forgefirm.fw`, and listed
-in `sha256sums.txt` with everything else attached. When the gate was skipped,
-no artifact is attached: the release carries `NO-ACCEPTANCE.txt` instead and
-is published as a prerelease, so a rootfs no campaign authorized never
-travels with a proof that reads as its own.
+warning; only the value `1` skips, and any other value stops the script. It
+is never the default, and `--publish` refuses it. A build whose gate was
+skipped is signed with the dev key, which no machine trusts, so it installs
+only with the machine button held, on every machine, wherever it is
+uploaded. When the gate accepted the artifact, it is staged and attached to
+the GitHub release next to `forgefirm.fw`, and listed in `sha256sums.txt`
+with everything else attached. When the gate was skipped, no artifact is
+attached: the release carries `NO-ACCEPTANCE.txt` instead and is marked a
+prerelease, so a rootfs no campaign authorized never travels with a proof
+that reads as its own.
 
 Because the dev image and the release image are built from the same tree in
 one `bitbake` run, their manifests have the same identity. A pin bumped
 after the campaign shows up as a fingerprint mismatch on exactly the tests
 that cover it.
+
+A path that no catalog test covers is in no fingerprint, so the gate cannot
+see a change there. The pipeline's host-test gate answers for those paths on
+the same manifest: the coverage lint runs on the release build's manifest,
+and the CI run of each host test's workflow at the commit the release pins
+must have passed ([Release flow](release-flow.md#the-pipeline-scriptsreleasesh)).

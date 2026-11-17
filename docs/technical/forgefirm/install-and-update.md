@@ -40,9 +40,11 @@ is on [Acceptance](../../developers/acceptance.md).
   the cloud path (`GET /update/current`, implemented in gfutilities) is the
   optional "restore to *latest*" upgrade.
 - **Release artifacts are built and signed locally** and uploaded as GitHub
-  releases. The Ed25519 private key never leaves the build host, so GitHub
-  is untrusted hosting: machines verify signatures before applying. CI does
-  compile checks only, never artifacts.
+  releases. The Ed25519 private key lives on removable media, off the build
+  host except while the release's sign step runs, and only that step reads
+  it; GitHub is untrusted
+  hosting: machines verify signatures before applying. CI does compile
+  checks only, never artifacts.
 - **Reinstalling ForgeFIRM from factory = run the installer again.** The
   planned recovery refresh subsumes this.
 - **The recovery refresh is squashfs-only** in its first version: the
@@ -157,25 +159,18 @@ operator procedure is on
 
 ## The release pipeline
 
-`scripts/release.sh` runs on the build host: gates, kas build, pack `.fw`,
-sign, `sha256sums.txt`, staged assets, and the `gh release create` command
-(`--publish` runs it where gh is authenticated). The gates are: a clean
-tree (and with `--publish`, a pushed git checkout whose tag `v<version>` names HEAD), the version single-source, rootfs-vs-slot size for both images (warn
-at 170 MiB or more, fail at 195 MiB or more, under bitbake's own hard cap),
-a dev rootfs that is the build of the release rootfs, a signing key that is
-the release key the image trusts, a dev key that is not the release key, the
-**installer-embedded public key must match the signing key**, factory-era
-fwup (0.14.2) verification of the packed archive, and the **release
-acceptance gate**: `releases/v<version>/acceptance.json` (exported by
-forgetest on the bench) must authorize the built rootfs. The gate recomputes
-every catalog test's domain fingerprint from `/etc/forgefirm-manifest.json`
-inside the release ext4. The artifact is attached to the GitHub release, and
-so is the dev image (`forgefirm-dev.fw`, signed with the dev key, and its SD
-card image). The release build also writes the source of every recipe of
-both images, and the pipeline attaches it as
-`forgefirm-source-v<version>.tar.gz`; a recipe whose license makes source
-necessary and that has no source stops the release. The
-procedure and the variables are on
+`scripts/release.sh` runs on the build host: its gates, the kas build, the
+rootfs gates (among them the **release acceptance gate**:
+`releases/v<version>/acceptance.json`, exported and signed by forgetest on
+the bench, must authorize the built rootfs), and the unsigned release staged
+for signing. It reads no private key. `scripts/release-sign.sh`, the sign
+step, runs with the keys at hand: it checks each staged rootfs against the
+hash the gates recorded, packs and signs `forgefirm.fw` and the dev image's
+`forgefirm-dev.fw`, verifies `forgefirm.fw` with the factory-era fwup
+0.14.2, and signs `sha256sums.txt` with the sums key. The release also
+carries the acceptance artifact, the dev image's SD card image, the dev
+key's public half, and the source of every recipe of both images. The
+gates, the procedure, and the variables are on
 [Release flow](../../developers/release-flow.md); the gate's contract is on
 [Acceptance](../../developers/acceptance.md).
 
@@ -186,7 +181,8 @@ inside the component sources are informational.
 
 `release.sh --dev` packs `forgefirm-dev.fw` from the **dev image** (forgetest
 and the bench tools included), signed with the dev key so it is never an
-unsigned file in transit. The machine holds the release key and the Glowforge
+unsigned file in transit; each release publishes the dev key's public half
+(`forgefirm-dev.pub`) under its signed checksums, so anyone can check it. The machine holds the release key and the Glowforge
 keyring only, so a dev archive classifies as unsigned there and takes the
 operator-present path: the unsigned confirmation with the machine button
 held. Of the gates, only the slot size gate and the dev key gate (a dev key
@@ -388,7 +384,9 @@ slot scheme.
   fits a slot and passes the same slot size gate as the release rootfs; the
   bench runs it from an SD card ([above](#the-release-pipeline)).
 - Production signing key: held offline by the operator (never in the repo,
-  CI, or cloud-synced plaintext), public key embedded in the installer.
+  CI, or cloud-synced plaintext): on removable media, off the build host
+  except while the sign step runs, read only by that step, never by the build and the
+  third-party code it runs. Public key embedded in the installer.
   Production-signed archives verify with fwup 1.16 and the factory's 0.14.2
   (raw public key form); a dev-signed archive verifies against no key the
   machine has and takes the button-held path. Custody optimizes
