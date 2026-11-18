@@ -36,12 +36,24 @@ the selected slot, until the next power-on reset
 ([Recovery](../../install/recovery.md#the-factory-recovery-mode)).
 
 The watchdog is armed in hardware, not by any process: WDOG1's own control
-register reads `0x771f` (enabled, with the external reset output on, a 60 s
-period), the kernel's `imx2_wdt` driver adopts the running watchdog when it
-probes, and the kernel core feeds it because nothing in userspace ever opens
-`/dev/watchdog`. Its sysfs `state` therefore reads `inactive`, which says only
-that no process holds the device; the control register is the proof that it is
-armed. It is a boot and system watchdog and never a laser-safety mechanism
+register has it enabled with the external reset output on. The kernel's
+`imx2_wdt` driver adopts the running watchdog when it probes and sets its
+period to the 40 s the boot arguments give (`imx2_wdt.timeout=40`), and the
+kernel core feeds it, at half that period, because nothing in userspace ever
+opens `/dev/watchdog`. Its sysfs `state` therefore reads `inactive`, which
+says only that no process holds the device; the control register is the
+proof that it is armed.
+
+A kernel that hangs with interrupts off is reset 20 to 40 s after the hang:
+the last feed came up to 20 s before it. A panic reboots the machine
+through a software reset ten seconds after its console output ends, and
+that boots the slot again. After a soft lockup, at the latest report time
+[Image and BSP](../forgefirm/image-and-bsp.md#kernel-configuration) gives,
+the panic's reboot comes before the watchdog's earliest reset while the
+panic's own console output stays under about 3.8 s. A longer flush lets the
+watchdog reset first, and the machine boots the factory recovery; the
+module's panic handler has run by then, so the outputs are already safe.
+It is a boot and system watchdog and never a laser-safety mechanism
 ([forgectrl](../forgefirm/forgectrl.md#watchdog-scope)).
 
 ## Machine identity

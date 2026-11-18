@@ -490,9 +490,9 @@ What the board needs turned on:
 |---|---|
 | `CONFIG_IMX_SDMA=y` | The i.MX6 SDMA underpins the factory step-stream playback ForgeFIRM reuses. The engine runs on its ROM scripts; the driver is built in and probes before the rootfs exists, so no RAM firmware is shipped. |
 | `CONFIG_PREEMPT=y` | Full kernel preemption, as the factory kernel ran (the defconfig gives only `PREEMPT_VOLUNTARY`). Bounds the wakeup latency of the `SCHED_FIFO` pulse feeder and the softirq hrtimers (ramp updates, the safety sampler, the HV-watchdog feed). See [Real time](#real-time). |
-| `CONFIG_PANIC_ON_OOPS=y`, `CONFIG_PANIC_TIMEOUT=10`, `CONFIG_DETECT_HUNG_TASK=y`, `CONFIG_BOOTPARAM_HUNG_TASK_PANIC=y`, `CONFIG_SOFTLOCKUP_DETECTOR=y`, `CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC=y` | An oops becomes a panic so the laser-safing panic notifier in `glowforge.ko` runs (EPIT stop, FIRE parked, charge pump low, steppers de-energized). Without this a NULL dereference in any driver mid-cut kills only the offending task and leaves the SDMA + EPIT engine clocking FIRE bits out of the ring. A hung task and a soft lockup panic on the same reasoning. The panic reboots the machine after ten seconds (the boot arguments carry `panic=10` as well). |
+| `CONFIG_PANIC_ON_OOPS=y`, `CONFIG_PANIC_TIMEOUT=10`, `CONFIG_DETECT_HUNG_TASK=y`, `CONFIG_BOOTPARAM_HUNG_TASK_PANIC=y`, `CONFIG_SOFTLOCKUP_DETECTOR=y`, `CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC=y` | An oops becomes a panic so the laser-safing panic notifier in `glowforge.ko` runs (EPIT stop, FIRE parked, charge pump low, steppers de-energized; its oops handler takes the same steps after the oops header, before the rest is printed, [Kernel module](kernel-module.md#fail-safe-behavior)). Without this a NULL dereference in any driver mid-cut kills only the offending task and leaves the SDMA + EPIT engine clocking FIRE bits out of the ring. A hung task and a soft lockup panic on the same reasoning. The boot arguments carry `watchdog_thresh=2`, a soft-lockup threshold of 4 s (the default is 20 s): a CPU stuck with preemption off is reported 3.5 to 6.2 s after it begins (the detector counts in units of about 1.07 s and samples every 0.8 s), and with the report printed the panic comes about 4 to 7 s after it begins. Such a spin starves every process that gates the laser while softirqs, and the charge-pump feed's timer, go on; the module's liveness token ends the feed sooner ([Kernel module](kernel-module.md#safety-functions)). The panic reboots the machine ten seconds after its console output ends (the boot arguments carry `panic=10` as well). |
 | `CONFIG_PSTORE=y`, `CONFIG_PSTORE_RAM=y`, `CONFIG_PSTORE_CONSOLE=y` | The crash record: the oops text and the tail of the console log are kept in the ramoops region the device tree reserves (the 1 MiB at the top of DRAM that the bootloader holds back from the memory node) and come back on the next boot under `/sys/fs/pstore`. |
-| `CONFIG_IMX2_WDT=y` | U-Boot arms WDOG1 with a 60 s timeout before Linux starts. The driver must be pinned; without it nothing adopts the running watchdog and every boot dies in a 60 s reset loop. With the driver in and `/dev/watchdog` left unopened, the kernel core keeps the boot-armed watchdog fed. It is a boot and system watchdog only, never a laser-safety mechanism ([forgectrl](forgectrl.md#watchdog-scope)). |
+| `CONFIG_IMX2_WDT=y` | U-Boot arms WDOG1 with a 60 s timeout before Linux starts. The driver must be pinned; without it nothing adopts the running watchdog and every boot dies in a 60 s reset loop. With the driver in and `/dev/watchdog` left unopened, the kernel core keeps the watchdog fed, and the boot arguments set its timeout from the driver's probe on (`imx2_wdt.timeout=40`). What that timeout bounds, a hang with interrupts off and the race with a panic's own reboot, is on [Boot and storage](../machine/boot-and-storage.md). It is a boot and system watchdog only, never a laser-safety mechanism ([forgectrl](forgectrl.md#watchdog-scope)). |
 | `CONFIG_CMA=y`, `CONFIG_DMA_CMA=y` | CMA stays on for the camera and imx-media path (the 64 MiB `linux,cma` node) and as the fallback allocator if the dedicated pulse-ring pool fails to attach. |
 | `CONFIG_MXC_EPIT_API=y` | Exposes EPIT1 and EPIT2 to `glowforge.ko` (`arch/arm/mach-imx/epit_api.c`). |
 | `CONFIG_PM=y`, `CONFIG_REGULATOR=y`, `CONFIG_REGULATOR_FIXED_VOLTAGE=y`, `CONFIG_REGULATOR_ANATOP=y`, `CONFIG_ARM_IMX6Q_CPUFREQ=y`, `CONFIG_EXT4_FS=y` (with POSIX ACL and security) | Pinned because the defconfig gets them selected by symbols the fragment turns off. PM carries runtime PM and the GPC power domains (the GPU/VPU rail), and the camera sensor drivers depend on it. The regulator core carries the fixed rails (12 V, 40 V, WLAN enable, camera supplies) and ANATOP (VDDARM for cpufreq). ext4 is the rootfs, `/data`, and the factory slots; with ext2 and ext3 off it mounts those formats too. |
@@ -519,13 +519,16 @@ demosaic and the IPU for CSI capture), sound (the factory buzzer driver is
 not part of ForgeFIRM), input beyond the gpio-keys switch block
 (touchscreens, mice, HID, the evbug handler), non-camera media (analog and
 digital TV, radio, SDR, CEC, PXP, other sensors), PMICs and GPIO expanders
-for other boards, LED triggers, ATAGs, suspend (which also hides kexec and
-the crash kernel; pstore is the crash record), swap, initrd formats beyond
+for other boards, LED triggers, ATAGs, suspend, swap, initrd formats beyond
 gzip, high memory (512 MB fits below the 3G/1G split), the BFQ and Kyber
 I/O schedulers, and the connector. So are the kernel facilities no firmware
 program uses: kprobes, perf events, io_uring, and the `bpf()` system call
 (the extension sandbox's seccomp list denies the last three to packages as
-well). SysRq stays, with no trigger on the serial console: with one, a
+well). So is kexec, and the crash-dump kernel goes with it: a crash kernel
+loaded at a panic would run before the panic notifiers, so the module's
+would never stop the EPIT or park FIRE, and a plain kexec skips U-Boot's
+power-on output setup. pstore is the crash record. SysRq stays, with no
+trigger on the serial console: with one, a
 BREAK on `ttymxc0` (an adapter left attached without power can send one)
 followed by any byte would run a SysRq command. `/proc/sysrq-trigger`
 stays root's, and the default mask allows sync only.
@@ -565,6 +568,7 @@ scoped to `MACHINE=glowforge`.
 | `0014-spi-imx-no-dma-described-is-not-an-error` | Quiet fallback to PIO when a controller describes no DMA channels (the PIC's ecspi2 has none on purpose) |
 | `0015-wlcore-nvs-is-optional-request-it-without-a-warning` | wlcore asks for its optional NVS file without a loader warning (the rootfs ships none; the MAC is fused) |
 | `0016-net-tls-keep-each-tx-record-in-cache-lines-of-its-own` | Kernel TLS starts each record it sends on a DMA cache line of its own. The CAAM writes AES-GCM ciphertext by DMA without snooping the CPU caches, while the CPU fills the next record in the same page. Without the patch, a cache line shared by the two records loses the last bytes of the ciphertext the engine wrote, under a tag that still verifies. Upstream Linux does not carry the change |
+| `0017-imx-sdma-hold-channel-0-after-a-timeout` | A channel-0 transfer that times out is not stopped, and the next one shares its descriptor (and, for `glowforge.ko`'s transfers, its buffer), so the next one's success could be the late one's. After a timeout every channel-0 transfer reads the channel first: still started, it is refused with `-EIO`; stopped, it runs. `glowforge.ko`'s timed-out transfer keeps its buffer for up to about 20 ms until the channel stops, and still answers `-ETIMEDOUT`. What the module then does is on [Pulse feeder contract](pulse-feeder-contract.md#run) |
 
 The bbappend header lists the patches, and `glowforge.cfg` describes the
 configuration, in the `meta-openglow` repository.

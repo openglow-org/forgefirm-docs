@@ -97,14 +97,16 @@ lead into recovery mode:
 - **A blank or corrupt boot environment.** The compiled-in default
   environment boots recovery, so a machine with no usable saved environment
   lands in recovery mode, not in a brick.
-- **A hardware watchdog timeout.** U-Boot arms the SoC watchdog with a 60 s
-  timeout before Linux starts. A kernel hard hang lets it reset the SoC,
-  and the bootloader reads the timeout flag and boots recovery. Power-cycle
-  the machine to boot normally again; the flag clears on a power-on reset.
-  The serial console shows nothing from the hang through the recovery boot:
-  the purple button is the sign. The recovery image takes the machine's
-  network lease and answers ping, with no SSH; about two minutes pass from
-  the hang to that point.
+- **A hardware watchdog timeout.** U-Boot arms the SoC watchdog before
+  Linux starts, and Linux keeps it fed. A kernel hard hang lets it reset
+  the SoC ([Boot and storage](../technical/machine/boot-and-storage.md)
+  gives the timing), and the bootloader reads the timeout flag and boots
+  recovery. Power-cycle the machine to boot normally
+  again; the flag clears on a power-on reset. The serial console shows
+  nothing from the hang through the recovery boot: the purple button is the
+  sign. The recovery image takes the machine's network lease and answers
+  ping, with no SSH; up to about two minutes pass from the hang to that
+  point.
 
 The recovery boots the factory's recovery kernel (3.14.28) and device tree
 from the boot partitions, and runs the factory setup application: WiFi

@@ -43,13 +43,18 @@ writes driver state without taking the lock.
 
 ### Fail-safe behavior
 
-On a kernel panic the driver stops the EPIT and drives the output pins safe
-directly: the laser FIRE line to high impedance, the charge pump low so the
-hardware watchdog stops being fed, the latch reset asserted, and the steppers
-de-energized. SDMA and EPIT run without the CPU, so without this the machine
-would play out the rest of the pulse ring with no kernel alive. The kernel
-configuration turns an oops into a panic so that this notifier runs
-([Image and BSP](image-and-bsp.md#kernel-configuration)).
+At an oops, and again at a kernel panic, the driver stops the EPIT and
+drives the output pins safe directly: the laser FIRE line to high impedance,
+the charge pump low so the hardware watchdog stops being fed, the latch
+reset asserted, and the steppers de-energized. SDMA and EPIT run without the
+CPU, so without this the machine would play out the rest of the pulse ring
+with no kernel alive. The kernel configuration turns an oops into a panic
+([Image and BSP](image-and-bsp.md#kernel-configuration)), but the panic's
+notifiers run only after the whole oops is printed on the 115200 baud
+console with interrupts off, which takes tenths of a second and can take
+over a second. The oops handler takes the same steps after the oops header,
+before the rest of it: the header is the fault's or the BUG's own lines and
+the "Internal error" line, 3 to 5 lines, about 15 to 25 ms at 115200 baud.
 
 On a dead man's switch trip the head is put in its safe state (measure laser
 and UV LED off, lens motor de-energized) and the thermal loop de-energizes its
@@ -106,6 +111,32 @@ emission the hardware would not allow.
   ([the grblHAL driver](grblhal-driver.md#faults)). The measurements are
   from the SoC pads, sampled at about 2 kHz across an operator-driven pause
   and resume.
+- **Charge pump only while processes run.** The feed runs in softirq
+  context, and a kernel bug that spins with preemption off starves every
+  process (forgectrl's fire gates and dead-man, the controllers) while
+  softirqs go on, so the feed also checks a liveness token. A thread of the
+  module's own, at real-time priority 50 (above the pulse feeder's),
+  stamps it every 100 ms. The first feed that finds the stamp more than
+  1 s old ends the feed for the rest of the run and logs it, and the next
+  run start primes it again. In such a spin HV_ENABLE therefore drops at
+  most about 1.45 s after the spin begins (1 s of lease, then the
+  one-shot's 0.45 s), while the preloaded ring keeps playing dark until
+  the soft-lockup panic stops the EPIT
+  ([Image and BSP](image-and-bsp.md#kernel-configuration) gives when it
+  comes). The stamp can also stop while the CPU runs, and each of these
+  ends the feed with the cut going on dark: a console flush of more than
+  about 11.5 KB (printk keeps preemption off across the whole backlog it
+  writes at 115200 baud), and another priority-50 or higher real-time
+  thread (a threaded interrupt handler, the watchdog core's worker)
+  running for more than 1 s. The real-time throttle, which, once
+  real-time threads have run 950 ms of a second, holds them off for the
+  remaining 50 ms, only delays a stamp. A spin with interrupts off stops
+  the feed at once, so HV_ENABLE drops 0.45 s later, while motion goes on,
+  dark, until the hardware watchdog resets the board
+  ([Boot and storage](../machine/boot-and-storage.md) gives when). A live
+  GRBL feed runs dry within about 200 ms either way, and end of data parks
+  FIRE. The feed rule is host-tested
+  ([`tests/feed_test.c`](https://github.com/openglow-org/kernel-module-glowforge/blob/master/tests/feed_test.c)).
 - **FIRE backstop.** At end-of-data and on underrun the SDMA script drops FIRE
   and the step lines within one tick, then publishes end-of-data in a mailbox
   word the driver reads without a channel-0 transfer, so an end-of-data that
@@ -137,10 +168,17 @@ emission the hardware would not allow.
   an emergency stop, puts the head in its safe state, and de-energizes the
   thermal-loop heat sources. The flock semantics are on
   [Pulse feeder contract](pulse-feeder-contract.md#the-device-devglowforge).
-- **Panic handler.** On a kernel panic the driver stops the EPIT and drives
-  the pins safe directly (FIRE Hi-Z, CHG_PUMP low, LATCH_RESET asserted,
-  steppers de-energized), because SDMA and EPIT would otherwise keep playing
-  the ring with no kernel alive.
+- **Oops and panic handlers.** At an oops, after the oops header, and again
+  at a kernel panic, the driver stops the EPIT and drives the pins safe
+  directly (FIRE Hi-Z, CHG_PUMP low, LATCH_RESET asserted, steppers
+  de-energized), because SDMA and EPIT would otherwise keep playing the
+  ring with no kernel alive ([Fail-safe behavior](#fail-safe-behavior)).
+- **Engine state unknown.** A channel-0 transfer that timed out, or found
+  the channel still busy, and a ring-changing one that failed, halt a
+  running engine and refuse every run with `-EIO` until a data clear lands
+  ([Pulse feeder contract](pulse-feeder-contract.md#run)). The rule is
+  host-tested
+  ([`tests/backtrack_test.c`](https://github.com/openglow-org/kernel-module-glowforge/blob/master/tests/backtrack_test.c)).
 - **Readbacks** (`interlock_circuit` bits 0 to 5, `laser_on[_sampled]`,
   `laser_pgood[_sampled]`, `button_latch`, `charge_pump_alive`,
   `interlock_latch_reset`) are monitoring only; the driver enforces nothing

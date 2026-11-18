@@ -94,7 +94,27 @@ play as a continuation of that run, unless the run has already reached its
 end of data. A run whose head sync fails (the module cannot read the
 engine's place in the ring) is refused with `-EIO`, never with `-ENODATA`:
 an unreadable ring is not an empty one, and the module logs the fetch's
-error (`context fetch failed`). The grblHAL step backend
+error (`context fetch failed`).
+
+A run is refused with `-EIO` as well while the engine's state is unknown.
+The module talks to the SDMA engine through its command channel (channel
+0), and a transfer there that timed out is not stopped: it may still land,
+late, or never. So after any channel-0 transfer that timed out
+(`-ETIMEDOUT`) or found the channel still busy with one that did (`-EIO`),
+and after a transfer that changes the ring (a write's tail publish, a
+clear, a run start's context writes) failed in any way, the engine may
+play bytes the module does not count or miss bytes it does. A running
+engine is halted when the failed transfer's answer reaches the module (the
+state goes to `idle`): up to about 24 ms after a timeout, while the SDMA
+driver waits for the channel to stop, and later when the caller runs at
+normal priority under real-time load. The bytes played meanwhile are ones
+the feeder wrote. Every run is then refused until a seek that clears the
+program data (0 or 1) lands.
+Nothing is rolled back, and a write that failed this way is not retried:
+the feeder clears the ring and regenerates. Every feeder clears the ring
+before it loads a job, so the next job runs normally.
+
+The grblHAL step backend
 ([grblHAL driver](grblhal-driver.md#from-g-code-to-pulse-bytes)) reads
 `state` before it asks for a run. While `state` reads `running`, it asks
 for none: its bytes go in behind what the device plays, and its request
@@ -177,7 +197,9 @@ Write, ASCII, -268435455 to 268435455
 The step count is a 28-bit waypoint counter; magnitudes at or above 2^28^
 are rejected with EINVAL rather than silently truncated.
 
-A write whose head sync fails is refused with EIO, as a [`run`](#run) is.
+A write whose head sync fails is refused with EIO, as a [`run`](#run) is,
+and a resume or a backward run is refused with EIO while the engine's
+state is unknown ([`run`](#run)).
 A backward run whose history bound cannot be read counts as one with no
 history, and is refused with EPERM.
 
