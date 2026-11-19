@@ -852,7 +852,11 @@ the kernel measured. The delta is bounded to 100 mm, and Z is never
 touched. Beyond that,
 the counters are reported and the run must be fixed. A run that re-zeroes
 the counters on purpose (the connect of cloud mode) tells the runner so
-(`ctx.counters_rezeroed()`) and hands the head back itself.
+(`ctx.counters_rezeroed()`) and hands the head back itself, by the travel
+the cloud client logged for the service's motions. That jog runs with no
+reference and so no soft limits, so it takes the same bound and the same
+slow feed: past 100 mm on an axis the head is left where it stands and the
+run fails.
 
 ## The gate
 
