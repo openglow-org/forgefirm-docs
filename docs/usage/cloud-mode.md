@@ -156,7 +156,9 @@ actions from then on. Two things you will see:
 - **The service runs a hunt when the machine connects.** On a fresh start the
   client reports its values and the service answers with its connect-time
   hunt, a lens hunt and head positioning, because a print placed on a stale
-  head position can run the gantry into a rail.
+  head position can run the gantry into a rail. Every switch from GRBL mode
+  to cloud mode runs it too, even if the head has not moved, with the lid
+  open or closed.
 - **A client stuck for 15 minutes restarts.** An ordinary outage does not
   restart it: the client keeps trying to reconnect. If its reconnecting itself
   stops for 15 minutes while the machine sits idle, it restarts, and the
