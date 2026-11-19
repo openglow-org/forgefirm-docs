@@ -62,7 +62,7 @@ How a result was obtained is recorded in the commit that carried it.
   ([Image and BSP](../technical/forgefirm/image-and-bsp.md#the-read-only-root-filesystem)):
 
   ```sh
-  /etc/init.d/forgectrl stop; while pidof forgectrl >/dev/null; do sleep 1; done
+  /etc/init.d/forgectrl stop
   mount -o remount,rw /
   cp /tmp/forgectrl /usr/bin/forgectrl && chmod 755 /usr/bin/forgectrl
   mount -o remount,ro /

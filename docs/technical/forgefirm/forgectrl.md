@@ -52,8 +52,10 @@ Parts of the contract live on their own pages:
 - **Controller-mode supervision.** The selected controller runs as a direct
   child; `POST /mode` switches modes live (idle-gated), a crashed controller
   is respawned after the machine is safed, and forgectrl itself runs under a
-  respawn wrapper. A controller dies with the daemon; the respawned daemon
-  probes motion and starts its own ([Mode supervision](#mode-supervision)).
+  respawn wrapper. forgectrl's stop ends its controller first, the
+  deliberate way, busy or idle; a controller dies with a daemon that
+  crashes; the respawned daemon probes motion and starts its own
+  ([Mode supervision](#mode-supervision)).
 - **The pulse-device broker.** forgectrl holds `/dev/glowforge`
   (exclusive-open) for its lifetime and controllers inherit the fd, so mode
   switches, homing handovers, and respawns never close the device or cycle
@@ -1039,11 +1041,62 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   SIGKILL escalation on its process group), persists `controller_mode`,
   starts the other, and waits for its first job-state report to reach the
   cooling engine (a slow first report from the cloud client is logged, not
-  fatal).
+  fatal). A probe that ends in a motion fault ends the wait, and the switch
+  answers the fault.
 - `POST /controller/stop` and `POST /controller/start` are the manual
   emergency lever (the controller init scripts route here). Stop halts the
   active controller and HOLDS supervision suspended; it is deliberately
   **not** idle-gated, and the exit safing writes run as always. The lever
+  writes the safing pair itself, then sends the controller its SIGTERM,
+  and wakes the lifecycle thread, so the run in progress decelerates, FIRE
+  is severed at the kernel and the controller's own stop begins the moment
+  the lever lands, whatever the lifecycle thread is doing (a controller
+  still before its exec is ended by the signal there: the stop signals are
+  held across its fork and default in the child from its first instant);
+  the lifecycle
+  thread then escalates and reaps as at any stop. Beside an unmanaged
+  controller (the daemon standing by) it answers 409 at once, the pair in
+  (the run in progress stopped, the laser latched): its hold stands, and
+  the lifecycle's takeover ends that controller once the machine is idle.
+  A controller that has not exited 15 s after its signal answers 500 and
+  the hold stands: the lifecycle ends it when it gets to it, and nothing
+  starts until a start or a mode switch. Neither the standby's takeover
+  nor a check's hand-back ends the lever's hold. An init script's stop
+  writes the safing pair itself first, then asks the lever, so the run in
+  progress is stopped and the laser latched whatever forgectrl answers and
+  however long it takes to answer. A stop that forgectrl refuses (409, or
+  any answer but 500) is reported, the pair in, never followed by a
+  `pkill`, and the controller stays up. A program playing at that instant
+  is stopped, which ends its job: a GRBL job as a stream fault
+  (`ALARM:17`, [Faults](grblhal-driver.md#faults)), a cloud print
+  canceled. A job that is not playing then (waiting for its button press,
+  in a hold or a dwell, a paused print) is not ended: a stop does nothing
+  at an idle kernel, the latch lock stands, and the job goes on at its
+  next run with the laser off, until its controller next unlocks the
+  latch itself (the GRBL controller at a re-arm after a hold past the
+  window's grace, the cloud client at its next pause or at the end of a
+  cooling hold that locked the latch) or the job ends; a cloud print held
+  for its feed, or on a cooling hold that did not lock the latch, goes on
+  that way by itself when the hold clears. Two programs that a cloud print
+  plays are not ended either. A park stopped short ends as a park. The
+  backward run of a button pause, stopped short, is taken for the pause's
+  whole retrace: the client then unlocks the latch as at any pause, which
+  releases the script's lock, the print waits paused, and the next press
+  resumes it with the laser on, possibly with a gap in the cut at the
+  pause point.
+  With no forgectrl running, or one that does not answer, cannot
+  be asked (the token unreadable) or answers 500, the script then sends
+  its `pkill`: no signal from it comes without the pair before it. A
+  forgectrl that took no hold (no answer, or not asked) counts that death
+  unexpected and starts a fresh controller after its backoff, behind the
+  enclosure check and, for the GRBL controller, the lens sweep. The
+  script's own pair reaches a motion probe in flight (the probe after a
+  daemon start, the Motion check's, or a motion fault's retry) before the
+  lever does: a `cnc/stop` inside the probe's run start refuses the run, and the
+  probe ends as a motion fault, which a start clears; and when the lever
+  then does not land (no token, a refusal, no answer), a probe move cut
+  short can read as no motion, which costs one 5 s rail-off rung before
+  the next probe. The lever
   reaches a motion probe in flight too, its waits and its lens hunt
   included, and the lens sweep before a respawn: each ends between its
   steps with motion stopped, the probe's move unstarted when the lever
@@ -1109,34 +1162,76 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   motion fault the check found or found standing, outlive it, so a failed
   Motion check leaves the machine with no controller until the operator
   retries, as at power-on.
+- **forgectrl's stop ends its controller first.** The safing pair lands
+  the moment the stop begins, from the stopping thread, before the
+  listeners' join waits on any connection (the run in progress decelerates,
+  FIRE is severed at the kernel); the same thread sends the controller its SIGTERM, nothing starts
+  from then on, a probe or a sweep in flight ends between its steps, and
+  the waits that would hold the stop (a mode switch's) end. The lifecycle
+  thread finishes the stop the deliberate way, busy or idle (the pair
+  again, SIGKILL 5 s after its own signal, and 5 s more), and ends only
+  after the reap; then the broker closes and the cooling engine stops. One
+  that does not get to the controller within 15 s is overtaken by the
+  stopping thread's own stop. The stop's own bounds run one after another:
+  a dark wizard's end (10 s), the connections' end (a snapshot's 15 s, an
+  extension call's 60 s), a diagnostic's end (10 s) and the controller's
+  (25 s, and 6 s more for a homing runner that outlived it), about a minute
+  for these bounded waits; the joins of the lifecycle thread, of a posted
+  program and of the cooling engine, and the cameras' close, have no bound
+  of their own. Nothing
+  moves and no controller starts before the daemon's HTTP listener is up,
+  so a daemon that cannot start its listener leaves through the same stop
+  having moved nothing. The init script's stop signals every process whose
+  executable is the daemon's, so a child the daemon forked that is still
+  before its exec (a controller, its output relay, a camera command, an
+  extension host call, sshd's init script) ends there: every child starts
+  with the stop signals at their default action. It then waits for the
+  daemon to exit, up to 90 s, then kills it, and exits 1 if it is still
+  there, so a restart's start never runs beside the old daemon. With an
+  extension call in flight (60 s) the stop's bounds can add up to more
+  than 90 s; a daemon killed there skips the cooling engine's last writes
+  (the pump on, the TEC and the heater off) and the cameras' close, and
+  its exit is the pulse device's last close, which makes the heat sources
+  and the head safe and leaves the pump as last written (off under a
+  quiet pump hold, until a daemon starts again)
+  ([Kernel module](kernel-module.md)). The daemon starts with
+  a fixed environment (the search path alone), and a controller inherits of
+  it only the search path, the locale, the time zone and the daemon's port.
 - **A controller dies with forgectrl.** Each controller is spawned with a
   parent-death signal (SIGKILL) tied to the lifecycle thread that forks it,
-  which ends with the daemon, at a stop or a crash; a child whose daemon is
-  already gone before the signal is armed does not run. A controller over a
-  kernel that plays nothing (idle, disabled, a stepper fault, an underrun)
-  is stopped at forgectrl's stop the deliberate way. A busy one is not
-  signaled there: it dies when the lifecycle thread ends, and its exit is
-  the pulse device's last close, the kernel's dead man's switch, which halts
-  the run, makes the heat sources and the head safe and locks the latch.
-  At a crash the signal finds a controller whatever it is doing: a GRBL
+  which ends with the daemon; a child whose daemon is already gone before
+  the signal is armed does not run. At a crash, or a stop killed before it
+  got there, the signal finds a controller whatever it is doing, and its
+  exit is the pulse device's last close, the kernel's dead man's switch,
+  which halts the run, makes the heat sources and the head safe and locks
+  the latch. A GRBL
   controller killed inside a settings write (a sender's `$` setting,
   written to its file a byte at a time with the checksum last) leaves a
   block whose checksum fails, and its next start restores every default
   and reports the failed read.
   The exception is a GRBL controller's homing runner, which the controller
   forks for a `$H` in a process group of its own: it holds the pulse device
-  too and has no parent-death signal, so it homes on (motion, the laser
-  latched) to its own end or its deadline, and the device's last close is
-  its exit. A supervisor that finds an unmanaged controller (one started by
-  hand or by a legacy script, or a homing runner a stopped or crashed
-  daemon's controller left behind) stands by and
+  too and has no parent-death signal. forgectrl's stop ends it with its
+  controller: the safing pair stops its move, and the controller's own
+  stop ends its homing session (SIGTERM to the runner's group, SIGKILL 5 s
+  later) before the controller exits. A runner that outlived its controller
+  all the same (the controller killed at the end of its own 5 s while the
+  runner still had its) is ended by the supervisor's stop once the
+  controller is reaped, as before a respawn (SIGTERM, SIGKILL 5 s later),
+  before the broker closes. After a crash, or a stop killed
+  before it got there, it homes on (motion, the laser latched) to its own
+  end or its deadline, and the device's last close is its exit. A
+  supervisor that finds an unmanaged controller (one started by hand or by
+  a legacy script, or a homing runner a crashed daemon's controller left
+  behind) stands by and
   **retakes supervision automatically once the kernel plays nothing**: it
   stops the unmanaged controller, holds the pulse
   device, re-probes motion, and starts a supervised controller of the
   selected mode (a new process; the old one's inherited fd cannot be
-  adopted). `POST /mode` remains the manual lever. Until the unmanaged
-  controller's first report reaches the engine, the hang dead-man is blind to it: the kernel's
-  own backstops cover that window.
+  adopted). `POST /mode` remains the manual lever. An unmanaged
+  controller holds no report secret, so the engine refuses its reports and
+  publishes fire blocked until the takeover: it moves, and the laser does
+  not fire.
 - **Motion liveness gates the first spawn** of each broker session. The
   supervisor commands a small probe move through its own fd (+X first, then
   back; a cable lives at the end of left travel; laser latched, no axis

@@ -344,7 +344,7 @@ temporary read-only mount.
 the bench, remount it writable for the copy and put it back:
 
 ```sh
-/etc/init.d/forgectrl stop; while pidof forgectrl >/dev/null; do sleep 1; done
+/etc/init.d/forgectrl stop
 mount -o remount,rw /
 cp /tmp/forgectrl /usr/bin/forgectrl && chmod 755 /usr/bin/forgectrl
 mount -o remount,ro /
@@ -352,9 +352,10 @@ mount -o remount,ro /
 ```
 
 The remount back to read-only answers "Device or resource busy" while any
-file on the rootfs is open for writing. A daemon that is still exiting is
-the usual holder (the init script's stop returns before the daemon has
-gone), so wait for the exit before the remount, or repeat the remount.
+file on the rootfs is open for writing; repeat the remount once nothing
+holds one. The daemon is no holder by then: forgectrl's init script
+returns from its stop once the daemon has gone
+([forgectrl](forgectrl.md#mode-supervision)).
 `/data` and `/tmp` need no remount. A file under `/etc` that a bind mount
 covers (the account files, `/etc/hostname`, `/etc/issue`) is reached on the
 rootfs only after

@@ -196,12 +196,9 @@ except the rest of the move.
 
 Anything that must keep position waits for `cnc/state` to read idle before it
 stops the controller. forgectrl's own idle test reads that attribute, and the
-mode switch and the cooling gate gate on it. The daemon's shutdown stops an
-idle controller the deliberate way; a busy one dies with the daemon, and the
-kernel's dead man's switch halts its move, so position is not kept across
-it ([forgectrl](forgectrl.md#mode-supervision)).
-`POST /controller/stop` deliberately does not, because it is also the
-emergency lever: it safes the machine with `cnc/stop` and the latch before the
+mode switch and the cooling gate gate on it. The daemon's stop and
+`POST /controller/stop` deliberately do not, because each must end a job in
+progress: they safe the machine with `cnc/stop` and the latch before the
 signal instead ([forgectrl](forgectrl.md#mode-supervision)).
 
 ## Laser control

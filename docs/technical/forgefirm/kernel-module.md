@@ -511,8 +511,11 @@ impedance (the SDMA stream cannot enable the laser). 0 = UNLOCK: LATCH_RESET
 goes low and the line is restored as a driven output under SDMA control
 (never while a run or ramp is in flight). Lock it whenever no print is in
 progress. Its writers are the GRBL controller and the cloud client;
-forgectrl's supervisor locks it for a controller it stops or that dies, and
-the cooling engine locks it after its own lock
+forgectrl's supervisor locks it for a controller it stops or that dies, the
+controllers' init scripts lock it at a stop, before they ask forgectrl
+or send a signal of their own
+([forgectrl](forgectrl.md#mode-supervision)), and the cooling engine locks
+it after its own lock
 ([Cooling engine](cooling-engine.md#the-engines-latch-hold)).
 
 The latch has two holders: the controller, through this attribute, and the
@@ -1189,7 +1192,11 @@ design. The factory runs 22, 5 at hold.
 
 In service forgectrl is the only writer of this group: the cooling engine,
 and the coolant flow watch, which borrows the heater when an owner turns it
-on ([Cooling engine](cooling-engine.md#coolant-flow)). Bench tools write
+on ([Cooling engine](cooling-engine.md#coolant-flow)). The one exception is
+a controller's own fallback, once, when the engine's verdict goes stale
+with the laser armed: the GRBL controller and the cloud client write
+`heater_pwm` 0 and the run duties to `exhaust_pwm` and `intake_pwm`
+themselves, the writes no engine is left to make. Bench tools write
 the heater for their drills: `critical_tier_drill.py` (it turns the flow
 watch off for its run), and `offset_probe.py` and the dead-man drill of
 `platform_drills.py`, with forgectrl stopped

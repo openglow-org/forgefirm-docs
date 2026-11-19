@@ -416,12 +416,22 @@ port, `/proc/stat`). The bench overrides are the `GFCOOL_*` tunables of the
 [cooling engine](../technical/forgefirm/cooling-engine.md), and
 `FORGECTRL_FLAG_EVERY`, a drill of the
 [video pipeline's frame health](../technical/forgefirm/video-pipeline.md#frame-health).
-Nothing on a machine sets one. The seams that `TEST_HOOKS` in `src/main.c`
+Nothing on a machine sets one: the daemon and its controllers start with a
+fixed environment
+([forgectrl](../technical/forgefirm/forgectrl.md#mode-supervision)), and a
+host-test run passes everything to the host tests' stand-ins. The seams
+that `TEST_HOOKS` in `src/main.c`
 names are test hooks, honored only in a host-test run
 (`FORGECTRL_HOST_TEST=1`). Each moves a machine path (the module's sysfs
-tree, the switch device, the run directory, the dev-image marker, the
-boot's data record, the LED class) or stands in for a program a host test
-must not run (the slot inventory, the reboot). The sources read them only
+tree and the lens hunt's, the switch device, the pulse device, the run
+directory, the dev-image marker, the boot's data record, the LED class, the
+iio devices, the Grbl port the daemon's streamers dial, the CPU counters),
+changes what the daemon reads or how it moves (a switch word file in place
+of the switch device, the lens hunt's step cadence), or stands in for a
+program a host test must not run (the slot inventory, the reboot). The
+binary overrides of the two controllers are taken only as absolute paths,
+and the data directory's only when it holds letters, digits, `/`, `.`,
+`_` and `-` alone. The sources read the test hooks only
 through one gate
 (`src/testhook.h`); in any other run each reader takes its machine path,
 and the daemon logs a warning, `test hooks set and ignored, not a

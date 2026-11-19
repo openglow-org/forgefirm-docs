@@ -109,11 +109,12 @@ behind an unverified or faulted verdict
   reports `waiting` with what is open, the panel's Status tab shows a banner,
   and the button blinks amber. Close the lid and the test move runs at once,
   then the controller starts.
-- **The controller stops with the daemon.** If `forgectrl` itself stops or
-  crashes while a job runs, the controller goes with it and the job halts
-  where it is: motion stopped, the laser latch locked. A homing (`$H`)
-  already under way runs to its end first. The returning daemon starts the
-  controller again.
+- **The controller stops with the daemon.** If `forgectrl` itself stops
+  while a job runs, it stops the controller first: the job ends, motion
+  brought to a stop, the laser latch locked, and a homing (`$H`) under way
+  ends too. If `forgectrl` crashes, the controller goes with it and the job
+  halts where it is, the laser latch locked; a homing under way then runs
+  to its end first. The returning daemon starts the controller again.
 - **The manual emergency lever.** `POST /controller/stop` halts the active
   controller at once (it is not idle-gated) and holds supervision suspended;
   `POST /controller/start` resumes supervision of the selected mode. The
