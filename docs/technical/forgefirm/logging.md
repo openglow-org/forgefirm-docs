@@ -39,8 +39,9 @@ its loggers emit INFO for both `info` and `notice`.
 
 Stray stdout and stderr of a controller (an interpreter traceback, a library
 message) reach syslog through a `logger` relay the supervisor spawns per
-controller under the controller's program name (double-forked, so it
-outlives the daemon while the controller does). The daemon's own stray
+controller under the controller's program name (double-forked, so the
+daemon never waits for it: it ends when the last writer of its pipe does,
+the controller or a homing runner the controller left behind). The daemon's own stray
 output flows through a fifo relay in its init script.
 
 ## Loggers and the tree

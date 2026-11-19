@@ -52,7 +52,8 @@ Parts of the contract live on their own pages:
 - **Controller-mode supervision.** The selected controller runs as a direct
   child; `POST /mode` switches modes live (idle-gated), a crashed controller
   is respawned after the machine is safed, and forgectrl itself runs under a
-  respawn wrapper that retakes supervision once the machine is idle.
+  respawn wrapper. A controller dies with the daemon; the respawned daemon
+  probes motion and starts its own ([Mode supervision](#mode-supervision)).
 - **The pulse-device broker.** forgectrl holds `/dev/glowforge`
   (exclusive-open) for its lifetime and controllers inherit the fd, so mode
   switches, homing handovers, and respawns never close the device or cycle
@@ -185,7 +186,7 @@ costs one bounded error, never a pinned thread.
 | `POST /cool/attention/ack` | The operator's acknowledgment of a failure that blocks firing after its verdict has gone (the verdict `ACK`); no button press needed. 409 "the failure still stands" while its cause is live ([The operator's attention](cooling-engine.md#the-operators-attention)) |
 | `POST /cool/notices/dismiss?upto=<seq>` | Removes the notices of faults that cleared on their own, up to and including `seq`; every one when `upto` is left out |
 | `GET /cool/flow` | The coolant flow watch ([The cooling engine](cooling-engine.md#coolant-flow)): `watch` (`wait`, `rest`, `hold`, `suspended`, `off`), `halted` (stopped until forgectrl restarts), `why` (what keeps it from holding: the engine's reason for taking the heater, "the cooling engine stopped ticking", "the sampler gives no readings", or the halt), the hold's `duty` (the duty commanded, 0 while the readings are lost) and `duty_10s` and the idle reference `ref` in percent, the fall detector's `fall` (a share; null while it is blind), `rest_c`, and the settings in force: `hold_c`, `duty_min`, `duty_max` |
-| `POST /cool/quiet?on=1` or `=0`, with `pump=1` | The quiet hold for a listening to the head accelerometer (the bench tools; the setup finder uses the same hold inside the daemon): every fan off, and with `pump=1` the coolant pump and the TEC too, the machine silent. Taken only from an idle machine with no diagnostic running (409 otherwise); `pump=1` is refused with 409 "the cooling engine is not idle: the pump stays on" unless the engine's phase is idle, so never under a warm-up, a run, or a cooldown; the engine releases it itself when a run session opens or after 600 s ([Cooling engine](cooling-engine.md#what-the-fans-do-and-when)) |
+| `POST /cool/quiet?on=1` or `=0`, with `pump=1` | The quiet hold for a listening to the head accelerometer (the bench tools; the setup finder uses the same hold inside the daemon): every fan off, and with `pump=1` the coolant pump and the TEC too, the machine silent. Taken only from an idle machine with no diagnostic running (409 otherwise); never while a run session is open, a warm-up and a run included (409 "a run session is open"), nor while over-temp's cooling airflow stands (409 "the coolant is over its temperature limit and the fans are cooling it: try again once it has cooled"); `pump=1` is refused with 409 "the cooling engine is not idle: the pump stays on" unless the engine's phase is idle, so never in a smoke clear or a cooldown; the engine releases it itself when a run session opens, when the coolant crosses its ceiling, or 600 s after the request ([Cooling engine](cooling-engine.md#what-the-fans-do-and-when)) |
 | `POST /diag/aa-offset-calibrate`, `POST /diag/abort`, `GET /diag/status` | The diagnostics runner ([Diagnostics](../../usage/diagnostics.md)) |
 | `GET /fuse-identity` | The machine's fuse identity ([Control panel](../../usage/control-panel.md#access)), with the machine's button held; 409 while a job could take the press ([above](#http-api)) |
 | `GET /grbl/settings` | The controller's `$$` view, verbatim; 404 with no live controller |
@@ -562,7 +563,9 @@ prompt whose options include one shaped like code and one with quotes, each
 shown as written, the code-shaped one posted as written and never run. On
 the panel it then starts a diagnostic in five cases. The mock refuses a
 start as the daemon refuses one before the cooling engine's tick takes the
-thermal hardware back (409, `machine is not idle`). Refused once, the start
+thermal hardware back (409, `machine is not idle`; while the over-temp
+cooling airflow stands the daemon refuses with words of its own, which the
+page shows at once). Refused once, the start
 goes again a second later, and the page shows the diagnostic started and
 never the refusal. Refused twice, the page shows the refusal after the
 second start and sends no third. Refused because a diagnostic runs (409,
@@ -1072,7 +1075,20 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   mechanism; both are harmless no-ops when the machine is already idle and
   latched. The safing writes are tried three times, 10 ms apart, before a
   failure is named, and the stop path repeats the pair once more after the
-  signal. Unexpected deaths additionally respawn with exponential backoff
+  signal. Every reap then writes `head/safe`, after the pair: the measuring
+  laser and the UV LED off, the lens driver disabled
+  ([Kernel module](kernel-module.md#safe)); the head keeps its registers
+  across a reset, so an emitter a controller left on would otherwise outlive
+  it into the next boot. The daemon also writes it once at its start, before
+  the motion probe and the lens sweep, for a controller nobody reaped (one
+  that died with the last daemon); a daemon that finds an unmanaged
+  controller at its start leaves that one's head alone, and writes it as
+  the standby ends, before the probe and the sweep: as its takeover ends
+  that controller, at the lifecycle's own retake once the machine is idle
+  (the usual end) or at a mode switch, or at the mode switch itself when
+  that controller has ended on its own. A head that did not probe has no
+  `head/safe`: the daemon says so once, at notice level, and has nothing to
+  make safe. Unexpected deaths additionally respawn with exponential backoff
   (1 s to a 30 s cap, reset after 60 s healthy). A respawn waits first for
   the GRBL controller's homing runner to be gone (a controller that dies
   during `$H` leaves it alive on the inherited fd; it is ended with SIGTERM,
@@ -1090,18 +1106,28 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   motion fault the check found or found standing, outlive it, so a failed
   Motion check leaves the machine with no controller until the operator
   retries, as at power-on.
-- A **busy** controller survives a forgectrl stop: it is left running
-  (unmanaged; its own fd carries the dead-man) rather than e-stopping a live
-  job. A controller over a kernel that plays nothing (idle, disabled, a
-  stepper fault, an underrun) stops with forgectrl. A supervisor that finds
-  an unmanaged controller, at startup or after its own crash-respawn (the
-  init script runs the daemon under a respawn wrapper), stands by and
+- **A controller dies with forgectrl.** Each controller is spawned with a
+  parent-death signal (SIGKILL) tied to the lifecycle thread that forks it,
+  which ends with the daemon, at a stop or a crash; a child whose daemon is
+  already gone before the signal is armed does not run. A controller over a
+  kernel that plays nothing (idle, disabled, a stepper fault, an underrun)
+  is stopped at forgectrl's stop the deliberate way. A busy one is not
+  signaled there: it dies when the lifecycle thread ends, and its exit is
+  the pulse device's last close, the kernel's dead man's switch, which halts
+  the run, makes the heat sources and the head safe and locks the latch.
+  The exception is a GRBL controller's homing runner, which the controller
+  forks for a `$H` in a process group of its own: it holds the pulse device
+  too and has no parent-death signal, so it homes on (motion, the laser
+  latched) to its own end or its deadline, and the device's last close is
+  its exit. A supervisor that finds an unmanaged controller (one started by
+  hand or by a legacy script, or a homing runner a stopped or crashed
+  daemon's controller left behind) stands by and
   **retakes supervision automatically once the kernel plays nothing**: it
   stops the unmanaged controller, holds the pulse
   device, re-probes motion, and starts a supervised controller of the
   selected mode (a new process; the old one's inherited fd cannot be
-  adopted). `POST /mode` remains the manual lever. Until the orphan's first
-  report reaches the engine, the hang dead-man is blind to it: the kernel's
+  adopted). `POST /mode` remains the manual lever. Until the unmanaged
+  controller's first report reaches the engine, the hang dead-man is blind to it: the kernel's
   own backstops cover that window.
 - **Motion liveness gates the first spawn** of each broker session. The
   supervisor commands a small probe move through its own fd (+X first, then
@@ -1350,8 +1376,9 @@ inherited fd; the real-time feed path is never proxied.
   faults; every fresh open starts with the flock dead-man disarmed) and the
   hardware AND-gate, the actual safety boundary. forgectrl dying with no
   writer alive closes the description and trips the kernel dead-man; dying
-  while a writer runs leaves the writer's dup as the last reference, so the
-  writer's own exit becomes the final close: the kernel backstop either way.
+  while a writer runs takes the writer with it (its parent-death signal), so
+  the writer's exit is the final close: the kernel backstop either way. A
+  homing runner, the controller's own child, keeps its copy until it exits.
 - **Rail policy.** `cnc/enable` and `cnc/disable` are forgectrl's writes
   (the liveness ladder, diagnostics under its takeover rules). The ladder's
   off periods are its own (5, 15 and 30 s); `rail_settle_s` is the GRBL
@@ -1496,7 +1523,6 @@ present:
   motion) and the supervisor relocks the latch in the same window.
 - **Supervision and broker.** Live mode switches both ways, crash respawn
   after safing, diagnostics suspend and resume returning the selected mode,
-  a busy controller surviving a forgectrl stop and being retaken at idle,
   and `$H` homing handovers with no device open or close and no rail
   movement.
 - **Cloud mode** runs the full stack as an engine client over a multi-hour

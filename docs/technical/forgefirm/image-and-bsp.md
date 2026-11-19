@@ -605,11 +605,49 @@ the module, many of them set off by forgectrl's actions, and of the Wi-Fi
 driver. The `chosen` fallback carries no `loglevel`: a boot that falls
 through to it panics for want of a root, and prints everything on the way.
 
-The switch inputs are a `gpio-keys` node ([forgectrl](forgectrl.md#switches-and-button)).
+The switch inputs are a `gpio-keys` node, `switches`
+([forgectrl](forgectrl.md#switches-and-button)); the `glowforge,cnc` node
+names it in `interlock-switches`, and the kernel module attaches its
+interlock handler to that node's input device alone
+([Kernel module](kernel-module.md#safety-functions)).
 The camera sensors share the `camera@36` dual-compatible node behind a GPIO
 video-mux ([Video pipeline](video-pipeline.md)). The factory DTB is ground
 truth for the board; the hardware pages under
 [The machine](../machine/index.md) describe what it maps.
+
+### The output pads
+
+A pad's pull decides a line only while nothing drives it. From a reset the
+pads carry the SoC's reset value (the GPIO function with a 100 kΩ pull-up);
+U-Boot drives a few lines from its early start, FIRE low among them; the
+pin controller applies the hog early in the kernel's boot; and
+`glowforge.ko` applies the `glowforge,cnc` and `glowforge,thermal` groups at
+its probe, just before it requests every pin and drives the outputs to
+their safe levels. So the tree's pull on an output covers the moments
+before the request, a probe that fails before it, and a high-impedance park.
+
+- **The loop heater's and the TEC's gates** are in the hog, pulled down, so
+  they rest low on the pad's own pull from the hog to the module's probe as
+  well as on the board's. From a reset to the hog the pads keep their reset
+  pull-up and U-Boot does not drive them: that span is the one remaining
+  reliance on the board's pull-downs, which on the bench reference hold
+  both gates low against it. A pad sits in one group only, so the thermal
+  group names neither (the factory tree puts the heater in its hog too).
+- **FIRE** (`LASER_ENABLE`) is pulled down: every high-impedance park of it
+  (the latch locked, a stop, the panic and shutdown sets) rests low on the
+  pad's own pull as well as on the board's.
+- **The pump**, **LASER_ON_HEAD** and **LASER_PGOOD** are pulled down. U-Boot
+  drives the pump high from its early start and the module requests it
+  high, so the pull does not stop it; an undriven pump line would rest off.
+  An undriven LASER_ON_HEAD reads laser off at the head, and a LASER_PGOOD
+  line with nothing on it (the supply's cable off) reads not good. A
+  healthy supply drives its line high against the pull
+  ([Safing chain](../machine/safing-chain.md)).
+- **INTERLOCK_RESET** is pulled up, its safe level: an undriven line keeps
+  the interlock latch set.
+
+No device tree reaches the window from a reset to U-Boot's start and the
+hog; what holds each line there is the board.
 
 ### The reserved motion-memory pool
 

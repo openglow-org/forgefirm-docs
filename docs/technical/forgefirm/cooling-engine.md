@@ -39,8 +39,9 @@ back first whenever the engine does ([Coolant flow](#coolant-flow)). The
 exception is the acceptance tool's hand-back on the bench's dev image,
 around each test run: it writes the heater off when the flow watch does not
 hold it, and the pump on when the engine idles in its own posture with no
-quiet hold and no diagnostic. At idle the engine writes neither again on
-its tick, so a run that left either is put back there
+quiet hold and no diagnostic. At idle the engine does not write the heater
+again on its tick, so a run that left it on is put back there; the pump the
+engine writes on every tick itself
 ([Acceptance](../../developers/acceptance.md#the-baseline)).
 Whichever controller is running, GRBL or cloud, is a client of the engine,
 over two channels:
@@ -112,14 +113,16 @@ The engine runs in phases. Duties are the factory machine's own values.
 | **Run** (or armed, whatever the reported mode) | on | 1023 | 65535 | 43278 | off (the flow watch's hold, if on) |
 | **Cooldown, smoke clear** (15 s) | on | run duty | run duty | run duty | off (the flow watch's hold, if on) |
 | **Cooldown, thermal** | on | idle | 32768 | 21639 | off |
-| **Over-temp or fault hold** | on | run duty | forced | forced | off (over the ceiling, at the critical line, under the floor, or with a coolant sensor unreadable); the flow watch's hold, if on, under any other fault |
+| **Over-temp at idle or in the thermal cooldown** (for as long as the ceiling's gate stands) | on | idle | 32768 | 21639 | off |
+| **Over-temp or fault hold in a run or smoke clear** | on | run duty | run duty | run duty | off (over the ceiling, at the critical line, under the floor, or with a coolant sensor unreadable); the flow watch's hold, if on, under any other fault |
 
 Notes on the phases:
 
 - **The pump runs whenever the machine is on**, including at idle.
   Circulation is cheap; a stagnant loop with a warm tube is not. The one
   exception is the quiet hold below, an idle-only listening with the laser
-  latched.
+  latched. The engine writes the pump, and the TEC, on every tick, so a
+  write that did not take is put right at the next one.
 - **The engine's heater runs only in the warm-up hold**
   ([Low temperature](#low-temperature-the-floor-and-the-warm-up-hold)). The
   flow watch, when an owner turns it on, holds it at a few percent
@@ -155,13 +158,34 @@ the air assist, exhaust, intake and purge fans off whatever the phase says,
 the pump still running (the finder was proven that way). The bench tools
 take the same hold through `POST /cool/quiet?on=1`, and with `pump=1` the
 coolant pump and the TEC go off as well, so the machine is silent: the one
-pump-off state, and a dry one, since the laser stays latched at idle. Release with `on=0`;
+pump-off state, and a dry one, since the engine applies it only at idle, where
+the laser stays latched. Release with `on=0`;
 `GET /cool/status` shows the hold as `quiet_hold`. The hold is taken only
-from an idle machine with no diagnostic running, and `pump=1` only while the
-engine's own phase is idle (409, "the cooling engine is not idle: the pump
-stays on", under a warm-up, a run, or a cooldown). The engine releases the hold itself the moment a
-run session opens or after 600 s, so a job never runs with the machine held
-quiet and a listener that died cannot leave it so.
+from an idle machine with no diagnostic running; never while a run session
+is open, a warm-up and a run included (409, "a run session is open"), nor
+while over-temp's cooling airflow stands (409, "the coolant is over its
+temperature limit and the fans are cooling it: try again once it has
+cooled"); and `pump=1` only while the engine's own phase is idle (409, "the
+cooling engine is not idle: the pump stays on", in a smoke clear or a
+cooldown). The terms are checked and the hold set in one step, and a run
+session's opening is published before the engine opens it: a hold set
+before that is released with the session's edge, fans and pump, before the
+tick that opens the session ends, and one asked for after it is refused, so
+no hold the bench tools take stands in a run session. A request sets the
+hold and the engine's next tick, within a second, writes its posture, so
+the hold's writes never race the engine's own. The engine keeps the pump
+off only in its idle phase with no over-temp gate standing, and judges the
+pump hold once in every tick, after the tick's session edge, phase and
+gates are settled and ahead of the warm-up heater's write and the pump's.
+No hold stands over the ceiling: in the tick the coolant crosses it, the
+engine releases the whole hold, fans and pump, says so in one line, and
+runs over-temp's cooling airflow and the TEC from that tick on; the
+requester finds the hold gone at its next read. A hold taken again without
+`pump=1` gives the pump back, and every release, the 600 s bound's
+included, and the daemon's stop, leaves it on. While the fans are held off
+the TEC is off too. The engine also releases the hold the moment a run
+session opens and 600 s after the request, so a job never runs with the
+machine held quiet and a listener that died cannot leave it so.
 
 ### Airflow gates: a fan that is not moving the air
 
@@ -195,13 +219,18 @@ a job).
   profile is written, and again when a fan is commanded faster mid-run (the
   armed window opening raises a lowered fan). Nothing counts inside it,
   because the big exhaust fan takes seconds to reach speed.
-- **Every fan duty written is read back.** The head's air-assist register
-  and the two thermal PWMs report the duty in force, so the engine reads
-  each write back, tries a write that did not take three times, and names
-  one that never took in the log. Once a tick it reads the three duties
-  back against what it commanded and puts back a duty a device lost (a
-  head reset, a dropped transaction), with the spin-up grace again for a
-  fan raised back, up to three times a session. A device that keeps
+- **Every fan duty written is read back.** The engine reads each write
+  back, tries a write that did not take three times, and names one that
+  never took in the log. The head's air-assist register reads back what the
+  head holds; the two thermal PWMs read back the duty their PWM last took,
+  the module's record of it ([Kernel module](kernel-module.md#exhaust_pwm)),
+  so a write the PWM refused shows, and a duty the PWM's hardware lost after
+  taking it does not. Once a tick the engine reads the three duties back
+  against what it commanded and puts back a duty that reads otherwise (on
+  the air assist, a head reset or a dropped transaction), with the spin-up
+  grace again for a fan raised back, up to three times a session. The
+  exhaust and the intakes are judged at their tachs in any case, so a duty
+  their hardware lost ends as a slow fan. A device that keeps
   losing its duty is judged at its tach like any other fan. The airflow
   fault names the duty commanded and the duty in force beside the reading,
   so a fan that never got its duty reads as that, not as a slow fan.
@@ -370,7 +399,7 @@ never corrected the shift.
 | Verdict | Effect |
 |---|---|
 | `OK` | Fire permitted. |
-| `OVERTEMP` | Hold with forced cooling airflow; released below the resume gate. |
+| `OVERTEMP` | Hold; at idle and in the thermal cooldown the cooling airflow for as long as it stands, in a run or smoke clear the run duties; released below the resume gate. |
 | `COLD` | The coolant under `cool_temp_min`: fire blocked, hold; back a degree above it. |
 | `WARMUP` | A session opened under `cool_temp_start`: held with the loop heater on and the fans idle until the gate is reached, then run. A session that opens with no upstream reading is `WARMUP` too, undecided: held, the heater off, the armed window not acknowledged, until a reading decides it ([Low temperature](#low-temperature-the-floor-and-the-warm-up-hold)). |
 | `CRITICAL` | The coolant at or over the critical line in a run session: fire blocked, hold, no resume this job. |
@@ -408,8 +437,8 @@ The engine holds while a reason it locked for stands:
 It writes the release on every tick on which no reason stands, before that
 tick's verdict is published. The kernel also sets the cooling holder at
 every final close of the pulse device (both holders hold after one), which
-can come at any time: at a daemon restart, or later, when a controller that
-outlived the daemon closes the device. With no reason standing, such a hold
+can come at any time: at a daemon restart, or later, when an unmanaged
+controller or a homing runner that outlived the daemon closes the device. With no reason standing, such a hold
 is released at the engine's next tick. The release never unlocks the latch
 by itself: the controller's hold stands until the controller unlocks it, at
 its next arm, so the press that arms after a release is always one asked
@@ -579,7 +608,14 @@ never one that stood before it
 The engine uses the factory's coolant windows:
 
 - **Run ceiling 33 °C** (`cool_temp_max`): above this, the verdict goes
-  `OVERTEMP` with a hold request and cooling airflow forced on.
+  `OVERTEMP` with a hold request. The cooling airflow is a state, not an
+  edge: at idle and in the thermal cooldown the exhaust and the intakes run
+  their cooldown duties for as long as the gate stands, so a thermal phase
+  that runs out of its budget over the gate, a quiet hold's release, and the
+  end of a busy start all land on the cooling airflow, not the idle duties;
+  a run or a smoke clear keeps its run duties, which are higher. No
+  diagnostic and no pump hold is taken while it stands. The recovery puts
+  the phase's own duties back.
 - **Resume gate 31 °C** (`cool_temp_resume`): below this, recovery is
   signaled (`resume_ok`). It is always kept below the ceiling, and when a
   header tightens the ceiling the resume gate follows it down by the
@@ -678,13 +714,19 @@ operator's word, which also covers retrofits: the `tec_temp` input has no
 sensor connected either ([Sensors](../machine/sensors.md#power-supply-and-tec-temperatures-picpwr_temp-pictec_temp)).
 When present: hysteresis on the upstream reading, on above `cool_tec_on_c`
 (default 20 °C), off below `cool_tec_off_c` (default 18 °C), and only while
-the fans run (the run, smoke-clear, and thermal phases, or a forced
-cooldown), because the cooler's heat sink sits in their airflow. Off at
-idle, off in the warm-up hold, off within a degree of the coolant floor, and
-off with no upstream reading or one over 70 °C (a shorted sensor would
-otherwise chill a loop the floor cannot see).
+the fans run (the run, smoke-clear, and thermal phases, or the over-temp
+cooling airflow), because the cooler's heat sink sits in their airflow. Off
+at idle, off in the warm-up hold, off while a quiet hold holds the fans off,
+off within a degree of the coolant floor, and off with no upstream reading
+or one over 70 °C (a shorted sensor would otherwise chill a loop the floor
+cannot see).
 Turning off is immediate; turning on waits a 30 s dwell after the last
-switch so sensor noise cannot chatter the part. The factory drives a Pro's
+switch so sensor noise cannot chatter the part. The engine writes the TEC on
+every tick; the kernel holds it on only for its lease, the heater's
+([Kernel module](kernel-module.md#tec_on)), so a TEC whose engine stopped
+writing it (a hang, a crash) goes off by itself within the lease. A daemon
+stop writes it off before it waits for the engine's thread and again after.
+The factory drives a Pro's
 TEC above its own threshold on the filtered upstream reading; what a Pro
 sets is unknown (no Pro capture), so the defaults here are chosen, not
 inherited.
@@ -704,11 +746,13 @@ throughout. Progress, both coolant temperatures, and a scrolling log stream
 to the page while it runs.
 
 A diagnostic owns the thermal hardware between `cool_diag_take` and
-`cool_diag_release`. Take succeeds only from an idle engine, every tool
-write goes through the engine's guarded diag helpers (one owner), the tick
-publishes phase `diag` with `fire_ok=false, hold=true` and leaves the
-thermal hardware to the diagnostic, and the release reasserts the idle
-posture in one place. The engine does not write a diagnostic's heater for
+`cool_diag_release`. Take succeeds only from an idle engine with no over-temp
+cooling airflow standing, every tool write goes through the engine's guarded
+diag helpers (one owner), the tick publishes phase `diag` with
+`fire_ok=false, hold=true` and leaves the thermal hardware to the
+diagnostic, and the release reasserts the engine's posture in one place:
+the heater off, the pump on, and the fans at the idle duties, or at the
+over-temp cooling airflow when a gate rose in the tick the take landed in. The engine does not write a diagnostic's heater for
 it: a diagnostic that wants heat writes its duty again inside the kernel's
 lease ([Kernel module](kernel-module.md#heater_pwm)), so one that hangs
 loses its heat with the lease. Nothing is sensed under a diagnostic, so

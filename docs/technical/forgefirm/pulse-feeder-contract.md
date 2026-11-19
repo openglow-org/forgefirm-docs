@@ -94,11 +94,12 @@ backward run requested while another one is still starting is refused with
 refuse changes with `-EBUSY` until that start is over. A `stop`, `halt` or
 `disable` written in any state, and the dead-man close, refuse a start in
 flight with `-EPERM`: a stop refuses every start that has already begun in
-the driver. So
-does a stepper fault at the start's last check, whether latched, still on
-its way to being latched, or only asserted on a fault line that
-`ignored_faults` does not mask. A run requested on an empty ring is refused with
-`-ENODATA`, logged at debug level. Bytes appended while the device runs
+the driver. So does a stepper fault at the start's last check, whether
+latched, still on its way to being latched, or only asserted on a fault line
+that `ignored_faults` does not mask. Once a halt, a power-off or a reboot has
+begun, every run is refused with `-ESHUTDOWN`, one that was starting
+included. A run requested on an empty ring is refused with `-ENODATA`,
+logged at debug level. Bytes appended while the device runs
 play as a continuation of that run, unless the run has already reached its
 end of data. A run whose head sync fails (the module cannot read the
 engine's place in the ring) is refused with `-EIO`, never with `-ENODATA`:

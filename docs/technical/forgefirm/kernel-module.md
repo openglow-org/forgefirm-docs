@@ -48,13 +48,17 @@ drives the output pins safe directly: the laser FIRE line to high impedance,
 the charge pump low so the hardware watchdog stops being fed, the latch
 reset asserted, and the steppers de-energized. SDMA and EPIT run without the
 CPU, so without this the machine would play out the rest of the pulse ring
-with no kernel alive. The kernel configuration turns an oops into a panic
-([Image and BSP](image-and-bsp.md#kernel-configuration)), but the panic's
-notifiers run only after the whole oops is printed on the 115200 baud
-console with interrupts off, which takes tenths of a second and can take
-over a second. The oops handler takes the same steps after the oops header,
-before the rest of it: the header is the fault's or the BUG's own lines and
-the "Internal error" line, 3 to 5 lines, about 15 to 25 ms at 115200 baud.
+with no kernel alive. The thermal driver then drives the loop heater's and
+the TEC's pins low; interrupts stay off from the panic to its reset, ten
+seconds later, so the heater's PWM timer takes no edge in that time and its
+lease cannot end the heater. The kernel configuration turns an oops into a
+panic ([Image and BSP](image-and-bsp.md#kernel-configuration)), but the
+panic's notifiers run only after the whole oops is printed on the 115200
+baud console with interrupts off, which takes tenths of a second and can
+take over a second. The oops handlers take the same steps after the oops
+header, before the rest of it: the header is the fault's or the BUG's own
+lines and the "Internal error" line, 3 to 5 lines, about 15 to 25 ms at
+115200 baud.
 
 On a dead man's switch trip the head is put in its safe state (measure laser
 and UV LED off, lens motor de-energized) and the thermal loop de-energizes its
@@ -64,13 +68,30 @@ LED, the coolant pump, and the exhaust and intake fans belong to the cooling
 engine and the camera respectively. Airflow and coolant circulation after an
 aborted cut are wanted, and a pump stop/start cycle can airlock the loop.
 
-The loop heater also goes off by itself when whatever turned it on stops
-writing it: a write above zero holds only for a lease
-([`heater_pwm`](#heater_pwm)). At a halt, a power-off, or a reboot the
-thermal driver turns the loop heater and the TEC off; the pump and the fans
-stay as they are. The PIC driver stops its sampler and refuses every PIC
-transfer from then on, so the reset cannot cut one
-([The PIC across a reboot](#the-pic-across-a-reboot)).
+The loop heater and the TEC also go off by themselves when whatever turned
+them on stops writing them: a write that turns either on holds only for a
+lease ([`heater_pwm`](#heater_pwm), [`tec_on`](#tec_on)).
+
+At a halt, a power-off, or a reboot, orderly or forced (`reboot -f`, with the
+pulse device still open), every driver has a shutdown step. Before any of
+them, the stepper driver stops the engine (the EPIT and the charge-pump feed
+stopped, the shutdown pin set of the panic, the state `disabled`, a `fault`
+kept as it is; the 40 V rail is left as it is) and refuses every enable and
+run start from then on (`-ESHUTDOWN`). Then the head is marked shut down
+and put in its safe state in one hold of its lock, the mark first, so every
+write to its emitters and its lens driver is refused from then on
+(`-ESHUTDOWN`), one that waited for the lock through the safe state
+included; only the safe state's own steps write them after it (the dead
+man's switch, `head/safe`), a retry of a step that did not hold. The PIC's
+outputs go to zero (the stepper current DACs, the lid lamp, the button
+LEDs) and the PIC takes no transfer after it, so the reset cannot cut one ([The PIC across a reboot](#the-pic-across-a-reboot)); and the
+thermal driver refuses a TEC write of 1 from then on (`-ESHUTDOWN`: a forced
+reboot or halt can leave the cooling engine writing it, with no timer left
+to end a lease) and turns the loop heater and the TEC off. The pump and the
+fans stay as they are. The head keeps its registers across a reset of the
+SoC, so the head is also put in its safe state when the module loads. An
+emergency restart (sysrq) runs no shutdown step, and an oops or a panic only
+the oops and panic handlers.
 
 ## Safety functions
 
@@ -148,9 +169,12 @@ emission the hardware would not allow.
 - **Interlock latch drive.** The board's interlock latch is reset by a closed
   loop but can only be *set* by the SoC's INTERLOCK_RESET line; an open loop
   alone does not trip it. The driver owns that line through an in-kernel
-  input handler bound to the machine's gpio-keys switch device (the device
-  tree's `switches` node), and to no other input device that reports the
-  same switch code. The line is high (latch set, LASER_ON blocked) from
+  input handler bound to the switch device the cnc node's
+  `interlock-switches` property names (a phandle to the machine's gpio-keys
+  `switches` node), and to no other input device that reports the same
+  switch code, a second node of the same name included. A device tree that
+  names none attaches nothing, and the line stays high. The line is high
+  (latch set, LASER_ON blocked) from
   probe until the switch device attaches, whenever the loop reads open, and
   again if the switch device goes away: an unobservable loop counts as
   open. Any reading other than 0 is open. Only an attached device that
@@ -174,7 +198,8 @@ emission the hardware would not allow.
   at a kernel panic, the driver stops the EPIT and drives the pins safe
   directly (FIRE Hi-Z, CHG_PUMP low, LATCH_RESET asserted, steppers
   de-energized), because SDMA and EPIT would otherwise keep playing the
-  ring with no kernel alive ([Fail-safe behavior](#fail-safe-behavior)).
+  ring with no kernel alive; after it, the loop heater's and the TEC's pins
+  go low ([Fail-safe behavior](#fail-safe-behavior)).
 - **Engine state unknown.** A channel-0 transfer that timed out, or found
   the channel still busy, and a ring-changing one that failed, halt a
   running engine and refuse every run with `-EIO` until a data clear lands
@@ -195,6 +220,10 @@ emission the hardware would not allow.
   ([`tests/backtrack_test.c`](https://github.com/openglow-org/kernel-module-glowforge/blob/master/tests/backtrack_test.c)),
   and a lint checks that the module calls them where they apply
   ([`tests/start_lint.pl`](https://github.com/openglow-org/kernel-module-glowforge/blob/master/tests/start_lint.pl)).
+- **Shutdown.** A halt, a power-off, or a reboot, orderly or forced, stops
+  the engine before any device's shutdown step and refuses every enable and
+  run start after it, then makes the head, the PIC's outputs and the heat
+  sources safe ([Fail-safe behavior](#fail-safe-behavior)).
 - **Readbacks** (`interlock_circuit` bits 0 to 5, `laser_on[_sampled]`,
   `laser_pgood[_sampled]`, `button_latch`, `charge_pump_alive`,
   `interlock_latch_reset`) are monitoring only; the driver enforces nothing
@@ -264,6 +293,7 @@ services daemon, cloud mode) are on
     |---measure_laser:       (RW) Output PWM of material height measuring laser
     |---purge_air:           (RW) Purge Air fan on/off
     |---purge_air_current:   (RO) Purge Air fan current
+    |---safe:                (WO) The head's safe state: emitters off, lens driver disabled
     |---uv_led:              (RW) Output PWM of UV LED
     |---white_led:           (RW) Output PWM of White LED
     |---z_current:           (RW) High/Low Z-Axis current
@@ -308,7 +338,8 @@ services daemon, cloud mode) are on
     |---tach_exhaust:        (RO) Exhaust fan tachometer reading
     |---tach_intake_1:       (RO) Intake fan 1 tachometer reading
     |---tach_intake_2:       (RO) Intake fan 2 tachometer reading
-    |---tec_on:              (RW) Enable/Disable Thermo-electric cooler
+    |---tec_lapses:          (RO) TEC leases that ran out since load
+    |---tec_on:              (RW) Enable/Disable Thermo-electric cooler (on held for a lease)
     |---water_pump_on:       (RW) Enable/Disable water pump
 
 /dev/glowforge:              (RW) Load/Clear program, reset positions
@@ -376,7 +407,9 @@ Writing "1" switches the device to the "enabled" (idle) state. From "idle"
 it changes nothing. From "disabled" this powers the steppers on. From
 "fault" this is the explicit recovery lever: it clears the latched faults
 and returns to idle, but only once every non-ignored fault line has
-physically cleared. A still-asserted line refuses with EPERM.
+physically cleared. A still-asserted line refuses with EPERM. Once a halt,
+a power-off or a reboot has begun, `enable` is refused with ESHUTDOWN, as
+`run` is ([Fail-safe behavior](#fail-safe-behavior)).
 
 The rail policy (who writes `enable` and `disable`, and why the 40 V rail
 stays up while the machine is on) is on
@@ -792,6 +825,24 @@ Read, ASCII, 0-1023
 The current being drawn by the purge fan. The meaning of the values is not
 characterized. Observed values are 1 when off and 628 when on.
 
+### safe
+
+Write, ASCII, 1
+
+Puts the head in its safe state: the measuring laser and the UV LED off,
+the lens driver disabled at its low current (`z_enable` and `z_current` 1);
+the air assist, the purge fan and the white LED are left as they are. Each
+step is written and read back as every head write is; the write fails with
+the first step's error that did not hold, after every step was tried.
+forgectrl writes it at every controller exit, since a controller's exit is
+no close of the pulse device under forgectrl's broker
+([forgectrl](forgectrl.md#mode-supervision)). The dead man's switch,
+the module's load and every shutdown take the same steps. Once a halt, a
+power-off or a reboot has made the head safe, a write to `uv_led`,
+`measure_laser`, `z_enable`, `z_current` or `z_mode` fails with ESHUTDOWN;
+`safe` still takes its steps, so a step the shutdown could not make hold is
+tried again.
+
 ### uv_led
 
 Read/Write, ASCII, 0-1023
@@ -913,12 +964,18 @@ takes a later byte of every frame as its command, and every read answers
 without the ID. Two things keep that from stopping a machine:
 
 - **Shutdown.** At a halt, a power-off, or a reboot, `reboot -f` included,
-  the driver stops the sampler, then takes the PIC's lock and closes the
-  bus: the transfer under way finishes, and every later one is refused with
-  `ESHUTDOWN` (an attribute's, the LED trigger's, a controller's current
-  write), so the reset that follows cuts nothing. The outputs keep their
-  values. An emergency restart (SysRq `b`) and the reboot at the end of a
-  panic run no shutdown.
+  the driver stops the sampler, then takes the PIC's lock, writes every
+  output zero (the stepper current DACs, the lid lamp, the button LEDs) and
+  closes the bus in that one hold of the lock: the transfer under way
+  finishes, nothing lands between the zero and the close, and every later
+  transfer is refused with `ESHUTDOWN` (an attribute's, the LED trigger's,
+  a controller's current write), so the reset that follows cuts nothing.
+  The PIC keeps its power across a warm reboot, so the lid lamp and the
+  button LEDs stay dark until they are written again after the next boot,
+  and the probe writes the stepper currents' own values. The stepper
+  driver's engine has stopped before then, whichever driver shuts down
+  first ([Fail-safe behavior](#fail-safe-behavior)). An emergency restart
+  (SysRq `b`) and the reboot at the end of a panic run no shutdown.
 - **Resync.** A probe that reads no ID, and the sampler while its reads fail,
   resync the PIC with zero bytes only, built in the transfer buffer whatever
   it held. A zero byte is a read of register 0 in any phase, so nothing sent
@@ -1192,13 +1249,31 @@ Read, ASCII, 0-65535
 
 Period between intake fan 2 tach pulses, in nanoseconds.
 
+### tec_lapses
+
+Read, ASCII, 32-bit
+
+How many TEC leases have run out with the TEC on since the module loaded
+([`tec_on`](#tec_on)).
+
 ### tec_on
 
 Read/Write, ASCII, 0-1
 
 Turns the thermoelectric cooler on or off. 0: off, 1: on. Pro machines
 only. Basic and Plus have no TEC fitted, and writing here does nothing on
-those. The output has no readback.
+those. The output has no readback; a read returns the level the SoC drives.
+
+**A write of 1 holds only for a lease**, the heater's
+(`heater_lease_ms`, [`heater_pwm`](#heater_pwm)). A writer keeps the TEC on
+by writing 1 again within the lease. When the writes stop, the heater's PWM
+timer turns the TEC off within one heater PWM period (10 ms) of the lease's
+end, and the module logs `TEC: no write within its N ms lease; TEC off
+(lapse K)`. A write of 0 needs no lease. The cooling engine writes the TEC
+every second; a bench tool that holds it on longer than the lease writes it
+again within it. Once a halt, a power-off or a reboot has begun, a write of
+1 is refused with ESHUTDOWN and a write of 0 is taken: the shutdown stops
+the timer that ends a lease.
 
 ### water_pump_on
 
