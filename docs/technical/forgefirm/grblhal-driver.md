@@ -339,7 +339,12 @@ arm flow on the protocol thread:
    for its Acknowledge (the verdict's `ack_wait`, under any verdict name),
    `laser fire blocked: a fault waits for its Acknowledge on the
    control panel`
-   ([The operator's attention](cooling-engine.md#the-operators-attention)).
+   ([The operator's attention](cooling-engine.md#the-operators-attention)),
+   or, while the machine's button is reserved (the verdict's
+   `button_reserved`: a prompt on the control panel, a package's check, or
+   a package's ask for a press), `laser fire blocked: the machine's button
+   is reserved for a prompt`
+   ([The reserved button](cooling-engine.md#the-reserved-button)).
    The re-check after the press uses the same words. Every refused arm,
    and a wait that ends without a press (the button timeout, a sender
    change, unreadable switches, an alarm under the wait), also resets the
@@ -367,7 +372,20 @@ The hardware button latch is what the press clears. The software wait exists
 so the job does not start streaming FIRE bits into a blocked gate. A press
 counts only after the button has been seen released during the wait, so a
 button held from before the job never arms. A press with the lid open does
-not arm; the hardware button latch would not clear on it either. A soft
+not arm; the hardware button latch would not clear on it either. A press
+while the verdict carries `button_reserved` arms nothing: the panel asked
+for it, so the latch locks again and the job ends in `ALARM:3` with the
+reset. On the machine the press must also have cleared the button latch
+(`cnc/button_latch` reads 0,
+[Kernel module](kernel-module.md#button_latch)): a press that left it set,
+which is a press that landed while the latch was locked (the cooling
+engine's hold taken between this wait's unlock and the press), or a latch
+that cannot be read, refuses the arm in the same way, so no window opens
+dark on a verdict read before the lock. The latch is read again where the
+window opens, after the wait for the acknowledgment, so one set during that
+wait (a lid opened and closed, a latch hold taken and released) refuses the
+arm there; and a `button_reserved` that appears during that wait refuses
+the arm at once. A soft
 reset, a lid or interlock open, a sender change (the consent belongs to the
 session that asked), or three unreadable switch reads in a row cancel the
 job instead. If nobody presses within `laser_button_timeout_s` (default
@@ -393,9 +411,21 @@ change during the button wait does (`sender changed during arm - job
 canceled`, `ALARM:3`, the reset), and the poll closes an open window whose
 sender is any other.
 
-**The window is per job, not per fire.** It survives `S` changes and
-`M5`/`M3` toggles, so nothing re-prompts mid-job. It closes, relocking the
-latch, when any of these happens:
+**The window is per job, not per fire.** Once something has fired in it, it
+survives `S` changes and `M5`/`M3` toggles, so nothing re-prompts mid-job.
+It closes, relocking the latch, when any of these happens:
+
+- a programmed `M5` when no FIRE tick has shipped since the window opened
+  (the stream counts the FIRE ticks it ships, and the window takes the
+  count at its opening): a test fire, a frame at `S0`. It is judged once
+  the motion before the `M5` has shipped and the kernel is idle, or by the
+  next laser-on first, which waits for that answer (2 s at most; still
+  unsettled then, it counts as unlit). The console says `the laser fired
+  nothing since its press: the M5 closes the window, and the next job asks
+  for the button`. A window that fired keeps its grace. Only the parser's
+  `M5` asks: the core turns the laser off at every feed hold and back on
+  at its resume, with the job's `M3` or `M4` still modal, and a hold is no
+  `M5`, so a held job that has not fired yet keeps its window;
 
 - program end (`M2`, `M30`), the normal case, within the cycle. A `%` is
   not a program end here: the core reports one only for a program read
@@ -564,7 +594,15 @@ the whole re-arm, the wait for the acknowledgment included. A sender
 change or a button timeout ends the re-arm with the latch relocked and the
 job still held; under a standing pause-tier verdict, or a fault that waits
 for its Acknowledge, the gate refuses and the job stays held
-([The cooling client](#the-cooling-client)). A lid or interlock open while
+([The cooling client](#the-cooling-client)). So does a press while the
+verdict carries `button_reserved`, and on the machine a press that left
+`cnc/button_latch` set or a latch that cannot be read, at the press or
+read again where the window opens, as at the first arm: the re-arm ends
+with the latch relocked and the job held, no alarm. A held job whose window
+is still open resumes with no new press, so its resume is refused while
+the verdict carries `button_reserved` (`laser fire blocked: the machine's
+button is reserved for a prompt - the job stays held`), and taken
+once the reservation has ended. A lid or interlock open while
 paused takes the cancel path, so nothing resumes past an enclosure opening.
 
 **The button's light** (`button_lamp`) has three states of the
@@ -765,10 +803,12 @@ two channels ([The cooling engine](cooling-engine.md) owns both formats):
   forgectrl echoes them in its status ([forgectrl](forgectrl.md)).
 - **The verdict.** The driver reads the engine's published verdict file
   every 500 ms and enforces the cached flags on every poll. A missing or
-  stale verdict (older than 2 s) reads as fire-blocked and held. The armed
-  window requires a fresh `fire_ok` verdict (over-temperature, the
-  airflow floors on every fan, the lid-IR fire watch)
-  and the engine's own `armed` acknowledgment. Inside an open window the
+  stale verdict (older than 2 s) reads as fire-blocked and held. The
+  window's opening (the arm and the re-arm) requires a fresh `fire_ok`
+  verdict (over-temperature, the airflow floors on every fan, the lid-IR
+  fire watch) and the engine's own `armed` acknowledgment; inside the open
+  window the per-tick fire gate and the per-segment laser update read
+  `fire_ok` alone. Inside an open window the
   verdict has two tiers, keyed on its name:
     - `FIRE`, `CRASH`, `AIRFLOW`, and `CRITICAL` are the fail tier. The
       window closes, the latch locks, the job is reset the way `^X` resets
@@ -777,7 +817,9 @@ two channels ([The cooling engine](cooling-engine.md) owns both formats):
       tier. The job is held under the open window: the first deceleration
       runs lit and the fire gate masks from the stop on, a resume under the
       standing verdict (the button, `~`, a sender) moves dark and is held
-      again within the next poll with the sender told why, and the clean
+      again within the next poll with the sender told why (under
+      `button_reserved` the resume is refused outright, the job held:
+      [The armed window](#the-armed-window)), and the clean
       verdict's `resume_ok` resumes the hold the driver took, with no new
       press while the window is open. The grace counts down through the
       hold, so once it has closed the window the resume re-arms first: the
@@ -803,7 +845,9 @@ two channels ([The cooling engine](cooling-engine.md) owns both formats):
       `laser fire blocked: a cooling gate is closed - the job stays held`,
       and the same resume re-arms once the verdict has cleared. Under a
       fault that waits for its Acknowledge it says
-      `laser fire blocked: a fault waits for its Acknowledge on the control panel - the job stays held`.
+      `laser fire blocked: a fault waits for its Acknowledge on the control panel - the job stays held`,
+      and while the machine's button is reserved
+      `laser fire blocked: the machine's button is reserved for a prompt - the job stays held`.
       A re-arm already waiting when a gate closes, or a fault comes and
       goes, ends the same way once its press is in: the latch relocks, the
       job stays held. The fail tier and a stale verdict end the job on the

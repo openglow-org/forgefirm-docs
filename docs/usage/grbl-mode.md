@@ -108,16 +108,29 @@ The mechanism behind each step is on
 [The grblHAL driver](../technical/forgefirm/grblhal-driver.md#the-armed-window).
 
 A press with the lid open does not arm the machine, and neither would the
-hardware latch clear on it. A soft reset, or opening the lid or the interlock,
+hardware latch clear on it. The machine reserves the button for a prompt
+that asks for it (a dialog that needs the button held, a package's check on
+the Setup page, a package that asks the machine for a press), and its own
+prompts ask only once the controller has read that: a press made for such a
+prompt arms nothing, and the job ends in alarm 3; a job that starts while
+the button is reserved is refused before the button breathes, and a paused
+job does not resume on it. A package's page reserves nothing, so press only
+for what the machine itself shows: a press made because a page said so,
+while a job waits, starts that job ([Extensions](extensions/index.md)). A
+press that left the hardware latch set arms nothing either.
+A soft reset, or opening the lid or the interlock,
 cancels the job instead. If nobody presses within `laser_button_timeout_s`
 (300 s by default), the job ends in alarm 3 with the laser locked again. The
 cooling is checked once more **after** your press, so the window can never
 open against a fault that appeared while the machine was waiting.
 
-**One press covers one job, not one cut.** The window survives `S` changes
-and `M5`/`M3` toggles, so nothing asks you again in the middle of a job. It
-closes, and the laser locks again, when:
+**One press covers one job, not one cut.** Once the job has fired, the
+window survives `S` changes and `M5`/`M3` toggles, so nothing asks you again
+in the middle of a job. It closes, and the laser locks again, when:
 
+- an `M5` ends something that never fired: a test fire (an `M3` with a
+  dwell and no motion, then `M5`) or a frame at `S0`. Its press served
+  nothing lit, so the next job asks for its own;
 - the job ends (`M2`, `M30`), the normal case. A `%` does not end a job
   that a sender streams: a file that ends on `%` alone closes its window
   by the idle time below;

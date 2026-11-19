@@ -109,7 +109,9 @@ the home corner, and `$H` takes your word for it.
    corner: what the gantry meets there is springy, and what the head meets on
    the left is a cable.
 3. **Close the lid and press Set home here** (Machine tab, shown while
-   manual homing is the method), or send `$H`. The motors energize and hold, and the
+   manual homing is the method), or send `$H`. The panel asks first whether
+   the head is against the gantry stops, and the button stays off until the
+   machine answers, so a double click sends one home. The motors energize and hold, and the
    spot the head is in becomes X0 Y0. Z is left as it is
    ([Running unhomed](#running-unhomed)).
 

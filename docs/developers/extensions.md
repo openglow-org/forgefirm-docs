@@ -202,6 +202,65 @@ put the head back and say `sender_out(False)`. A page cannot ask for this;
 it asks its service
 ([A package keeps the Grbl sender out](../technical/forgefirm/extensions.md#a-package-keeps-the-grbl-sender-out)).
 
+### A press of the machine's button
+
+Your service gets a press of the machine's button in one way: it asks for
+one, with the `button` capability, which the operator grants. No event
+tells a package of the button, and the status a package reads carries no
+level of it.
+
+```python
+import time
+
+try:
+    while True:
+        state = ffx.button_ask()["state"]   # a few calls a second
+        if state == "ready":
+            pass                             # now tell the operator to press
+        if state == "pressed":
+            break                            # said once: the ask is over
+        time.sleep(0.2)
+except ffx.ApiError as e:                    # 409: who holds the button
+    ...
+```
+
+Ask the operator for the press only once the answer is `ready`: a press
+made earlier counts for nothing. Keep calling a few times a second while
+you wait: each call keeps the ask 10 s, and a `pressed` you do not collect
+within 5 s of the press is gone. The machine refuses the ask while a job
+waits for its press or runs, while the panel asks for the button, and
+while another package asks; your own job is a job like any other, so run
+it after the press and not under the ask. An ask can end without a press:
+when somebody else comes to wait on the button (a job starts, the operator
+opens a dialog or a check), your next call is a 409 that names them, and a
+press made then is theirs. While your ask stands no laser job starts, so
+keep it short: `ffx.button_ask_end()` withdraws it, and it ends by itself
+10 s after your last call. Once the operator turns your package off, the
+machine refuses every ask until it is turned on again on the control
+panel; a package turned on again from the host's command line stays
+refused until the operator turns it off and on there.
+
+The words "press now" are your page's, and nothing but your code takes
+them down. Hold your prompt to these rules:
+
+- Show it only while your service's last answer is `ready`, and take it
+  down on any other answer (a 409, a 502, none at all), and in the page
+  whenever your service has not answered for about 2 s.
+- Your service is frozen while a job is armed (unless it holds
+  `job_time.run`), and your page runs on in the browser. `service.call`
+  then fails ("its service is frozen while a job is armed"): that is the
+  page's cue to take the prompt down.
+- While a job's armed session is reported, your calls keep a standing ask
+  but no longer extend it, and they answer `waiting` in place of `ready`:
+  take the prompt down at that answer. A press made then is not yours; the
+  ask ends within 10 s, and your next call after that is a 409 naming the
+  job.
+- An answer read after a thaw can be minutes old. Ask again before you
+  show anything.
+
+A page cannot ask:
+it asks its own service ([A package asks for a press](../technical/forgefirm/cooling-engine.md#a-package-asks-for-a-press)).
+
 ### An M-code in a job
 
 A package can answer one of M160 to M179 in the operator's own jobs: ask

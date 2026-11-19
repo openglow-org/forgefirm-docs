@@ -52,8 +52,9 @@ unless it is signed with the OpenGlow extension key.
 
 Some of what a package asks for needs a grant from you for that one
 package, and the card shows those as tick boxes: holding a job, running a
-program as the sender, keeping running while a job is armed, and keeping
-its page running while you are on another tab. A package
+program as the sender, keeping running while a job is armed, asking for a
+press of the machine's button (no laser job starts while it asks), and
+keeping its page running while you are on another tab. A package
 gets nothing you do not tick. An update that asks for more shows you what
 is new.
 
@@ -149,7 +150,9 @@ the cameras, the machine's settings, the firmware, or your login directly.
 the right to keep running, and that one runs under tighter limits for the
 length of the job. The lid, the interlock, the armed window and its
 button, the cooling gates, and the limits on motion work the same with
-extensions on: the most a package can do to a job is hold it.
+extensions on: the most a package can do to a job is hold it, or, with
+your grant to ask for a press of the button, keep a laser job from starting
+while it asks.
 
 ## Places you name for a package
 
@@ -190,6 +193,33 @@ wants something from the machine it has to ask the panel, and the panel
 answers only what you granted that package. A camera frame is fetched by
 the panel and handed over as a picture, so nothing of your login is ever
 in the page's hands.
+
+A page reserves nothing on the machine, and no package is told when you
+press the machine's button. A package that wants a press asks the machine
+for one, which takes a grant of yours (**Ask for a press of the machine's
+button: no laser job starts while it asks**). The machine refuses the ask
+while a job waits for its press or runs, and while the panel itself asks
+you for the button. Once the ask stands, the next press goes to that
+package and to no job. A laser job from your Grbl sender that starts
+meanwhile is refused and ends in alarm 3 (send it again). A print in cloud
+mode that starts meanwhile waits with the button dark, and the Glowforge
+app does not say why. The button lights within about 15 seconds, or about
+6 seconds after a press made while it is dark, once the machine has ended
+the package's ask. A press made while it is dark starts nothing; press
+when it lights. For a job from a Grbl sender nothing limits
+how long a package may keep asking, so a package that will not stop is one
+to turn off. The ask ends with the press, within seconds of the package stopping,
+and at once when you turn the package off
+([A package asks for a press](../../technical/forgefirm/cooling-engine.md#a-package-asks-for-a-press)).
+
+A page's words are still the package's. **Press the machine's button only
+for what the machine itself shows you**: the button breathes white when a
+job waits for it, and the panel names that job. A press made because a
+page said so, while a job waits, starts that job.
+
+A package's check on the Setup page reserves the button while its question
+stands, and shows the question only once the machine has taken that in,
+naming a job that waits for its press meanwhile.
 
 !!! warning "A page can send a little data out of your browser"
 

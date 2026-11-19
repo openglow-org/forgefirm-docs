@@ -189,7 +189,8 @@ and the heater and the TEC were off under the hold already, so nothing
 fires or heats meanwhile. While the fans are held off
 the TEC is off too. The engine also releases the hold the moment a run
 session opens and 600 s after the request, so a job never runs with the
-machine held quiet and a listener that died cannot leave it so.
+machine held quiet and a listener that died cannot leave it so. While a
+hold stands the verdict is `QUIET`: fire blocked, and an open window held.
 
 ### Airflow gates: a fan that is not moving the air
 
@@ -232,9 +233,9 @@ a job).
   taking it does not. Once a tick the engine reads the three duties back
   against what it commanded and puts back a duty that reads otherwise (on
   the air assist, a head reset or a dropped transaction), with the spin-up
-  grace again for a fan raised back, up to three times a session. The
-  exhaust and the intakes are judged at their tachs in any case, so a duty
-  their hardware lost ends as a slow fan. A device that keeps
+  grace again for a fan raised back, up to three times a session for each
+  fan. The exhaust and the intakes are judged at their tachs in any case,
+  so a duty their hardware lost ends as a slow fan. A device that keeps
   losing its duty is judged at its tach like any other fan. The airflow
   fault names the duty commanded and the duty in force beside the reading,
   so a fan that never got its duty reads as that, not as a slow fan.
@@ -247,11 +248,38 @@ a job).
   cooling service did not take the job"), which is what a fan that cannot
   reach its floor looks like. The cloud client waits for the same
   acknowledgment before it unlocks the latch and asks for the press
-  ([Cloud mode](cloud-mode.md#how-a-job-runs)).
+  ([Cloud mode](cloud-mode.md#how-a-job-runs)). The acknowledgment is the
+  window's own. It is dropped when a run session opens, when the armed
+  window opens, and when a warm-up, or a session that opened undecided,
+  turns into the run, so the run's own fans are judged before it: the tick
+  that releases a warm-up permits fire and does not acknowledge. A warm-up
+  judges no fan, and logs no acknowledgment. Once given, it is withdrawn
+  only after three ticks in a row with a judged fan under its floor (the
+  gate's own count), in the spin-up grace too, so one low tach reading does
+  not take it. It is the precondition of a window's first fire (the GRBL
+  arm and re-arm, the cloud client's start and re-arm); inside the open
+  window `fire_ok` alone gates.
+- **An acknowledged window owes its fans.** From its acknowledgment on, a
+  window whose acknowledgment is withdrawn blocks fire and holds (`FANS`, a
+  pause tier), grace or not, until every judged fan has read its floor for
+  three ticks in a row again, so a fan that dips and comes back for a tick
+  does not cycle the job lit and dark; past the grace a fan that stays
+  under trips `AIRFLOW` as well. A window
+  the engine never saw closed owes its fans from its first tick: it was
+  open before the engine started (a daemon restart under a busy job), so it
+  may have fired, and it holds until the fans read their floors. The
+  spin-up grace blinds `AIRFLOW` for 15 s by default (`cool_fan_grace_s`,
+  0 to 120 s) at every session's opening, where the run starts after a
+  warm-up or an undecided opening, whenever a run duty is raised, and at
+  each duty put back; `FANS` covers those seconds, so a fan that stops
+  under an open window fires for the gate's three ticks plus a reader's
+  read, not for the rest of the grace.
 - **Three consecutive 1 Hz ticks under the floor trip the gate**, and a
   single reading at or above it in between clears the count, so a tach
   reading that wanders does not end a job. A fan under its floor on two
-  ticks of every three therefore never trips the gate.
+  ticks of every three therefore never trips the gate, and never raises
+  `FANS` either: a window's acknowledgment is withdrawn only by three low
+  readings in a row.
 - **A trip is a fault, not a pause.** The verdict goes `AIRFLOW`,
   `fire_ok=false`, `hold=true`, and there is no `resume_ok` for the rest of
   that run session: a fan that has stopped moving air is not a condition to
@@ -410,11 +438,14 @@ never corrected the shift.
 | `CRITICAL` | The coolant at or over the critical line in a run session: fire blocked, hold, no resume this job. |
 | `SENSOR` | A coolant sensor with no reading (a read that fails, or a count that is no temperature: 0, 1023 or more, or one that converts under 0 °C, judged on the count before the corrections; [Sensors](../machine/sensors.md#coolant-temperature-picwater_temp_1-picwater_temp_2)) on two ticks in a row, or on two ticks with one good tick between (a sensor that drops out every other tick), or on the sixth tolerated tick within 60 s (a sensor that drops out at a lasting rate): fire blocked, hold, heater off; released after three or four ticks in a row with both sensors reading (four after a pair, three after no reading, a reading, no reading). A single tick with no reading is otherwise tolerated, and logged at most once a minute with the count of the minute's tolerated ticks. The other coolant gates keep their state while the engine is blind; a warm-up gets its heater back. A lid IR channel unreadable for two ticks in the fire watch's phases is `SENSOR` too, released once all four read ([The fire watch](#the-fire-watch)). |
 | `AIRFLOW` | A fan under its floor: fire blocked, hold, no resume this job. |
+| `FANS` | A window that owes its fans has lost its acknowledgment: a judged fan under its floor for three ticks, grace or not, or a window open before the engine started whose fans have not read their floors ([Airflow gates](#airflow-gates-a-fan-that-is-not-moving-the-air)): fire blocked, hold; released once every judged fan has read its floor for three ticks in a row. The reason names the fan. `AIRFLOW`, `CRITICAL`, and `SENSOR` name themselves over it, with their own words, so a fail tier or a failure that waits for the operator is never hidden under it; the ceiling's `OVERTEMP` under it names itself again once it goes. |
 | `FLAME` | The fire watch's pause tier: hold, fire blocked; released when the reading clears. |
 | `FIRE` | The fire watch's fail tier: motion stopped, latch locked, the controller stopped and started again (the home is dropped), hold through the session's smoke and thermal phases. It ends when the engine is back at idle, or when a run session opens; `ACK` stands after it. |
 | `BUMP` | The crash watch's pause tier: hold, fire blocked; released once the head sits quiet. |
 | `CRASH` | The crash watch's fail tier: motion stopped, latch locked, the controller stopped and started again (the home is dropped), hold for the rest of the run session. |
 | `EXT` | An extension package's hold stands ([An extension's hold](#an-extensions-hold)): fire blocked, hold; released at the tick after the hold clears. The reason names the package and carries its words. |
+| `QUIET` | The quiet hold stands ([The quiet hold](#what-the-fans-do-and-when)): fire blocked, hold only while an armed window is open, motion free; released with the hold. |
+| `BUTTON` | The machine's button is reserved for a prompt that is not the armed window's job ([The reserved button](#the-reserved-button)): fire blocked, the armed window not acknowledged, hold only while it is open, motion free; released at the tick after the reservation ends. The reason says whose prompt it is. |
 | `ACK` | A failure that waits for the operator's acknowledgment after its own verdict has gone ([The operator's attention](#the-operators-attention)): fire blocked, hold only while an armed window is open, motion free; released by the acknowledgment, or by a restart. The reason is the failure's. |
 
 ### The engine's latch hold
@@ -504,6 +535,209 @@ print on a press: the lock set the hardware button latch, which only a
 press taken with the lock released clears. A press during the hold
 changes nothing, and a hold that outlasts `cloud_hold_max_s` cancels the
 print ([Cloud mode](cloud-mode.md#how-a-job-runs)).
+
+### The reserved button
+
+The machine has one button, and it is three things: the consent that arms
+a laser job, the pause and resume of a running one, and the proof of
+presence the panel's guarded actions and the setup checks ask for. A job
+that waits for its press, or is held inside its armed window, takes any
+press as its own, whoever asked for it. So a prompt that asks for the button
+reserves it first, for as long as it stands (`btnres.c`):
+
+- **The panel's hold dialog** (the reset, an unsigned firmware install, a
+  new signing key, an unverified package's install, the fuse identity),
+  from the moment it opens until it closes, renewed every second;
+- **a package's check prompt** on the Setup page, while the prompt stands
+  and for 5 s after it ends, however it ends, longer than the Setup page
+  goes on showing its question; a later prompt's wait that ends the check
+  keeps those 5 s too;
+- **a package's ask for a press** ([below](#a-package-asks-for-a-press)),
+  from the call that asks until its press and for 5 s after it.
+
+A package's page reserves nothing, shown or not.
+
+Each prompt holds a reservation of its own name (one per dialog, per check
+and per asking package), so one that ends ends no other. A renewal is good
+for 10 s, so a closed tab leaves its reservation for 10 s at most, and no
+reservation is taken for longer than 900 s in one go. The engine asks once a tick whether
+one stands. While one does, `fire_ok` is false, the armed window is not
+acknowledged (`armed` false), `hold` is true only while a window is open,
+and the verdict file carries `button_reserved: true` under any name; the
+name is `BUTTON` where no other verdict stands.
+
+Every prompt asks for the press only once its reservation is in force where
+it counts: it has stood in the published verdict for 1 s, two of the GRBL
+controller's 0.5 s reads and ten of the cloud client's, counted from the
+first document that carried it and landed. The dialog asks once
+`POST /button/reserve` says `ready` (that, and no job that would take the
+press as its own; [forgectrl](forgectrl.md#http-api)); a package's check
+holds its question back until then, and names a job that waits for its
+press meanwhile; a package's ask answers `ready` only then. The dialog
+keeps one renewal in flight.
+A ready is as old as the request it answered, by the larger of the
+browser's monotonic and wall-clock ages (a device's sleep can stop the
+first). An answer that arrives older than 2.5 s shows nothing. The
+dialog's OK goes off again at once when a renewal fails, and once its
+ready is older than
+2.5 s. The panel checks that age on every frame the browser paints while
+the prompt asks, and when the tab comes back into view, the window gains
+the focus, or the panel is shown again: no frame shows a ready older than
+2.5 s and a frame by the browser's clocks, and after a sleep of the device
+the first frame painted after the wake shows none. That is inside the
+10 s a reservation stands after the request the daemon took. The Setup
+page shows a check's question only while its polls answer: the question
+goes at a failed poll, at an answer older than 2.5 s, and 2.5 s after the
+request of the last poll that showed it, checked the same way, inside the
+5 s the check's reservation outlasts its prompt.
+
+While a reservation is in force, a press made for the prompt arms
+nothing, resumes nothing, and fires nothing: the GRBL
+controller refuses its arm, an arm already waiting for the press or for
+the acknowledgment, its re-arm, and the resume of a held job whose window
+is still open ([The grblHAL driver](grblhal-driver.md#the-armed-window));
+the cloud client's button wait takes no press and its pause resumes
+nothing, and a cloud print whose warm-up or last look before its run meets
+the reservation is canceled, as any verdict that refuses fire there
+cancels it ([Cloud mode](cloud-mode.md#how-a-job-runs)). The routes that
+take the button held refuse a button held outside the panel's own
+reservation; a package's install takes a hold outside it as no consent.
+
+A package's check prompt does not withhold that package's own job while
+the package keeps the machine for it: it keeps the Grbl sender out with the
+GRBL controller running, on the running controller's own word (the
+controller took the claim's `sender out`, or its state says it keeps every
+sender out; a controller started since the claim has said nothing), so only
+the extension host can send a job in its name ([A package keeps the Grbl
+sender out](extensions.md#a-package-keeps-the-grbl-sender-out)), and the
+job that waits for the press, if any, is that package's. Such a prompt asks
+at once. Every other party's laser job is withheld while the prompt
+stands.
+
+#### A package asks for a press
+
+A package gets a press of the button in one way: its service asks for one
+(`POST /v0/button/ask` on its API socket, with the `button` capability the
+operator grants; [Extension packages](extensions.md#the-extension-api)),
+and the extension host carries the ask to forgectrl in the package's name
+(`POST /button/ask`; [forgectrl](forgectrl.md#http-api)). No event of the
+button reaches a package, and the machine's status goes to a package and to
+its page without the button's level. A press that anybody else takes is
+never said to a package, and a package's own job waits for its press as any
+job does.
+
+A package still follows the jobs. With `events` it is told when a GRBL job
+starts waiting for its press (`job.arming`), when a window is reported
+(`job.armed`), and when a job pauses and resumes (`job.paused`,
+`job.resumed`), and with `machine.read` it reads the GRBL state in the
+machine's status. So it knows when a job waits for a press, and the moment
+a press pauses or resumes a GRBL job.
+
+In cloud mode the client reports every press and release of the button to
+the Glowforge service (`button:pressed`, `button:released`), whatever the
+press was made for, a press made for a package's ask included.
+
+- **Refused while anybody else waits on the button**, with 409 and who
+  holds it: a job that waits for its arm or resume press, a job inside its
+  armed window, a GRBL job running or paused, a live GRBL controller whose
+  state is not known, a hold dialog's or a check prompt's reservation,
+  another package's ask or the 5 s after its press, a press the Setup page
+  waits for, and the machine's lease in any holder's hands but the
+  package's own (the Setup page's Switches check reads the button under
+  the lease). Refused too: a package turned off or removed on the control
+  panel, and a button that cannot be read.
+- **Otherwise it reserves the button**, against every job, the package's
+  own included. The ask answers `waiting` until the reservation has stood
+  in the published verdict for 1 s, and `ready` from then on. No window
+  opens in that time: the engine acknowledges a window only in a tick, and
+  every tick after the ask was filed sees the reservation. A job that came
+  to wait for its press in that first second ends the ask when it would
+  come in force, and the next call is refused with the job named. That job
+  has a cost: the GRBL controller reads the reservation in the verdict
+  until the tick after the ask ended has been published and read, up to
+  about 3.5 s after the ask's first call, and a press of the lit button
+  inside that time is refused with alarm 3. A press after it arms the job.
+- **The press.** With the ask `ready`, forgectrl reads the button every
+  40 ms. A press counts from a release read after `ready`, with the button
+  then read down twice in a row and the reservation still on file; a
+  button already down when the ask came ready counts for nothing. A press
+  of 0.25 s spans six readings; one under about 0.1 s can go unread. Who
+  else waits on the button is asked again at that reading. Somebody who
+  came since the ask was `ready` takes the press as their own: a GRBL job
+  with no laser block that came to run (the button pauses and resumes it),
+  a GRBL controller whose state is no longer known, a cloud print's armed
+  session, the Switches check or any other holder of the machine's lease.
+  The ask ends there, the press is not said, and the package's next call
+  is refused with that party named. Otherwise the next call answers
+  `pressed`, once: the ask is over. Said or not, the reservation stands
+  5 s more from the press (`WIZPKG_LINGER_S`), so a second press made for
+  the same prompt arms nothing. A `pressed` not collected inside those
+  seconds is gone, and a new ask of the same package inside them carries
+  on with no gap.
+- **It ends by itself.** Each call keeps the ask for 10 s, so a package
+  that has ended, crashed or hangs loses it within 10 s of its last call.
+  The package withdraws it with `{"end": true}`. A package turned off or
+  removed on the control panel loses its ask at the operator's click, and
+  every call of its service is refused from then on: while the extension
+  host is asked (which can take up to 60 s if the host hangs), and, once
+  the host has taken the action, until the operator turns the package on
+  again on the panel or installs it anew there. A host that refuses the
+  action or does not answer has left the package on: the refusal is lifted
+  and the panel says the package is still on (or, with no answer, may
+  still be on). A package turned on again another way (the
+  host's command line) stays refused while the panel shows it as on;
+  turning it off and on again on the panel lifts that. Three readings in a
+  row with the switch device gone (about 0.1 to 0.3 s; one failed read is
+  tried again and is not such a reading) end an ask that has had no press.
+  A hold dialog or a check prompt that reserves the button ends an ask
+  that stands, and so does the Setup page coming to wait for a press: the
+  operator's own prompt comes first.
+- **A job that came to wait gets the button.** While a controller reports
+  its armed session, a call keeps a standing ask but does not extend it,
+  and answers `waiting` in place of `ready`, since a press made then is
+  not said to the package: its prompt comes down at that call. The ask
+  ends 10 s after the last call that extended it, however often the
+  package calls, and the package's next call is refused with the job
+  named.
+- **Nothing limits how long a package keeps asking.** One ask ends 900 s
+  after it began, but the next call is a new ask, in force in that same
+  call while the verdict still carries the reservation, and so is the ask
+  that follows a press. A granted package that keeps calling keeps every
+  laser job of a Grbl sender out until 10 s after its last call or until
+  the operator turns it off; a print in cloud mode waits at most 10 s, or
+  5 s after a press made in those 10 s (below).
+
+One press is one party's: a job takes none under a reservation in force,
+and a press that anybody else takes ends the ask unsaid. One case is left.
+The GRBL controller writes its state file on each pass of its own loop, so
+a job that starts in the instant before the press's second reading, the
+file not yet rewritten, is paused by a press that is also said to the
+package.
+
+While a package's ask stands, a laser job that starts is withheld as under
+any reservation. A GRBL arm is refused (alarm 3). A cloud print opens its
+armed session before it asks for the press and keeps it through the button
+wait, the warm-up and the run, and that session refuses an ask: a package
+cannot ask while a print waits for its press, warms up or cuts. A print
+that arms under an ask already in force waits before its button wait, the
+button unlit and the Glowforge app told nothing, until the ask's
+reservation ends:
+
+- No call extends the ask while the print's session is reported, so the
+  reservation ends at most 10 s after the print armed, whatever the
+  package does, and from its first call in that time the package is told
+  `waiting`. (The extension host also freezes every package without
+  the `job_time.run` grant meanwhile;
+  [Extension packages](extensions.md).)
+- A press made in that time ends the ask at once (the print's session is
+  somebody else waiting on the button) and is nobody's. The reservation
+  then stands 5 s from that press, as after any press under an ask.
+
+Once the reservation has left the verdict (the engine's next tick, up to
+1 s) and the client has read that (up to 0.5 s), the button lights: at
+most about 11.5 s after the print armed with no press, at most about
+16.5 s with a press made while it was dark. A press made from then on
+starts the print.
 
 ## The operator's attention
 
@@ -1059,7 +1293,7 @@ plus rename) at ~1 Hz and on every verdict change:
 { "seq": 1234, "ts_mono": 5678.9,
   "fire_ok": true, "verdict": "OK",
   "hold": false, "resume_ok": true, "armed": true,
-  "ack_wait": false,
+  "ack_wait": false, "button_reserved": false,
   "reason": "", "down_c": 21.3, "up_c": 21.1 }
 ```
 
@@ -1070,12 +1304,16 @@ plus rename) at ~1 Hz and on every verdict change:
   reader's clock is no verdict, like one older than 2 s. A body
   without its closing brace is a torn read, not a verdict; an absent
   `fire_ok`, `hold`, `resume_ok`, or `armed` key takes the fail-safe value
-  (`false`, `true`, `false`, `false`), and an absent `ack_wait` reads as
-  false: it gates nothing by itself, since `fire_ok` carries the block. The
+  (`false`, `true`, `false`, `false`), and an absent `ack_wait` or
+  `button_reserved` reads as false: neither gates anything by itself, since
+  `fire_ok` carries the block. The
   publisher never writes a document longer than its buffer.
 - `armed` is the engine's own view of the armed window, and it is what makes
   a verdict an answer to the session it is read against. **A controller must
-  not fire inside its armed window on a verdict whose `armed` is false.** The
+  not open its armed window, nor reopen it, on a verdict whose `armed` is
+  false**: the acknowledgment is the precondition of a window's first fire
+  (the GRBL arm and re-arm; the cloud client's button wait, its warm-up, its
+  run's start, and its re-arm). The
   window opens before the engine has seen the job-state report, and the
   verdict standing on file until then was computed for the idle session that
   preceded the arm: at idle nothing is wrong, so it reads `fire_ok=true`
@@ -1083,14 +1321,17 @@ plus rename) at ~1 Hz and on every verdict change:
   the reported window before it applies the run profile and before it
   publishes, so a verdict carrying `armed=true` was computed with the run
   session open. A controller waits for it at the arm rather than firing, and
-  refuses the job if it does not arrive.
+  refuses the job if it does not arrive. Inside the open window the gate is
+  `fire_ok` alone: the engine itself turns a withdrawn acknowledgment
+  (three ticks with a fan under its floor) into `fire_ok=false` with a hold
+  (`FANS`), grace or not, and `AIRFLOW` follows past the grace.
 - `verdict` is one of `OK`, `OVERTEMP`, `COLD`,
-  `WARMUP`, `CRITICAL`, `SENSOR`, `AIRFLOW`, `FLAME`, `FIRE`, `BUMP`, `CRASH`,
-  `EXT`, `ACK` ([What the verdicts do](#what-the-verdicts-do)). `hold=true` asks the
+  `WARMUP`, `CRITICAL`, `SENSOR`, `AIRFLOW`, `FANS`, `FLAME`, `FIRE`, `BUMP`, `CRASH`,
+  `EXT`, `QUIET`, `BUTTON`, `ACK` ([What the verdicts do](#what-the-verdicts-do)). `hold=true` asks the
   active controller for a feed hold, and for it again if the job is
   resumed under it; `resume_ok=true` signals recovery (auto-resume is the
   controller's call). `OVERTEMP`, `COLD`, `WARMUP`,
-  `SENSOR`, `FLAME`, `BUMP`, and `EXT` are pause tiers. `CRITICAL`, `AIRFLOW`, `CRASH`, and
+  `SENSOR`, `FANS`, `FLAME`, `BUMP`, and `EXT` are pause tiers. `CRITICAL`, `AIRFLOW`, `CRASH`, and
   `FIRE` are the fail tier: they hold for the rest of the run session and
   never offer a resume in it; `CRITICAL`, `AIRFLOW`, and `CRASH` end with
   the session (the ceiling's pause tier keeps holding while the loop is
@@ -1098,6 +1339,8 @@ plus rename) at ~1 Hz and on every verdict change:
   back at idle or a run session opens, with `ACK` after it. `ACK` blocks fire until the
   operator acknowledges the failure behind it and holds only inside an
   armed window ([The operator's attention](#the-operators-attention)).
+  `QUIET` and `BUTTON` block fire while the quiet hold or the reservation
+  stands, and hold only inside an armed window.
   Controllers key on the flags, not the name; an unknown name with
   `hold=true` holds.
 - `ack_wait` is true while a failure waits for the operator's Acknowledge,
@@ -1106,6 +1349,14 @@ plus rename) at ~1 Hz and on every verdict change:
   says it. `fire_ok` is false whenever it is true. Both controllers read
   the field, so that neither asks for a press it would then refuse. The
   engine's tick under a diagnostic carries it too.
+- `button_reserved` is true while the machine's button is reserved for a
+  prompt that is not the armed window's job ([The reserved
+  button](#the-reserved-button)), whatever the verdict's name. `fire_ok`
+  and `armed` are false whenever it is true. The GRBL controller reads it,
+  to refuse an arm, a re-arm, and the resume of a held window in the
+  reservation's words; the cloud client needs no field of its own, since
+  `fire_ok` and `armed` false refuse its first fire and its resume the
+  same way. Either way a press made for the prompt is no job's consent.
 - **Enforcement of the pause tier stays in the controller.** The fire gate
   and hold/resume issuance run in-process in each controller (the GRBL
   controller as a feed hold and cycle start, with FIRE masked on every tick
@@ -1124,7 +1375,12 @@ plus rename) at ~1 Hz and on every verdict change:
   armed, the controller (besides gating fire and holding) writes the run fan
   duties directly once, compiled-in factory values with no config
   dependency, then stands down. The one sanctioned exception to
-  single-writer, taken only when the single writer is provably absent.
+  single-writer, taken only when the single writer is provably absent. The
+  cloud client takes it once the verdict has been missing for 1 s past the
+  2 s staleness window, once per absence, so a single late document never
+  takes it. An engine that is in fact still running reads every fan duty
+  back once a tick and puts back the one it commanded, logged as a duty put
+  back ([Airflow gates](#airflow-gates-a-fan-that-is-not-moving-the-air)).
 
 ## Planned
 

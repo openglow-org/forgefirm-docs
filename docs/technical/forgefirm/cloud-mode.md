@@ -273,7 +273,13 @@ buffered at once, not how long a job may be (below).
   hardware chain kills the beam on the lid and the interlock loop by itself;
   the client decides what motion and the job do, reacting on the switch
   edge (the switch thread wakes the run loop; the level read every 100 ms is
-  the backstop). The client takes no `EVIOCGRAB` on the switch device.
+  the backstop). The client takes no `EVIOCGRAB` on the switch device. The
+  device must name itself `switches` (`EVIOCGNAME`): one of another name, or
+  one whose name cannot be read, is not read, and the lid reads open. The
+  switch thread counts the lid and interlock openings, and only the job side
+  takes the count, so an opening is never cleared unread: the press forgets
+  the openings before it, and the warm-up and the run's first pass take the
+  ones after it; the run loop takes the count before its level read.
     - The lid or interlock loop opens during a print or motion, or the
       service cancels it: controlled stop (`cnc/stop`, position kept), job
       canceled; a print then parks (with the lid open, if it is) and
@@ -291,12 +297,16 @@ buffered at once, not how long a job may be (below).
       relocked, job canceled; a press with the lid open never arms.
     - **The cooling verdict during a print**, per the engine's contract
       ([Cooling engine](cooling-engine.md)): `fire_ok=false` locks the
-      laser latch at once, and `hold`
+      laser latch at once, first in the pass, and `hold`
       pauses the print the way the button does (controlled stop, laser-off
       backtrack, `print:paused`, just after the hold's fault where it has
-      one, [Scope](#scope-telemetry-is-excluded)). The lock sets the
-      hardware button latch and so spends the press on record. When the
-      verdict is clean again (`resume_ok` with `fire_ok`), the client
+      one, [Scope](#scope-telemetry-is-excluded)). A verdict that refuses
+      fire without asking for a hold pauses it the same way, so a print
+      never plays on dark to its end. The lock sets the
+      hardware button latch and so spends the press on record, and the
+      button never breathes over a latch that pass locked. When the
+      verdict is clean again (`resume_ok` with `fire_ok`, and the engine's
+      `armed` acknowledgment), the client
       unlocks the latch, sets the button breathing, and the print waits
       for a press the way a print paused on the button waits, with no
       clock of its own. While the kernel refuses that unlock (the cooling
@@ -310,9 +320,17 @@ buffered at once, not how long a job may be (below).
       `cloud_hold_max_s` (default 1800 s, counted afresh each time the
       print goes back to the hold) cancels the job, since the fail
       tiers never offer a resume. A verdict that goes missing (the engine
-      gone with the laser armed) locks and holds, turns the loop heater
-      off, and writes the run airflow once. Motions and hunts are not
-      armed and are not held.
+      gone with the laser armed) locks and holds; once it has been missing
+      for 1 s past the 2 s staleness window, the client turns the loop
+      heater off and writes the run airflow, once per absence, whatever
+      locked the latch before it. A reservation of the machine's button for
+      a prompt on the control panel (`BUTTON`,
+      [The reserved button](cooling-engine.md#the-reserved-button)) holds a
+      print like any verdict that refuses fire, and its press resumes
+      nothing. Before every lit resume the client reads `cnc/button_latch`:
+      set, the press did not reach the laser (it landed while the latch was
+      locked), so the print waits for a new press; unreadable ends the job.
+      Motions and hunts are not armed and are not held.
     - **The cooling verdict before the press.** Two conditions refuse to
       arm at all, before the armed session opens and with no press asked
       for: no verdict (an absent engine,
@@ -339,8 +357,11 @@ buffered at once, not how long a job may be (below).
       `laser_button_timeout_s`. An unlock the kernel refuses because the
       cooling engine holds its own lock
       ([The engine's latch hold](cooling-engine.md#the-engines-latch-hold))
-      cancels the print with no press asked for. A verdict that stops permitting fire, or
-      goes missing, while the button waits does not cancel the print:
+      cancels the print with no press asked for. A verdict that stops permitting fire,
+      withdraws the engine's acknowledgment (`armed` false: a fan under its
+      floor for three ticks, or the button reserved for a prompt on the
+      control panel), or goes missing, while the button waits does not
+      cancel the print, and no press is taken meanwhile:
       within one 100 ms pass the button goes dark and the latch is
       locked, the verdict is waited out again, and the latch is unlocked
       and the press asked for anew once it clears. On that way around a
@@ -349,12 +370,23 @@ buffered at once, not how long a job may be (below).
       time the press is asked for: `laser_button_timeout_s` plus
       `cloud_hold_max_s`, whatever the number of trips.
     - **The cooling verdict after the press** cancels the print: a verdict
-      that stops permitting fire, or goes missing, in the warm-up dwell or
-      at the run's start locks the latch, disarms, and cancels. The
+      that stops permitting fire, withdraws the engine's acknowledgment, or
+      goes missing, in the warm-up dwell or at the run's start locks the
+      latch, disarms, and cancels. The
       warm-up is taken in 100 ms slices, and the lid, the interlock loop,
       a service cancel, and the verdict are sampled between them. The run
       starts only on a press taken since the last unlock and a verdict
-      that permits fire.
+      that permits fire and carries the acknowledgment; inside the run the
+      gate is `fire_ok` alone. Before the run the client reads
+      `cnc/button_latch`: set, the press did not reach the laser, so the
+      run does not start dark: the latch is locked again and the press
+      asked for again, the verdict waited out first as at every arm (twice
+      at most), and the warm-up held again after it, and a latch still set
+      after that, or one that cannot be read, cancels the print with the
+      latch locked.
+    - **The verdict as read.** An age outside 0 to 2 s (a stamp that is no
+      number included) is no verdict, and a `fire_ok`, `hold`, `resume_ok`,
+      or `armed` that is no JSON boolean reads as its fail-safe value.
     - The kernel leaves the run on its own (a fault, a disable): the job
       ends canceled, never completed, and a park that faults reports no
       success; the service re-hunts rather than dead-reckon from a position

@@ -129,7 +129,9 @@ a job applies.
 2. Open **Calibration** and press **Burn the mark**. The head first traces
    the mark without the laser; a mark closer than 1.5 mm to an edge of the
    work area is refused. Press the button on the machine when it breathes
-   white. The
+   white and the page asks for it. The page asks only when the job waiting
+   for the press is the tool's own; if another job waits for it, the page
+   names that job instead, and the press is not for the mark. The
    mark is a plus sign 3 mm wide, burned where the laser is.
 3. The head moves by the offset, about 25 mm, so the camera sees the mark.
 4. Drag the blue crosshair onto the center of the burned plus, then nudge

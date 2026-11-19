@@ -306,6 +306,7 @@ consent do not change shape as each one lands.
 | `camera.lid`, `camera.head` | That camera's frames, under the privacy gate: one frame, never while a job is armed, or the video on its page ([A package's camera](#a-packages-camera)) | yes | |
 | `motion.jog` | Dark jogs inside the jog bounds, and canceling one ([A package's jog](#a-packages-jog)) | yes | |
 | `motion.job` | Running a program as the machine's one sender, under every arm gate ([A package's job](#a-packages-job)) | yes | required |
+| `button` | Asking for a press of the machine's button, the one way a package gets one; no laser job starts while the package asks ([A package asks for a press](cooling-engine.md#a-package-asks-for-a-press)) | yes | required |
 | `sender.keep_out` | Keeping the Grbl sender out while the package uses the machine, on an idle machine, holding the machine lease ([A package keeps the Grbl sender out](#a-package-keeps-the-grbl-sender-out)) | yes | required |
 | `job_time.run` | Not being frozen while a job is armed | yes, as a limit the host applies | required |
 | `ui` | A page of its own, a card on the panel's Extensions tab, in a sandboxed frame ([A package's own page](#a-packages-own-page)) | yes | |
@@ -330,7 +331,8 @@ dropped when the service starts.
 
 Three rules tie capabilities to the runtime. A `data` package holds none.
 `hold`, `job_time.run`, `net.outbound`, `net.outbound.operator`,
-`net.listen`, `storage`, `mcode`, `wizard`, and `sender.keep_out` belong to
+`net.listen`, `storage`, `mcode`, `wizard`, `sender.keep_out`, and `button`
+belong to
 a service, so a `ui` package cannot hold them. And the capabilities
 marked *required* above are never implied by a tier: the operator grants
 each one, per package, at install, and an install that lacks a grant, or
@@ -797,7 +799,7 @@ What does not fit is refused with a status and a sentence
 | Request | Needs | Answers |
 |---|---|---|
 | `GET /v0/self` | | `id`, `version`, `api`, `capabilities` (the ones the package may use: those that need no grant, and its grants), and `destinations` (where it may connect: its manifest's, then the operator's) |
-| `GET /v0/machine/status` | `machine.read` | forgectrl's `GET /status` |
+| `GET /v0/machine/status` | `machine.read` | forgectrl's `GET /status`, without the button's level (`switches.button`) |
 | `GET /v0/machine/cool` | `machine.read` | forgectrl's `GET /cool/status` |
 | `GET /v0/machine/mode` | `machine.read` | forgectrl's `GET /mode` |
 | `GET /v0/settings` | `settings.own` | `settings` (every declared key with its value) and `schema` |
@@ -809,6 +811,7 @@ What does not fit is refused with a status and a sentence
 | `POST /v0/motion/job/abort` | `motion.job`, granted | Ends the running job |
 | `GET /v0/sender` | `sender.keep_out`, granted | `{"out": bool, "released": bool}`: whether this package keeps the Grbl sender out, and whether the operator let the sender back in while the package still claims it |
 | `POST /v0/sender` | `sender.keep_out`, granted | The body `{"out": true}` or `{"out": false}` and nothing else keeps the Grbl sender out or lets it back in; the same answer, or the machine's refusal in its words |
+| `POST /v0/button/ask` | `button`, granted | Asks for a press of the machine's button, or keeps asking: the body empty, `{}`, or `{"end": true}` to withdraw the ask, and nothing else. `{"state": "waiting"}` (reserved, and not yet in force, or a job came to wait for the button under the ask: no press is this package's), `"ready"` (the next press is this package's), `"pressed"` (that press, said once, and gone if it is not collected within 5 s), or `409` with who holds the button. Each call keeps the ask 10 s; call a few times a second while the ask waits for its press ([A package asks for a press](cooling-engine.md#a-package-asks-for-a-press)) |
 | `GET /v0/hold` | `hold`, granted | `{"raised": bool, "reason": "..."}` |
 | `POST /v0/hold` | `hold`, granted | The body `{"raised": bool, "reason": "..."}` (those two keys and no other; the reason at most 95 bytes of printable ASCII without the quote and the backslash) raises or clears the package's hold; the new state |
 | `POST /v0/events` | `events` | The body `{"since": n, "wait": s}` (those two keys and no other, both optional) asks for the machine's events after `n`, waiting up to `s` seconds for one; `{"next": n, "dropped": n, "connected": bool, "events": [{"seq": n, "event": "...", "data": {...}}]}`. See [The events a package reads](#the-events-a-package-reads) |
@@ -932,7 +935,7 @@ Three rules govern it:
 | The page asks for | It needs | It gets |
 |---|---|---|
 | `self` | | its id, version, tier, the capabilities it may use, and the destinations its service may reach (the same lists `GET /v0/self` gives its service); and `units`, the panel's display units (`metric` or `imperial`, [Settings](../../usage/settings.md)), so the page shows lengths as the panel does while every value it exchanges stays in millimeters |
-| `machine.status`, `machine.cool`, `machine.mode` | `machine.read` | the machine's own answer |
+| `machine.status`, `machine.cool`, `machine.mode` | `machine.read` | the machine's own answer; the status without the button's level (`switches.button`) |
 | `settings.get`, `settings.set` | `settings.own` | its settings and their schema |
 | `camera.frame` | `camera.lid` or `camera.head` | the frame as bytes, taken as a background capture, so it yields to a viewer and is refused while a job is armed. It takes `camera`, and optionally `resolution` (`full` or `half`, the default), `quality` (1 to 100), and `lamp` (0 to 1023); a value outside those is refused by name, and nothing else in the message is carried |
 | `camera.stream` | `camera.lid` or `camera.head` | the camera's video: the panel reads `/cam/stream` under its own session and posts each picture to the page as a JPEG `Blob` (`{stream: "camera", frame}`), and `{stream: "camera", end: true, error}` when the machine ends it. It takes `camera`, and optionally `fps` (1 to 15, 5 when not given) and `lamp` (0 to 1023); `on: false` ends it. One stream a page: a new one replaces the last, and the stream ends with the page |
@@ -1267,6 +1270,17 @@ banner while a package keeps the sender out, with a button that ends it
 `GET /v0/sender` and cannot claim again until it lets the sender in
 itself; that is its cue to finish, put the head back, and say
 `{"out": false}`.
+
+**The claim is forgectrl's record; the controller enforces it.** A GRBL
+controller that starts while a claim stands (a respawn, a mode switch back)
+keeps nobody out until forgectrl pushes `sender out` to it again, which it
+does every 2 s while the state the controller reports disagrees. Whatever
+forgectrl trusts the claim for, it trusts only on the running
+controller's own word: the claim's `sender out` that controller took, or
+its state saying so. Until then the package's check prompt
+withholds even the package's own job ([The reserved
+button](cooling-engine.md#the-reserved-button)), and the job runner asks
+the controller's `sender out` for every run whatever the claim.
 
 forgectrl's `senderout_test` holds the claim, the staleness, the
 operator's release, and the notice; the GRBL controller's `serial_test`

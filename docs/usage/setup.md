@@ -63,8 +63,8 @@ The setup runs in these steps:
 8. **Continue or start.** The machine is yours to use from here. Choose
    **Continue the setup**, which we recommend, or **Start using the
    machine**.
-9. **The checks.** Seven checks of the machine with the laser locked, eight
-   with cloud mode on ([The checks](#the-checks)).
+9. **The checks.** Seven checks of the machine, eight with cloud mode on,
+   none of which fires the laser ([The checks](#the-checks)).
 10. **Focus.** The laser burn that measures the head's focus
     ([The laser burns](#the-laser-burns)).
 11. **Ready.** What the setup found, the record
@@ -89,7 +89,16 @@ again is a link in the setup's rail, from any other step, and
 
 ## The checks
 
-Each check runs on the machine with the laser latch locked. The page shows
+No check fires the laser. The checks that ask for the button or move the
+machine themselves take the motion controller first and hand it back at the
+end: Switches, Airflow, Motion, Lens travel and Cloud header stop it
+(Motion and Cloud header then start it in loopback posture for their
+moves), and Coolant offset stops it through its diagnostic, as the Intake
+fans step does, so no job can reach the laser while they run. Switches starts only on an idle
+machine: it refuses while a job waits for its button press, runs or is
+paused, or while a Grbl sender is connected, and says so. The Sensors,
+Cameras and Bed size checks leave the controller running (Bed size jogs
+through it) and ask for no press of the button. The page shows
 the progress, the log, and a question when the check needs you. A question,
 or a wait for you to work a switch (the lid, the button, the interlock
 loop), lasts ten minutes. The wait for you to release the button after you

@@ -263,11 +263,13 @@ the camera key, and every extension package are removed. The setup then
 runs again, and the page opens it by itself when the machine is back. The factory firmware archive, the logs, the SSH host keys, and
 the certificate stay, so a factory restore still works and your browser
 and SSH client still know the machine. The machine must be idle, and the
-machine button must be held while you press OK: the dialog stays open until
+machine button must be held while you press OK. The dialog first makes sure
+no job can take the press, and asks for the button only then: until it
+does, OK is off ([Access](#access)). It stays open until
 the machine takes the reset, says so when the button is not held, and
 **Cancel** leaves it with nothing reset. A job that waits for its button
 press, runs, or is paused must be finished or canceled first, or the hold
-could count as its press ([Access](#access)); the dialog says so. The reset
+could count as its press; the dialog names it. The reset
 is also refused while
 the next boot is set to another slot than the one the machine started from,
 an SD card included: set it back first. Booted from an SD card with its own data partition, the reset
@@ -417,8 +419,20 @@ Some things need the physical button held as well as the login: reading
 the fuse identity (`GET /fuse-identity`, which returns the serial, the
 derived hostname, and the password), installing an unsigned firmware image,
 **Reset all settings**, and, for extension packages, adding a signing key or
-installing a package that no key the machine trusts has signed. While a job
-waits for its button press, runs, or is paused, the machine refuses the
+installing a package that no key the machine trusts has signed. Each of
+these asks for the button in one dialog. While it is on screen, the dialog
+reserves the machine's button for itself: no laser job arms, resumes, or
+fires on that press. It asks you to hold the button only once the
+reservation is in force, 1 to 3 s after it opens; until then OK is off, and
+a job that waits for its press is named. A laser job that is running when
+you open the dialog is held while the dialog stands. When you close it, a
+job from your Grbl sender resumes by itself, lit; a print in cloud mode
+waits for a press of the button. A print in cloud mode in its warm-up or
+at its last look before it cuts is canceled while the dialog stands, and
+a job your Grbl sender starts meanwhile is refused and ends in alarm 3. A
+button held without the dialog's
+reservation is refused. While a job waits for its button press, runs, or is
+paused, the machine refuses the
 fuse identity, an unsigned firmware install, the reset, a new signing key,
 and a package install: finish or cancel the job first, or the hold could
 count as its press

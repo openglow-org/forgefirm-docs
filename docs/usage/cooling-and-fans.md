@@ -51,7 +51,7 @@ the built-in values, shown as placeholders.
 | `cool_intake_fans` | 2 | 1 or 2 | | The intake fans fitted. Some machines are built with one; the setup counts them and writes the count, and with `1` the second intake is not checked. Until it has a value, no controller runs for a Grbl sender ([Setup](setup.md#the-gate)), and the Machine tab's **Intake fans** field reads **Not counted**: choose **Two** or **One**, then save. |
 | `cool_tach_air_assist_min_rpm` | 6000 rpm | 0 to 30000 | 5500 to 6600 | Air-assist fan floor. `0` turns the gate off. |
 | `cool_purge_min_current` | 300 raw | 0 to 1023 | 150 to 500 | Purge-air fan current floor (the fan has no tachometer; about 1 off, about 630 on). `0` turns the gate off. |
-| `cool_fan_grace_s` | 15 s | 0 to 120 s | 5 to 30 s | Spin-up window after the run profile is written, during which no floor counts. |
+| `cool_fan_grace_s` | 15 s | 0 to 120 s | 5 to 30 s | Spin-up window after the run profile is written, during which no floor trips `AIRFLOW` (a fan that drops under a job already firing still holds it, `FANS`). |
 
 The shipped fan floors are 55 percent of the steady speed each fan reaches at
 the cut profile on the bench reference (exhaust 11640, intakes 4160, air
@@ -152,7 +152,7 @@ overheating loop. The banner says so.
 | Lid IR over a critical threshold | `FIRE`: motion stopped, laser locked, the controller stopped and started again, hold through the smoke clear and the cooldown; then `ACK`, with jogs allowed. |
 | Head accelerometer over an alert threshold | `BUMP`: hold, fire blocked; released after five quiet polls. |
 | Head accelerometer over the abort threshold | `CRASH`: motion stopped, laser locked, the controller stopped and started again, hold for the rest of the run session. |
-| A fan under its floor inside the spin-up grace | Nothing yet: the gate reads `grace`. |
+| A fan under its floor inside the spin-up grace | Nothing yet: the gate reads `grace`, and a job that waits for its fans does not fire. Once its fans have read their floors, a fan under its floor for three seconds holds it (`FANS`): fire blocked, hold, until every fan has read its floor for three seconds again. |
 | A fan under its floor for three seconds after the grace | `AIRFLOW`: fire blocked, hold, no resume this job (a resume under it is held again within a second; reset the job); fans held at run duty; the next job starts the gates fresh. |
 | Purge-air current absent at run duty | `AIRFLOW`, the same way. |
 | A gate setting at its off end (ceiling 60 °C, a fan floor 0) | No verdict from that gate; a run-start log line, `gates_off` in `/status`, and a standing panel banner. |
@@ -167,8 +167,8 @@ overheating loop. The banner says so.
 | Engine gone while armed | Controller writes factory run duties once, holds, stands down. |
 
 In GRBL mode the verdicts fall into two tiers as you see them. A pause-tier
-hold (`OVERTEMP`, `COLD`, `WARMUP`, `SENSOR`, `FLAME`, `BUMP`, or a verdict
-gone stale) holds the job where it is. When the verdict clears, the job
+hold (`OVERTEMP`, `COLD`, `WARMUP`, `SENSOR`, `FANS`, `FLAME`, `BUMP`, or a
+verdict gone stale) holds the job where it is. When the verdict clears, the job
 resumes by itself, unless the pause lasted long enough to disarm the laser:
 then the button breathes white, and your press resumes the job
 ([GRBL mode](grbl-mode.md#arming-the-button-press-is-part-of-every-job)).
