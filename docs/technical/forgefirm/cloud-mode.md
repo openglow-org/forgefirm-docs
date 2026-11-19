@@ -410,11 +410,19 @@ buffered at once, not how long a job may be (below).
       window still needs more than was retraced after the extra backward
       run (or whose history cannot hold that run), or whose tick cannot be
       read, cancels the print at the pause, before anything is asked of the
-      operator. A pause key stored outside 500 to 30000,
+      operator. For a stream with no power bytes, that is a pause in about
+      the first 139 ms of a 10 kHz print, or about 279 ms at 28160 Hz. A
+      pause key stored outside 500 to 30000,
       or one that is not a number, is ignored and its default used, as the
       control panel shows it unset. A live-fed print pauses
       exactly like a preloaded one, because the ring's retained gap is
-      history whether the job was preloaded or is being fed. The latch is
+      history whether the job was preloaded or is being fed. That gap bounds
+      a live feed's history: `max_backtrack` is the gap less the
+      deceleration tail, so by the kernel's arithmetic a live-fed print's
+      pause cancels the print above about 49.7 kHz at the default
+      `ramp_rate` (68.7 kHz at 250000 Hz/s, 95.6 kHz at 500000 Hz/s), for a
+      lead with no power bytes; power bytes in the lead lower it. The
+      captured factory jobs run at 10 kHz and 28160 Hz. The latch is
       locked for the stop and the backward run and unlocked again once the
       retrace is over and the kernel idle, so FIRE stays high-impedance
       through both; the lock spends the press that paused the print, and

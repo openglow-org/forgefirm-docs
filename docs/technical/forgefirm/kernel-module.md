@@ -58,7 +58,10 @@ baud console with interrupts off, which takes tenths of a second and can
 take over a second. The oops handlers take the same steps after the oops
 header, before the rest of it: the header is the fault's or the BUG's own
 lines and the "Internal error" line, 3 to 5 lines, about 15 to 25 ms at
-115200 baud.
+115200 baud. Nothing else changes at an oops or a panic: the fans and the
+pump keep their last state, and the head, which the module reaches over
+I2C, is not written, so a measuring laser or a UV LED lit then stays lit
+through the reset until the module's next load makes the head safe.
 
 On a dead man's switch trip the head is put in its safe state (measure laser
 and UV LED off, lens motor de-energized) and the thermal loop de-energizes its
@@ -212,10 +215,19 @@ emission the hardware would not allow.
   any state (`stop`, `halt`, `disable`, the dead-man close) refuses the
   start in flight at its commit, and so does a stepper fault that is
   latched, still pending, or asserted on a line that is not ignored. A
-  plain run writes the laser PWM's sample register to zero duty before it
+  fault edge that comes after that last check stops the run once the
+  commit lets the fault's tasklet run, at most about one commanded byte
+  later. A plain run writes the laser PWM's sample register to zero duty before it
   commits: the PWM framework skips a request for the duty it last applied,
   and the power bytes of earlier runs wrote the register past it
-  ([Pulse feeder contract](pulse-feeder-contract.md#run)). The rules are
+  ([Pulse feeder contract](pulse-feeder-contract.md#run)). The write takes
+  no ERR051198 workaround: a lower sample written while the PWM's FIFO is
+  empty can leave the output high to the end of the carrier period, up to
+  about 25 µs at the 40 kHz carrier. FIRE is not driven in that time
+  unless the run's first FIRE byte lands in it, which an estimate puts
+  above a step rate of roughly 80 kHz, and the script's own power-byte
+  decreases have the same exposure. Whether this SoC's PWM shows the
+  erratum is not established. The rules are
   host-tested
   ([`tests/backtrack_test.c`](https://github.com/openglow-org/kernel-module-glowforge/blob/master/tests/backtrack_test.c)),
   and a lint checks that the module calls them where they apply

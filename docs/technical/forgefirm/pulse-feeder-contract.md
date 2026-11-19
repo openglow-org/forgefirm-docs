@@ -96,8 +96,10 @@ refuse changes with `-EBUSY` until that start is over. A `stop`, `halt` or
 flight with `-EPERM`: a stop refuses every start that has already begun in
 the driver. So does a stepper fault at the start's last check, whether
 latched, still on its way to being latched, or only asserted on a fault line
-that `ignored_faults` does not mask. Once a halt, a power-off or a reboot has
-begun, every run is refused with `-ESHUTDOWN`, one that was starting
+that `ignored_faults` does not mask. A final close with no dead man's switch
+armed (no `flock`) is not a stop: it locks the latch, and a start already in
+flight on another path (a sysfs write) commits and plays dark. Once a
+halt, a power-off or a reboot has begun, every run is refused with `-ESHUTDOWN`, one that was starting
 included. A run requested on an empty ring is refused with `-ENODATA`,
 logged at debug level. Bytes appended while the device runs
 play as a continuation of that run, unless the run has already reached its
@@ -230,7 +232,11 @@ same tick as the step byte after it, so a program whose power bytes are
 spaced by step bytes ([Power bytes](#power-bytes)) plays at most two bytes a
 tick backward; the tail is two bytes a tick, and one more byte for the
 waypoint's own tick: 1323 bytes at the 10 kHz print tick and the default
-`ramp_rate`. Once a live feed has
+`ramp_rate`. A softirq delay past that allowance, on a backward run asked
+at the bound, reaches the dead stop: the run is dark, and under
+`streaming` it ends as an underrun, which loses the job. At the 10 kHz
+print tick the allowance is about 86 ms for a program with no power bytes
+and about 20 ms for one dense with them. Once a live feed has
 wrapped the ring, the byte one whole ring behind the write position stays
 out of reach, so a backward run never stops where the ring would read as
 empty. A pause reads this and sizes both its backtrack and the laser-on

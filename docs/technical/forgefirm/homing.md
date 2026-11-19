@@ -313,7 +313,9 @@ references Z against the hall sensor. Hunts are not lid-gated.
   reconnect within a session. `gfcloud.py --no-hunt` starts that way on
   purpose ([Cloud mode](cloud-mode.md)); a print placed on a stale head
   position can run the gantry into a rail, so a fresh boot always reports
-  the values and gets the hunt.
+  the values and gets the hunt. So does every switch from GRBL mode to
+  cloud mode, even one where the head has not moved since the client last
+  ran: forgectrl writes no marker and passes no `--no-hunt`.
 - **The service dead-reckons position** from the hunt onward. After any
   mid-job abort it re-hunts, and after a completed print it issues a
   `lid_image` and a Z re-hunt. The park after every print, finished or

@@ -177,7 +177,9 @@ header.
 Each repository with host tests runs them on push and on pull request. This
 table describes each workflow file as it stands in its repository; the
 coverage lint reads a component's workflow at its pinned revision instead
-(below).
+(below). Every job runs on GitHub's `ubuntu-latest` runner, never on a
+pinned image: when the runner moves to a newer compiler, the code is made
+to build clean under it.
 
 | Repository | Workflow | Steps |
 |---|---|---|

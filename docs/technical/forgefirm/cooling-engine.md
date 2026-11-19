@@ -182,7 +182,11 @@ engine releases the whole hold, fans and pump, says so in one line, and
 runs over-temp's cooling airflow and the TEC from that tick on; the
 requester finds the hold gone at its next read. A hold taken again without
 `pump=1` gives the pump back, and every release, the 600 s bound's
-included, and the daemon's stop, leaves it on. While the fans are held off
+included, and the daemon's stop, leaves it on. A daemon that crashes under
+a pump hold leaves the pump off until the respawned daemon's engine starts,
+after the respawn wrapper's 5 s; the controller has died with the daemon,
+and the heater and the TEC were off under the hold already, so nothing
+fires or heats meanwhile. While the fans are held off
 the TEC is off too. The engine also releases the hold the moment a run
 session opens and 600 s after the request, so a job never runs with the
 machine held quiet and a listener that died cannot leave it so.
@@ -246,7 +250,8 @@ a job).
   ([Cloud mode](cloud-mode.md#how-a-job-runs)).
 - **Three consecutive 1 Hz ticks under the floor trip the gate**, and a
   single reading at or above it in between clears the count, so a tach
-  reading that wanders does not end a job.
+  reading that wanders does not end a job. A fan under its floor on two
+  ticks of every three therefore never trips the gate.
 - **A trip is a fault, not a pause.** The verdict goes `AIRFLOW`,
   `fire_ok=false`, `hold=true`, and there is no `resume_ok` for the rest of
   that run session: a fan that has stopped moving air is not a condition to
@@ -800,7 +805,9 @@ The engine runs the physical-evidence witnesses at its 1 Hz tick.
   tick is not a clean one (a standing `FLAME` stays, and its count of clean
   readings starts over), and two such ticks in a row are `SENSOR`
   (`lid IR channel N unreadable`: fire blocked, hold), released once all four
-  read again. The watch stands down when
+  read again. A channel unreadable on every other tick is never `SENSOR`:
+  the channels that read judge the lid on the ticks it misses. The watch
+  stands down when
   the engine is back at idle, and the hold goes with it, into the
   acknowledgment. A `FLAME` that stands in a session's tail carries into
   the run session that opens over it and is released there the same way.
@@ -842,7 +849,8 @@ The engine runs the physical-evidence witnesses at its 1 Hz tick.
   daemon's stop when the bus answers). A head that fails
   three polls in a row, or that cannot be opened or armed when the window
   opens, stands the watch down for the session, said once; the next session
-  tries again.
+  tries again. A watch stood down, or one with every threshold at zero,
+  holds nothing: the job runs on without crash detection.
   The watch owns the part's bus handle: it claims it at its first armed
   window and keeps it. The setup checks that use the part (Sensors, Motion,
   and the Lens travel finder) borrow it, never while the watch is armed,

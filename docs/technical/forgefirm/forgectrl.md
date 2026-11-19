@@ -129,8 +129,11 @@ connection closed; browsers do not send one. The release acceptance test
 
 Every state-changing call is behind forgectrl's auth layer: the panel
 token plus origin checks, and, once the setup has created the account, a
-login session. The session is a cookie, HTTPS only, with a 12 h idle expiry.
-The sessions are kept in a root-only file under `/run/forgefirm`, so a
+login session. The session is a cookie, HTTPS only. The daemon ends a
+session left idle for 12 h, and the cookie is set once, at the login, to
+last 12 h, so a browser's session ends 12 h after the login however
+active it is. The sessions are kept in a root-only file under
+`/run/forgefirm`, so a
 restart of the daemon keeps you logged in and a reboot does not; the login
 page returns to the page that sent you to it. Five wrong attempts from one
 address lock the login for 30 s. The same name
@@ -1115,6 +1118,11 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   signaled there: it dies when the lifecycle thread ends, and its exit is
   the pulse device's last close, the kernel's dead man's switch, which halts
   the run, makes the heat sources and the head safe and locks the latch.
+  At a crash the signal finds a controller whatever it is doing: a GRBL
+  controller killed inside a settings write (a sender's `$` setting,
+  written to its file a byte at a time with the checksum last) leaves a
+  block whose checksum fails, and its next start restores every default
+  and reports the failed read.
   The exception is a GRBL controller's homing runner, which the controller
   forks for a `$H` in a process group of its own: it holds the pulse device
   too and has no parent-death signal, so it homes on (motion, the laser

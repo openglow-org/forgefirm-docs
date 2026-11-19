@@ -504,9 +504,12 @@ device is opened again, its name checked, once a second); a failed first
 read at startup reads open; a failing read ends an arm wait, and a lid cancel
 in flight goes on to its reset and its park without waiting on the device.
 
-**The safety door.** The signal is shown to the core only while it is in a
-job-time state (cycle, hold, tool change, door). A running job parks with a
-planned deceleration, and what happens next is the `lid_policy` setting:
+**The safety door.** The signal comes from the lid and the loop alone: a
+sender's safety-door byte (`0x84`) is dropped before the core's real-time
+handler, so no sender can park a job with it. The signal is shown to the
+core only while it is in a job-time state (cycle, hold, tool change,
+door). A running job parks with a planned deceleration, and what happens
+next is the `lid_policy` setting:
 
 - `cancel` (the default, and the factory firmware's behavior): the job is
   canceled. Motion stops within milliseconds of the switch edge, the armed
@@ -728,6 +731,12 @@ The operator's table of what each stop does is on
   relock after a job waits for the kernel to idle, a state that stays
   unreadable is relocked after 2 s, and a run is refused rather than
   started against a state the driver cannot read.
+- **A soft reset that races a run start.** A soft reset that lands while
+  the stream's run start is in the kernel stops the kernel, which refuses
+  that start at its commit
+  ([Pulse feeder contract](pulse-feeder-contract.md#run)). The stream
+  takes the refusal for a stream fault and raises `ALARM:17`
+  (`run refused (state=idle)`) right after the reset.
 - **A controller crash or hang** is caught by forgectrl: it stops motion,
   relocks the latch, and restarts the controller ([forgectrl](forgectrl.md)).
 

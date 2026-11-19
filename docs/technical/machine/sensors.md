@@ -68,7 +68,14 @@ raw count of 0 and every raw count from 983 up is no reading. The corrections
 are applied only to a count that is a reading. Judged after them, the bound
 would let the open band pass: the full 60-count air-assist share lifts the
 rail's conversion to +1.7 °C, and a `cool_temp_offset_c` of +5 lifts every
-count from 983 to 1022 to between +1.5 and +5.0 °C. An upstream reading above
+count from 983 to 1022 to between +1.5 and +5.0 °C. The raw-count rule
+costs a loop near freezing instead: with the air assist at run duty, a loop
+the engine reads at up to 1.7 °C after a 20-count correction (the bench
+reference's shift), up to 5.0 °C after the full 60, and up to 10.0 °C with
+a `cool_temp_offset_c` of +5 as well, is no reading, and a job there holds
+as `SENSOR`. The shipped warm-up gate (16 °C) keeps a loop that cold out of
+a run: the warm-up holds the fans at idle, where the air assist adds no
+shift. An upstream reading above
 70 °C (count 245 and under), the critical line's highest setting, is no
 reading for the cold side: it holds the floor shut, a warm-up's decision waits
 for a reading under it, and it drives no TEC

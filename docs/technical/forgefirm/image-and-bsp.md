@@ -82,7 +82,12 @@ person's press of the button, made with the lid closed after the lock was
 last released
 ([The safing chain](../machine/safing-chain.md#what-each-condition-does-in-hardware-alone)).
 A press made for any reason after that release arms what root streams
-next. Extension packages cannot reach root: they run with
+next. Root also reaches below the kernel module: it can write the SoC's
+registers through `/dev/mem`, or load a module of its own in place of
+`glowforge.ko` (modules are not signed,
+[Kernel configuration](#kernel-configuration)), and no software gate
+stands against either; the hardware chain does. Extension packages
+cannot reach root: they run with
 `no_new_privs`, which voids the set-uid bit
 ([The extension sandbox](#the-extension-sandbox)).
 
