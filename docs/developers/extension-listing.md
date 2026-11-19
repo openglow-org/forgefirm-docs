@@ -42,7 +42,8 @@ OpenGlow's own packages, signed with the OpenGlow extension key, are.
   package under a new id. One key can sign several packages.
 - **An id of its author's own**: reverse DNS under a domain or a code-host
   account the author controls, such as `io.github.<account>.<name>`. The
-  ids under `org.openglow.` and `org.forgefirm.` are OpenGlow's.
+  ids `org.openglow` and `org.forgefirm`, and every id under them, are
+  OpenGlow's.
 - **Capabilities that fit what it does.** A package asks for what its
   description needs and nothing more. A package that sends what it learns
   off the machine names where, in its manifest or as a place the operator
@@ -128,7 +129,9 @@ catalog, `packages/<id>/withdrawn.json` withdraws:
   `key.pub` kept.
 
 Every machine that fetches the catalog after that sees the withdrawal, on
-every firmware. A withdrawn version does not install on any machine. A
+every firmware. A withdrawn version does not install on a machine whose
+kept index withdraws it; a machine judges against the index it last
+fetched, and an install from a file fetches none. A
 copy that is installed stays installed and shows the withdrawal with its
 reason: the machine removes nothing on its own. When a whole package is
 withdrawn, its key endorses nothing, so an update of an installed copy is
@@ -148,7 +151,8 @@ prints the SHA-256 of its `index.json`.
 tools/ffx index build . --version 2026.923.1 --key forgefirm-ext.priv --out index-1.ffi
 ```
 
-The index's version is `YYYY.MMDD.N`, and it only goes up: a machine
+The index's version is `YYYY.MDD.N` (the month times 100 plus the day, unpadded: `2026.928.1`), and it
+only goes up: a machine
 refuses an index older than the one it keeps. Without `--key`, `ffx index
 build` makes an unsigned index, which no machine keeps.
 
@@ -160,7 +164,7 @@ firmware job have passed, and then does these steps:
    the latest release carries, it publishes nothing. The release notes
    carry that SHA-256, and the job reads them through the releases API,
    which counts no download.
-2. It takes the next version, `YYYY.MMDD.N` of the day in UTC, which must
+2. It takes the next version, `YYYY.MDD.N` of the day in UTC, which must
    be above the latest release's.
 3. It signs the index with the OpenGlow extension key. The key is the
    secret `FORGEFIRM_EXT_KEY` of the repository's `extension-signing`

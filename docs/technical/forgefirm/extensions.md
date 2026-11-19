@@ -77,13 +77,17 @@ dropped. The limits:
 | Limit | Value |
 |---|---|
 | The archive | 32 MiB |
-| The payload unpacked | 64 MiB, one file 32 MiB, 4096 files |
+| The payload unpacked | 64 MiB, one file 32 MiB, 4096 files, 4096 directory entries (a repeat counted each time) |
+| The payload's tar stream | 72 MiB: the unpacked bound and 8 MiB of headers |
 | Every installed package together | 256 MiB |
 | Free space an install must leave | 576 MiB, what a firmware update may need |
 | Installed packages | 64, of which 32 may run a service (the account pool) |
 
-A refusal leaves nothing behind: staging lives under the root's `tmp/` and
-is removed on every path out.
+A refusal leaves nothing behind: staging lives under the root's `tmp/`,
+locked for as long as the install uses it, and is removed on every path
+out. Staging left by a process that ended first is removed by the next
+command that prepares the root, once nothing holds its lock and it is
+10 s old.
 
 ## Trust tiers
 
@@ -97,8 +101,8 @@ The image's `/etc/forgefirm/keys/ext/forgefirm-ext.pub` is the key the
 catalog publishes as `keys/forgefirm-ext.pub`, and forgefirm's
 `catalog-ci` and the catalog's own check compare the two files.
 
-- The ids under `org.openglow.` and `org.forgefirm.` belong to the official
-  tier: an archive that claims one and is not signed with the OpenGlow
+- The ids `org.openglow` and `org.forgefirm`, and every id under them,
+  belong to the official tier: an archive that claims one and is not signed with the OpenGlow
   extension key is refused.
 - **An update is signed by the key that signed the installed version.** A
   package cannot change its signer, or lose its signature, by updating;
@@ -112,7 +116,8 @@ The catalog the panel shows is one file, `index-1.ffi`: an archive of the
 package container's own form whose `meta-product` is
 `ForgeFIRM extension index`, signed with the OpenGlow extension key and by
 nothing else, holding one file, `index.json`, of at most 1 MiB. Its
-`meta-version` is the index's own version, `YYYY.MMDD.N`. No owner key and
+`meta-version` is the index's own version, `YYYY.MDD.N`: the month times
+100 plus the day, unpadded (`2026.928.1`). No owner key and
 no endorsed key speaks for an index, and the product gate holds both ways:
 an index is never a package, and a package is never an index.
 
@@ -192,8 +197,11 @@ finds that key), or with the OpenGlow extension key in OpenGlow's own
 namespace. An archive of the same id under another key is another package.
 
 - A **withdrawn version** does not install, from the catalog or from a
-  file: `inspect` and `install` refuse it in OpenGlow's words, with its
-  reason.
+  file, on a machine whose kept index withdraws it: `inspect` and
+  `install` refuse it in OpenGlow's words, with its reason. A machine
+  judges against the index it keeps, which a catalog fetch refreshes and an
+  install from a file does not, and the hosting it fetches from can hold
+  back a newer index; a machine never takes an older one.
 - A **package withdrawn whole** is out of the catalog, and its key endorses
   nothing. An archive signed with that key reads as unverified, unless the
   owner added the key. Then the owner's key speaks for it, and `inspect`
@@ -302,12 +310,12 @@ consent do not change shape as each one lands.
 | `job_time.run` | Not being frozen while a job is armed | yes, as a limit the host applies | required |
 | `ui` | A page of its own, a card on the panel's Extensions tab, in a sandboxed frame ([A package's own page](#a-packages-own-page)) | yes | |
 | `ui.background` | Its page kept running while the panel shows another tab, from the moment the panel opens. Asked for with `ui` only ([A package's own page](#a-packages-own-page)) | yes | required |
-| `net.outbound:<host>:<port>` | One named destination: a lowercase DNS name, an IPv4 address, or an IPv6 address in brackets. Never the machine itself | yes, as a rule the host installs | |
+| `net.outbound:<host>:<port>` | One named destination: a lowercase DNS name, an IPv4 address in its canonical dotted form, or an IPv6 address in brackets. Never the machine itself. An IPv4 address carried inside an IPv6 one is judged as that IPv4 address, the machine's own included, in these forms: mapped, compatible, translated (`::ffff:0:0/96`), the NAT64 prefix `64:ff9b::/96`, 6to4 (`2002::/16`), and an ISATAP interface identifier (`..:0:5efe:a.b.c.d`, `..:200:5efe:a.b.c.d`); a 6to4 address with an ISATAP interface identifier carries two, and is judged by each. In the local-use NAT64 prefix `64:ff9b:1::/48`, the machine is looked for at each of the four places a translator may keep an address. A name given here is refused when it answers an address in a private network (10/8, 172.16/12, 192.168/16, 169.254/16, 100.64/10, fc00::/7, fe80::/10, 64:ff9b:1::/48), on a subnet of one of the machine's own addresses, or in an IPv6 prefix the machine's routes hold as on-link: a host there is named by its address. A name the operator types for a package (`net.outbound.operator`) may lead there, because the operator chose that host. A name also opens port 53 to the machine's resolvers, which carry whatever names a package asks them for ([the extension host](#the-extension-host)) | yes, as a rule the host installs | |
 | `net.outbound.operator` | The destinations the operator names for it, and no others ([The operator's destinations](#the-operators-destinations)) | yes, as a rule the host installs | |
-| `net.listen:<port>` | One listening port, 1024 to 65535, never one of the firmware's, and one package per port. It answers callers and is no way out ([the deny rules](image-and-bsp.md#the-extension-sandbox)) | yes, as a rule the host installs | |
+| `net.listen:<port>` | One listening port, 1024 to 65535, never one of the firmware's, and one package per port. It answers callers and is no way out ([the deny rules](image-and-bsp.md#the-extension-sandbox)). A browser that holds the panel's session sends that session's cookie to every port of the machine's address, this one included | yes, as a rule the host installs | required |
 | `storage:<MiB>` | How much its data directory may hold, 1 to 256 MiB, and at most one file or directory per 4 KiB of it. Every service has a data directory; this says how large it may grow ([The storage quota](#the-storage-quota)) | yes, as a limit the host enforces | |
-| `wizard` | A check of its own on the Setup page, run on the setup's own runner, its result the package's ([A package's check on the Setup page](#a-packages-check-on-the-setup-page)) | yes | |
-| `mcode:<n>` | Answering `M<n>` in a job, one of M160 to M179: the job waits at it until the service answers ([A package's M-code](#a-packages-m-code)). One package per number, and a package that asks for one asks for `job_time.run` too | yes | (`job_time.run`'s) |
+| `wizard` | A check of its own on the Setup page, run on the setup's own runner, its result the package's ([A package's check on the Setup page](#a-packages-check-on-the-setup-page)). Refused for a `shell` service, which cannot answer the call socket it is asked on | yes | |
+| `mcode:<n>` | Answering `M<n>` in a job, one of M160 to M179: the job waits at it until the service answers ([A package's M-code](#a-packages-m-code)). One package per number, and a package that asks for one asks for `job_time.run` too. Refused for a `shell` service, which cannot answer the call socket it is asked on | yes | (`job_time.run`'s) |
 
 `motion.offsets` is named in the list but is **not offered**: a manifest
 that asks for it is refused in those words, which is a different refusal
@@ -337,7 +345,7 @@ The extension root is `/data/forgefirm/ext`:
 | `pkg/<id>/<version>/` | The package's files, root-owned, never written again |
 | `pkg/<id>/<version>.files` | What was unpacked: BLAKE2b-256, mode, size, and path of every file |
 | `pkg/<id>/current` | A symbolic link to the version in use |
-| `data/<id>/` | A service's own data, mode 0700, owned by its account |
+| `data/<id>/` | A service's own data: root's, with its account's group, mode 0770, so that the service writes in it and cannot open it to another account. Kept data that comes back under another account is handed to that one, entry by entry, never through a link |
 | `keys/` | Public keys the owner added |
 | `index/` | The [signed index](#the-signed-index) as last verified: `index.json`, and `keys/<id>.pub` for each key it endorses |
 | `tmp/` | Staging, the host's alone |
@@ -347,6 +355,10 @@ The extension root is `/data/forgefirm/ext`:
 | `state.json` | What no package can say about itself: the tier and the key that signed it, its account of the pool (`ffx0` to `ffx31`, the lowest free one), the operator's grants, enabled, quarantined, a count of the operator's enables, and a stamp every install writes anew |
 
 An update keeps the version it replaces; the one before that is removed.
+The command that prepares the root removes, under `pkg/`, the directory
+of a package that has no record, and in a recorded package's directory
+every version tree or `.files` list that is neither the record's version
+nor its predecessor (the two are kept by their whole names).
 `current` turns to the new version before the state is written; an
 install that fails or ends between the two is turned back, by the
 install itself or, after a crash, by the next command that prepares the
@@ -398,10 +410,22 @@ of the package runs, the new process:
 
 - is in the package's own cgroup under `/sys/fs/cgroup/ffx` (25 percent of
   the core, 48 MiB, 32 processes);
-- is idle-class in every scheduler (`SCHED_IDLE`, nice 19, I/O class idle)
-  and first in line for the OOM killer (`oom_score_adj` 900);
-- holds no descriptor but `/dev/null` and its log pipe, with limits of no
-  core file, 256 descriptors, 64 processes, and 1 GiB of address space;
+- is idle-class in every scheduler (`SCHED_IDLE`, nice 19, I/O class idle,
+  with `RLIMIT_NICE` and `RLIMIT_RTPRIO` at 0 so that it stays there) and
+  first in line for the OOM killer (`oom_score_adj` 900);
+- has a mount namespace of its own, whose `/dev` holds `null`, `zero`,
+  `random`, and `urandom`, and the links `fd`, `stdin`, `stdout`, and
+  `stderr` to its own descriptors, and nothing else, so that no socket
+  there is in its reach, the log daemon's `/dev/log` included, whenever it
+  is made: its output reaches the log through its pipe alone. The machine's mounts are
+  in it as slaves, so an unmount of the machine's (an update's slot)
+  reaches it too;
+- starts with no signal blocked and none ignored, as any program started
+  anew;
+- holds no descriptor but `/dev/null`, its log pipe, and, when its package
+  has a page, the listening socket of [its page's calls](#a-page-and-its-own-service)
+  at 4, with limits of no core file, 256 descriptors, 64 processes, and
+  1 GiB of address space;
 - has the package's pool account (`ffx0` to `ffx31`) and no group but its
   own, and can gain nothing by exec (`no_new_privs`);
 - sees of the file tree only the system's read-only parts, its package
@@ -415,7 +439,19 @@ of the package runs, the new process:
   UDP and TCP, and that file is handed in as one more read-only path: a
   name it cannot look up is a destination it cannot reach;
 - cannot make the system calls a package has no business making, and can
-  open only UNIX, IPv4, and IPv6 sockets (seccomp).
+  open only UNIX, IPv4, and IPv6 sockets (seccomp). Among the refused:
+  SysV IPC, a namespace by `clone()` (`clone3()` answers `ENOSYS`, and the
+  C library falls back to `clone()`), raising its own I/O class, Linux
+  AIO (`io_setup` and the calls after it, which set an I/O class of a
+  request's own), `memfd_create`, and `execveat`. A library that asks
+  for `memfd_create` and falls back to a file (libffi, under Python's
+  `ctypes`) keeps an unlinked temporary file open under `TMPDIR`, which
+  counts toward the package's storage.
+
+A package can still run code it fetches: the data directory's missing
+execute right stops an `execve` of a file there, and the dynamic loader can
+map one all the same. A listing's review covers what was signed, and
+nothing a package fetches after it.
 
 A step that cannot be taken is a failed start, never a looser sandbox. The
 environment is fixed: `PATH`, `LANG`, `HOME` (the data directory),
@@ -432,9 +468,11 @@ seconds, with a count of what was dropped.
 |---|---|
 | A service starts only when | extensions are on, the controller is up, motion is verified, no diagnostic runs, and no firmware is being flashed; never inside an armed window |
 | Starts | one at a time, 5 s apart, at most 4 services running; of the services that are due, the one that has ended least lately goes first |
-| A service that ends | is started again after a backoff that doubles from 1 s to 30 s |
-| Healthy | after 60 s of running: the backoff starts over, and the package's previous version is removed |
-| Quarantine | at the fifth end inside 10 minutes without reaching healthy; remembered in `state.json` until the operator lifts it; a quarantine the host could not write (a full `/data`), whatever set it, stays in force in the host and is written as soon as it can be, unless the operator lifts it first with an enable or a new install; a destination the operator names lifts nothing. A host that stops before the write lands keeps the unwritten quarantine under its run directory (`/run/forgefirm/ext/aside/`) until the write lands or the operator lifts it, and takes it up as it starts again from that one read of the state, or at the first turn `state.json` reads if it could not be read at the start; a record for a service that is already running is dropped, not taken up, so the service stays aside across a restart of the host; a reboot forgets it, and the service then runs until its cause sets it aside again |
+| A service that ends | is started again after a backoff that doubles from 1 s to 30 s; a start that fails for the package's own reason (its files, its manifest, its exec, whatever the exec's error: a shortage of the machine's at that moment counts too) counts as an end |
+| A start whose names are being looked up | is put off a second and tried again from the answer: each name is looked up on a thread of its own, so the host's turn never waits on a resolver, and nothing is counted, no backoff grows, and the stagger is not spent. An answer, addresses or a refusal, is used for 30 s and then asked again. A name whose lookup is under way is not asked again while it holds its place; one under way for 60 s gives its place to another name when no other is free, and its answer is not used. At most 32 names are answered or being looked up at once, and at most 32 lookups are inside the resolver, the ones given up included. A resolver that holds every lookup can keep all 32 for the life of the host: from then on no name is looked up, and a package with a DNS destination is not ready (counted against nobody) until a lookup returns or the host restarts; running services keep their rules |
+| A start the machine is not ready for | (a state that does not read, the deny rules missing or a chain that does not load, the cgroup tree, a root mount that is not shared, a full `/data`, a process the host cannot fork or put in its group, a kernel without the landlock it needs, a step of the machine's in the new process before its program runs (its session, its mount namespace and `/dev`, its scheduler and I/O classes, its limits and descriptors, landlock's ruleset and any rule of it the kernel will not take, its account, `no_new_privs`, landlock's restriction, the seccomp filter; and the package's own directories when one will not open or be entered for want of memory, descriptors or the disk), a manifest's name that answers a private or local address, a name the resolver has not answered 5 s after that name's own lookup began, a name asked past the 32 the host answers or looks up at once) counts against nobody: the service waits the same backoff and is started again, and its status says why |
+| Healthy | after 60 s of running, counted only on the install the service was started from: the backoff starts over, and the package's previous version is removed, while the record is still that install's and still names it. A command that holds the extension root (an install, a removal) puts the removal off to a later turn |
+| Quarantine | at the fifth end inside 10 minutes without reaching healthy; remembered in `state.json` until the operator lifts it; a quarantine the host could not write (a full `/data`, or a command holding the extension root), whatever set it, stays in force in the host and is written as soon as it can be, unless the operator lifts it first with an enable or a new install; a destination the operator names lifts nothing. A host that stops before the write lands keeps the unwritten quarantine under its run directory (`/run/forgefirm/ext/aside/`) until the write lands or the operator lifts it, and takes it up as it starts again from that one read of the state, or at the first turn `state.json` reads if it could not be read at the start; a record for a service that is already running is dropped, not taken up, so the service stays aside across a restart of the host; a reboot forgets it, and the service then runs until its cause sets it aside again |
 | A service that should not run | (disabled, removed, quarantined, the wrong controller mode, extensions off, or a manifest that cannot be read, which is said with the reason and the way out: remove the package and install it again) is stopped: its group is killed and removed, and its chain and map element are taken out of the rule table |
 | A service whose install (a new version, or the same one removed and installed again), or whose operator's destinations, changed | is stopped and started again with them, outside an armed window; that is not an end that counts toward quarantine |
 | Extensions off, safe mode, the host stopping | `ext.shutdown` is put in the event feed, and the services are stopped one second later ([The events a package reads](#the-events-a-package-reads)) |
@@ -446,6 +484,21 @@ on at 3 percent of the core. The freeze follows the `armed` field of
 `GET /cool/status`, read once a second. On the bench reference, across a
 37.5 s window, the service's group read frozen 0.4 s after the field turned
 on and thawed 0.6 s after it turned off.
+
+The field turns true once the fans are up
+([The cooling engine](cooling-engine.md)). In cloud mode the latch is
+unlocked and the press is asked for only after that, so the freeze has the
+time the operator takes to press. In GRBL mode the press may be taken while
+the fans are still coming up, and the window then opens as the field turns
+true: the job's first fire can come before the host's next turn has frozen
+the services. The freeze is as late as that turn is. The host's one thread
+does everything in turn, so forgectrl's answers, a service stopped earlier
+in the same turn (its group is waited for up to 5 s, and each `nft` run up
+to 20 s), and the file work of the turn before (a start's check of the
+package's files, a predecessor's removal, the measurement of the data
+directories every 10 s) all come ahead of it. Until it is frozen a service
+runs as it does outside a window: in the idle class, inside its group's
+limits, with what its capabilities give it.
 
 A service that does not freeze is not left running. The host waits 300 ms
 for the kernel's `frozen` flag and asks again at its next turn; after three
@@ -672,7 +725,11 @@ a bridge call.
 A destination is `host:port` in `net.outbound`'s form. A numeric address
 of the machine, loopback included, is refused when it is named; a name is
 judged by what it resolves to when the service starts, and the rule table
-refuses the machine whatever the list says. At most 8 are named for one
+refuses the machine whatever the list says. A name the operator types may
+answer an address on the machine's own network or a private one, because
+the operator chose that host; it may not answer the machine, nor the
+machine's address carried inside an IPv6 one in a form the
+[`net.outbound` row](#capabilities) lists. At most 8 are named for one
 package, and never more than a service's 15 with its manifest's. An update
 that still asks keeps them; one whose own destinations and the operator's
 would be more than 15 is refused; one that no longer asks keeps none.
@@ -694,8 +751,8 @@ that such a rule opens one port to one account and nothing else.
 
 The forgotten-password reset ([Setup](../../usage/setup.md#a-forgotten-password))
 is where a machine changes hands, and the account step offers to take the
-extension tree with it: every package, everything under `data/`, and every
-key the last owner added. A package can hold that owner's tokens and
+extension tree with it: every package, everything under `data/` and
+`settings/`, and every key the last owner added. A package can hold that owner's tokens and
 credentials, and a key of theirs would go on making their packages install
 as community rather than as unverified. The offer is made only when there
 is something to take and is ticked by default; the account is made either
@@ -703,7 +760,9 @@ way, and a wipe that fails is reported rather than refusing the account.
 
 Everything under `data/` goes, not only the directories the state names: a
 package removed with its data kept leaves one behind, and it holds exactly
-what the wipe is for. The root's own directories stay, and the supervisor
+what the wipe is for. Everything under `settings/` goes the same way,
+whatever the state names: it holds what the last owner typed for a
+package. The root's own directories stay, and the supervisor
 stops whatever was running when it next reads the state.
 
 `forgeext wipe` is the command behind it. It is the reset's alone - no
@@ -1399,11 +1458,11 @@ error with exit 2. `key-add <name> -` reads the key from standard input.
 | `list` | What is installed, with what the kept index says was withdrawn of each |
 | `check [<id>]` | The integrity check |
 | `remove <id> [--keep-data]` | Removes the package and, unless told otherwise, its data |
-| `wipe` | Every package, everything under `data/`, and the owner's keys: [a change of owner](#a-change-of-owner), and nothing an operator reaches |
+| `wipe` | Every package, everything under `data/` and `settings/`, and the owner's keys: [a change of owner](#a-change-of-owner), and nothing an operator reaches |
 | `enable <id>`, `disable <id>` | The operator's switch for one package. Disabled, it keeps its files, its data, its grants, and its account, and its service and its hold are gone; enabling it also lets it out of quarantine |
 | `hold <id> required\|advisory` | What the package's hold does when the package cannot speak for itself: stand, or drop |
 | `dest <id> add\|remove <host>:<port>` | A destination the operator names for a package that asks for them, or takes away ([The operator's destinations](#the-operators-destinations)) |
-| `keys`, `key-add <name> <file.pub>`, `key-remove <name>` | The owner's keys. `key-add` parses the file as an Ed25519 public key before it is written |
+| `keys`, `key-add <name> <file.pub>`, `key-remove <name>` | The owner's keys, at most 32. `key-add` parses the file as an Ed25519 public key before it is written, and refuses a 33rd key |
 | `ui <id>` | The package's own page, as a JSON string ([A package's own page](#a-packages-own-page)) |
 | `settings <id> [<json>]` | The package's own settings and their schema; with a patch, applied whole or not at all ([A package's own settings](#a-packages-own-settings)) |
 | `call <id> GET\|POST <path> [<json>] [--call-dir <dir>] [--cg-parent <dir>]` | One call from the package's page to its own service; `status` and `body`, the service's answer ([A page and its own service](#a-page-and-its-own-service)) |

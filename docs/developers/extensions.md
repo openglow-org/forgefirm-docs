@@ -43,8 +43,8 @@ cloned first and the package made in it.
 
 The id is yours for good: it names the package's directories on every
 machine it is installed on, and an update must keep it. It is reverse-DNS,
-lower case, and `org.openglow.` and `org.forgefirm.` belong to the
-official packages. The template puts the right client of the kit into the
+lower case, and `org.openglow`, `org.forgefirm`, and every id under them
+belong to the official packages. The template puts the right client of the kit into the
 package (`lib/ffx.py`, `lib/ffx.sh`, or `src/ffx.h`, and the bridge client
 inside a page).
 
@@ -156,7 +156,8 @@ ffx.service.call('GET', '/rules').then(function (r) { show(r.status, r.body); })
 
 A native service polls `ffx_call_fd()` beside its own work and answers with
 `ffx_serve_one()`. A shell service cannot answer: busybox `sh` has no way to
-accept a connection. A call waits at most 10 s for the whole answer, which
+accept a connection, so a `shell` package that asks for `mcode:<n>` or
+`wizard` is refused. A call waits at most 10 s for the whole answer, which
 is at most 64 KiB, and a service frozen for an armed window is not asked at
 all: the page is told so. The form a call takes, and what refuses one, are
 in [A page and its own service](../technical/forgefirm/extensions.md#a-page-and-its-own-service).

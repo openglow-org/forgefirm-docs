@@ -157,7 +157,11 @@ A package that works with things on your own network - a smart plug for
 the exhaust fan, a Home Assistant server, an MQTT broker - cannot know
 where they are. It asks to be told instead, and its card then shows
 **Places you named for it**, with a box for one more. Type the address and
-port, such as `192.0.2.40:80` or `broker.lan:1883`, and press **Add**.
+port, such as `192.0.2.40:80`, or the name your network gives the device,
+such as `broker.lan:1883`, and press **Add**. A name you type may be a
+device on your own network, because you chose it; a name a package brings
+with it is refused when it answers a private address or one on the
+machine's own network.
 The package can reach those places and no others, and nothing the package
 does can add one. It is started again each time the list changes. The
 machine itself is never a place a package can reach, so its own address is

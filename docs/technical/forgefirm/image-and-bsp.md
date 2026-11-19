@@ -787,6 +787,15 @@ process of the firmware stay in the root group, which has no limit and no
 controller file that could give it one. A group under `ffx` takes `cpu.max`,
 `memory.max`, and `pids.max`, and `cgroup.freeze` stops every process in it
 (the freezer is part of the v2 core; the v1 freezer controller is not built).
+`ffx` itself has a `memory.max` of 192 MiB, what four services may hold
+together, so the pages a package's group leaves behind when it is removed are
+charged there and go no further. The same script sets
+`kernel.shm_rmid_forced` to 1, so a SysV shared-memory segment goes with the
+last process that held it (a service's seccomp filter refuses SysV IPC
+besides), and makes the root mount and every mount under it shared, so that
+an unmount of the machine's (an update's slot) also reaches the mount
+namespace of each running service. forgeext starts no service while the
+root mount is not shared, and says so as the machine not being ready.
 
 **No realtime group scheduler.** `CONFIG_RT_GROUP_SCHED` stays off, and that
 is part of the [real-time design](#real-time), not an omission. With it, a
