@@ -491,7 +491,7 @@ What the board needs turned on:
 | `CONFIG_IMX_SDMA=y` | The i.MX6 SDMA underpins the factory step-stream playback ForgeFIRM reuses. The engine runs on its ROM scripts; the driver is built in and probes before the rootfs exists, so no RAM firmware is shipped. |
 | `CONFIG_PREEMPT=y` | Full kernel preemption, as the factory kernel ran (the defconfig gives only `PREEMPT_VOLUNTARY`). Bounds the wakeup latency of the `SCHED_FIFO` pulse feeder and the softirq hrtimers (ramp updates, the safety sampler, the HV-watchdog feed). See [Real time](#real-time). |
 | `CONFIG_PANIC_ON_OOPS=y`, `CONFIG_PANIC_TIMEOUT=10`, `CONFIG_DETECT_HUNG_TASK=y`, `CONFIG_BOOTPARAM_HUNG_TASK_PANIC=y`, `CONFIG_SOFTLOCKUP_DETECTOR=y`, `CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC=y` | An oops becomes a panic so the laser-safing panic notifier in `glowforge.ko` runs (EPIT stop, FIRE parked, charge pump low, steppers de-energized; its oops handler takes the same steps after the oops header, before the rest is printed, [Kernel module](kernel-module.md#fail-safe-behavior)). Without this a NULL dereference in any driver mid-cut kills only the offending task and leaves the SDMA + EPIT engine clocking FIRE bits out of the ring. A hung task and a soft lockup panic on the same reasoning. The boot arguments carry `watchdog_thresh=2`, a soft-lockup threshold of 4 s (the default is 20 s): a CPU stuck with preemption off is reported 3.5 to 6.2 s after it begins (the detector counts in units of about 1.07 s and samples every 0.8 s), and with the report printed the panic comes about 4 to 7 s after it begins. Such a spin starves every process that gates the laser while softirqs, and the charge-pump feed's timer, go on; the module's liveness token ends the feed sooner ([Kernel module](kernel-module.md#safety-functions)). The panic reboots the machine ten seconds after its console output ends (the boot arguments carry `panic=10` as well). |
-| `CONFIG_PSTORE=y`, `CONFIG_PSTORE_RAM=y`, `CONFIG_PSTORE_CONSOLE=y` | The crash record: the oops text and the tail of the console log are kept in the ramoops region the device tree reserves (the 1 MiB at the top of DRAM that the bootloader holds back from the memory node) and come back on the next boot under `/sys/fs/pstore`. |
+| `CONFIG_PSTORE=y`, `CONFIG_PSTORE_RAM=y`, `CONFIG_PSTORE_CONSOLE=y` | The crash record: the oops text and the tail of the console log are kept in the ramoops region the device tree reserves (the 1 MiB at the top of DRAM that the bootloader holds back from the memory node) and come back on the next boot under `/sys/fs/pstore`. The console record holds what the console printed, so under `loglevel=5` ([Device tree](#device-tree)) warnings and worse only; a panic's dump of the kernel log holds every level. |
 | `CONFIG_IMX2_WDT=y` | U-Boot arms WDOG1 with a 60 s timeout before Linux starts. The driver must be pinned; without it nothing adopts the running watchdog and every boot dies in a 60 s reset loop. With the driver in and `/dev/watchdog` left unopened, the kernel core keeps the watchdog fed, and the boot arguments set its timeout from the driver's probe on (`imx2_wdt.timeout=40`). What that timeout bounds, a hang with interrupts off and the race with a panic's own reboot, is on [Boot and storage](../machine/boot-and-storage.md). It is a boot and system watchdog only, never a laser-safety mechanism ([forgectrl](forgectrl.md#watchdog-scope)). |
 | `CONFIG_CMA=y`, `CONFIG_DMA_CMA=y` | CMA stays on for the camera and imx-media path (the 64 MiB `linux,cma` node) and as the fallback allocator if the dedicated pulse-ring pool fails to attach. |
 | `CONFIG_MXC_EPIT_API=y` | Exposes EPIT1 and EPIT2 to `glowforge.ko` (`arch/arm/mach-imx/epit_api.c`). |
@@ -584,8 +584,26 @@ boot that fell through to it would panic for want of a root instead of
 silently booting a hardcoded slot, and with `CONFIG_PANIC_TIMEOUT=10` it
 panics and reboots every 10 s into the same slot; the way out is the
 button-hold recovery ([Recovery](../../install/recovery.md#the-factory-recovery-mode)).
-There is no `quiet`, because the recovery ladder ends at the serial
-console, which must show the early boot output.
+
+The boot arguments U-Boot sets (`uEnv.txt`) carry `loglevel=5` and no
+`quiet`. The console prints the kernel's warnings, errors, oopses and
+panics, and every line the init scripts and the login write; the kernel's
+notice and info lines go to the kernel log only (`dmesg` keeps every
+level). On the serial console, where the recovery ladder ends, a boot that
+stops in the init scripts still shows where, and so does a kernel stop
+with a warning or a panic. A kernel stop with neither does not: "Waiting
+for root device" and "Run /sbin/init as init process" are info lines, so
+a boot stuck before init shows nothing after U-Boot's last line. To see
+it, boot once from the U-Boot prompt with `loglevel=8` or
+`ignore_loglevel` added to the kernel arguments (`mmcargs`, once the
+environment from `uEnv.txt` is imported); the next boot is back to
+`loglevel=5`. The console writes each line with interrupts off, about
+87 µs a character at 115200 baud, so a 60-character line holds off the
+softirq timers (the charge-pump feed, the ramp), the heater's soft PWM and
+the pulse feeder for about 5 ms; the level keeps off it the info lines of
+the module, many of them set off by forgectrl's actions, and of the Wi-Fi
+driver. The `chosen` fallback carries no `loglevel`: a boot that falls
+through to it panics for want of a root, and prints everything on the way.
 
 The switch inputs are a `gpio-keys` node ([forgectrl](forgectrl.md#switches-and-button)).
 The camera sensors share the `camera@36` dual-compatible node behind a GPIO

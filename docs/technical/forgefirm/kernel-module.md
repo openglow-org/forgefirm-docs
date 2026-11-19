@@ -68,7 +68,9 @@ The loop heater also goes off by itself when whatever turned it on stops
 writing it: a write above zero holds only for a lease
 ([`heater_pwm`](#heater_pwm)). At a halt, a power-off, or a reboot the
 thermal driver turns the loop heater and the TEC off; the pump and the fans
-stay as they are.
+stay as they are. The PIC driver stops its sampler and refuses every PIC
+transfer from then on, so the reset cannot cut one
+([The PIC across a reboot](#the-pic-across-a-reboot)).
 
 ## Safety functions
 
@@ -258,6 +260,7 @@ services daemon, cloud mode) are on
     |---button_led_1:        (RW) Output PWM of Button Red LED
     |---button_led_2:        (RW) Output PWM of Button Green LED
     |---button_led_3:        (RW) Output PWM of Button Blue LED
+    |---errors:              (RO) The sampler's failed reads since probe
     |---grp_all:             (RO) All register values in binary format
     |---grp_button_leds:     (RW) All button LEDs, in binary format
     |---grp_hv:              (RO) All HV sensors, in binary format
@@ -275,6 +278,7 @@ services daemon, cloud mode) are on
     |---means:               (RO) The sampler's 1 s and 10 s means of the analog inputs
     |---pwr_temp:            (RO) Power supply temperature
     |---raw:                 (RW) Read/Write binary data to/from registers
+    |---resyncs:             (RO) Resyncs that brought the PIC back in step since probe
     |---snapshot:            (RO) The sampler's newest read of every register, binary
     |---tec_temp:            (RO) Thermo-Electric Cooler temperature
     |---water_temp_1:        (RO) Coolant temperature, downstream
@@ -404,12 +408,12 @@ AND-gate. forgectrl's `/status` reports bit 3 as `laser_locked`.
 
 ### Debug surface
 
-Eleven attributes have no consumer in ForgeFIRM and no acceptance test:
+Thirteen attributes have no consumer in ForgeFIRM and no acceptance test:
 `cnc/interlock_latch_reset` (the same line as bit 4 of `interlock_circuit`),
 `head/accel_irq`, and the PIC `id`, `hv_voltage`, `grp_all`, `grp_sensors`,
-`grp_hv`, `grp_outputs`, `grp_button_leds`, `raw` and `hex`. They are a
-debug surface for the bench; the `raw` and `hex` writers reach every PIC
-register, as root.
+`grp_hv`, `grp_outputs`, `grp_button_leds`, `raw`, `hex`, `errors` and
+`resyncs`. They are a debug surface for the bench; the `raw` and `hex`
+writers reach every PIC register, as root.
 
 ### interlock_latch_reset
 
@@ -872,6 +876,57 @@ register's attribute reads register 0 in the same transfer, and fails with
 out-of-step PIC never reads as a value. Every read the module sends carries a
 value of zero.
 
+A read without the ID starts a run of failed reads, and the kernel log says
+so once a run, as a warning: "stopped answering". The thread then recovers
+the PIC at once, or a second after the last recovery if one ran less than a
+second ago; then at most once a second, so a PIC that is gone costs one
+recovery a second. While reads fail, the recovery is a resync
+([The PIC across a reboot](#the-pic-across-a-reboot)), logged as "back in
+step" when it works and as "not back in step" the first time in a run it does
+not. Once reads are good again without a resync, the recovery writes every
+output again and the log says "answering again": whatever kept the PIC from
+answering, a reset of its own or a write it took out of step, may have
+changed them. Either way the run ends there. The failed reads are counted in
+[`errors`](#errors), which stays readable when `means` refuses. With no
+sampler (`pic_sampler_hz=0`) nothing recovers the PIC after probe.
+
+### The PIC across a reboot
+
+A transfer that a warm reboot cuts part way through leaves the PIC out of
+step ([Buses and the serial console](../machine/buses.md) says why): it
+takes a later byte of every frame as its command, and every read answers
+without the ID. Two things keep that from stopping a machine:
+
+- **Shutdown.** At a halt, a power-off, or a reboot, `reboot -f` included,
+  the driver stops the sampler, then takes the PIC's lock and closes the
+  bus: the transfer under way finishes, and every later one is refused with
+  `ESHUTDOWN` (an attribute's, the LED trigger's, a controller's current
+  write), so the reset that follows cuts nothing. The outputs keep their
+  values. An emergency restart (SysRq `b`) and the reboot at the end of a
+  panic run no shutdown.
+- **Resync.** A probe that reads no ID, and the sampler while its reads fail,
+  resync the PIC with zero bytes only, built in the transfer buffer whatever
+  it held. A zero byte is a read of register 0 in any phase, so nothing sent
+  is a write; a write the PIC was already part way through completes with
+  zero bytes, so its value is at most the low byte it had already taken.
+  Nine zero bytes show the phase, by
+  where two whole replies of the ID (0x53, then 0x4d) land in what comes
+  back: 0 in step, 1 or 2 bytes out. That many zero bytes more complete the
+  PIC's transaction, and a read of register 0 in step must then return the
+  ID in both frames. A reply that shows no phase sends nothing more; two
+  tries, then the resync gives up, and the outputs get no write. Once the
+  ID reads, every output is written again with the last value the driver
+  sent, under the same hold of the lock, so nothing lands in between: the
+  stepper currents (33 and 5 from the probe on, until a controller writes
+  its own) and the LEDs (off until written). A write counts as sent once
+  the bus takes it, even if its transfer then fails, since part of it may
+  have landed. A resync that had to send padding bytes is counted in
+  [`resyncs`](#resyncs). A probe the resync does not bring back fails, and
+  the machine has no `/sys/glowforge/pic` that boot.
+
+The resync and the sampler's decisions are host-tested
+([`tests/pic_stats_test.c`](https://github.com/openglow-org/kernel-module-glowforge/blob/master/tests/pic_stats_test.c)).
+
 ### button_led_1, button_led_2, button_led_3
 
 Read/Write, ASCII, 0-1023 (0 = OFF, 1023 = FULL)
@@ -879,6 +934,15 @@ Read/Write, ASCII, 0-1023 (0 = OFF, 1023 = FULL)
 Red (1), Green (2), and Blue (3) LEDs in the big button. These are not
 intended to be set directly. Set them through the
 `/sys/class/leds/button_led_X` interface instead ([LEDs](#leds)).
+
+### errors
+
+Read, ASCII, a count
+
+The [sampler](#the-sampler)'s failed reads since probe, the `errors` of the
+`means` header, readable whatever the age of the newest read, so a PIC that
+has stopped answering can be told from one that is not sampled. 0 with no
+sampler. Reading it touches no bus.
 
 ### grp_X
 
@@ -984,6 +1048,15 @@ Sends a block of raw binary straight to the PIC. A write has to be a multiple
 of three bytes long. Reading returns the bytes the PIC sent back over the
 last write to `raw` or `hex`, kept apart from every other transfer as for
 [`hex`](#hex).
+
+### resyncs
+
+Read, ASCII, a count
+
+The resyncs since probe that brought the PIC back in step with padding
+bytes, at the probe or by the sampler
+([The PIC across a reboot](#the-pic-across-a-reboot)). A PIC found in step
+by a resync is not counted. Reading it touches no bus.
 
 ### snapshot
 
