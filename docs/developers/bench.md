@@ -210,7 +210,8 @@ staged copies, temporary configurations, and `__pycache__`.
 ## The bench diagnostics page
 
 The acceptance daemon on the dev image also serves `#bench`
-(`http://<machine>:8090/#bench`). The page is the registry of the bench
+(`http://127.0.0.1:8090/#bench`, through the SSH forward of
+[Run a campaign](acceptance.md#run-a-campaign)). The page is the registry of the bench
 tools. It shows, for each tool, its safety class, its argument form, and its
 last run. The classes:
 

@@ -45,8 +45,10 @@ When a source repository changes:
 These couplings cross the repositories:
 
 - The CI of `grblHAL-glowforge` gets the laser harnesses from `forgefirm` at
-  the head of `master`, unpinned. Push a harness change to `forgefirm` before
-  the driver change that needs it.
+  the head of `master` (of `next` in a run on `next`), unpinned. Push a
+  harness change to `forgefirm` before the driver change that needs it. A
+  rerun of an old driver commit runs the harnesses of the day, not those of
+  its own time.
 - The CI of `forgectrl` gets the image's `rsyslog.conf` and the ulfius
   recipe, with its revision and its patches, from `forgefirm` at the head of
   `master`, unpinned. Push a change to either one to `forgefirm` before the

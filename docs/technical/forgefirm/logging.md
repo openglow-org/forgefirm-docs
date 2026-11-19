@@ -101,7 +101,10 @@ is no live re-level path; the panel shows configured against effective
 levels and offers the reboot.
 
 Rotation is logrotate, size-capped per file, with a `HUP` to rsyslog (never
-`copytruncate`), driven by the same init script at boot and hourly. A full
+`copytruncate` for a file rsyslog writes), driven by the same init script at
+boot and hourly. The dev image's acceptance daemon keeps its own journal
+outside the tree, rotated by copy and truncate in the same runs
+([Acceptance](../../developers/acceptance.md)). A full
 `/data` breaks settings, updates, and controller writes, which is what the
 cap protects. Every logger keeps its file at 2 MB and three compressed ones,
 except the sensors logger, which keeps months: a 4 MB file and 25
