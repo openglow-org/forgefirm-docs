@@ -84,8 +84,11 @@ Each test declares, in code (`forgetest/forgetest/suite/*.py`):
   channel can do them.
 - **precheck**: a condition that the machine must meet for the test to start
   at all, and that the test cannot make for itself. `kernel.fire-line` needs
-  HV not reporting good, which is the rule of the kernel for a zero-duty
-  latch unlock. A start that the precheck refuses is not a result. The page
+  no run feeding the charge-pump watchdog when it starts (the charge pump
+  dead and the engine idle). That says only that no other run holds HV up:
+  the drill's own runs raise it, which is why its phases run behind the
+  opened chain ("The kernel drills that unlock the latch", below). A start
+  that the precheck refuses is not a result. The page
   says why. A queue skips the test with the reason and continues. Nothing is
   recorded. A precheck never names a setting the operator should change: a
   test that needs a setting, a record, or an account makes it itself and
@@ -555,7 +558,14 @@ The cloud tests split by what they prove:
   `/run/gfcloud-offline.sock` and reads the events of the machine back (see
   `forgetest/puls.py` and [Cloud mode](../technical/forgefirm/cloud-mode.md)). Those jobs
   carry no laser command, so nothing is on the bed and nothing burns. The
-  arm still unlocks the latch, so they stay `live`. One of them,
+  arm still unlocks the latch, so they stay `live`, and so does
+  `exthost.armed-freeze`, which runs one. Each reads the kernel's LASER_ON
+  count (`cnc/laser_on_sampled`) through its prints, twice a counting
+  window, then for a window and a read after them, so the window under way
+  when a print ends is read once it latches, and fails on any count: the
+  press cleared the button latch, so a FIRE byte from the job or the client
+  would be LASER_ON. The kernel samples LASER_ON 255 times a second, so the
+  count sees a LASER_ON longer than about 4 ms. One of them,
   `cloud.button-latch`, reads the hardware button latch
   (`cnc/button_latch`) and the kernel's lock through a dark print: both
   set before the print; the lock released and the latch still set when
@@ -642,7 +652,38 @@ run, those steps come in turn, in one of four forms:
 
 With the bench actuator up, an `operator` test whose actions the actuator
 covers runs in the unattended queue. A `live` test never moves: the fire
-watch and the acknowledgment belong to a person.
+watch and the acknowledgment belong to a person. A test that opens an
+armed window is `live` (`cooling.fail-tier-stop` and
+`exthost.armed-freeze` among them), whatever its job fires.
+
+**The kernel drills that unlock the latch.** `kernel.fire-line` (phases B,
+U, R and K3) and `kernel.resume-lead` (phase L) unlock the latch with the
+FIRE line in play under the HV their own runs raise, at zero duty. They run
+with the safety chain held open at the remote-interlock loop: the kernel
+drives the interlock latch's SET while the loop reads open, and that latch
+blocks LASER_ON whatever the button does
+([The safing chain](../technical/machine/safing-chain.md#logic)). The bench
+actuator's interlock channel opens the loop, or a person does when the page
+asks, and it is closed again at the drill's end. Each unlock is refused
+unless the kernel holds the interlock latch set and the switches read the
+loop open and that latch set. The button latch is read set right after
+each unlock (under the lock it reads set whatever happened), and every
+sample of the run reads it set, the loop still open, and LASER_ON off; a
+reading that says otherwise relocks the latch and fails the test. The
+largest gap between two samples of each sampling loop is kept in the
+evidence (`sample_gap_ms`), as measured on the machine: between two
+samples nothing judges the run. Both are
+`operator` tests with a person present (`hands`), so they stay in the
+attended queue: every campaign needs the actuator's interlock channel or a
+person for `kernel.fire-line`, which is core. Every kernel drill ends with
+the latch locked, a halt and a stop, and the 40 V rail up; these two do so
+before the loop is closed again, and a loop that does not read closed again
+fails the test. `kernel.deadman-close` unlocks the latch too, at idle, with
+nobody present and no opened loop: it starts no run, so nothing feeds the
+charge pump and HV is off, and the unlock drives FIRE low. That unlock is
+refused while anything feeds the charge pump, and the button latch is read
+set after it, before the test proves that the final close of the pulse
+device locks the latch by itself.
 
 ### The baseline
 
@@ -721,7 +762,11 @@ Then it locks the latch, whatever it read. A latch found unlocked, or a
 readback that cannot be read, is a leftover. Only after the lock does the
 bench actuator let go of what it holds, since a lid or interlock loop it
 held open closes the safety chain when it lets go; a release whose answer
-cannot be read is a leftover too. Then an armed window that is still open
+cannot be read is a leftover too. A remote-interlock loop that still reads
+open on the kernel side of the pass (`interlock_circuit` bit 4) is a
+leftover a person clears: it blocks every fire until it is closed, and a
+drill that opened it may not have been able to ask for it back (an Abort).
+Then an armed window that is still open
 past the cooling engine's next tick is named (the safety rule, above) and
 ended, by a stop of the controller. With a controller running, a machine
 that does not reach idle within 30 s is stood down the same way, and both

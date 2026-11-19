@@ -212,8 +212,9 @@ catalog, which runs them at every release
   ([Acceptance](../../developers/acceptance.md#the-cloud-tests)).
 - FIRE drop at end-of-data and at true underrun: ≤ 1 tick, both termination
   paths.
-- A latch unlock inside an acceleration ramp does not restore the FIRE drive
-  for the in-flight run; a locked latch survives a stop + resume replay.
+- A latch unlock while a run is in flight (the RUNNING state, whose term of
+  the guard covers a ramp too) does not restore the FIRE drive for that
+  run; a locked latch survives a stop + resume replay.
 - Armed kill mid-FIRE: emission tail equals the ring in-flight only
   (15 to 171 ms), the latch relocks, the burn line ends abruptly.
 - Switch bits 0 to 3, 5, 6 verified against physical state; bit 4

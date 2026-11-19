@@ -285,9 +285,9 @@ on the board and run them there.
 | `check_pwm.py` | The laser PWM register check. Reads PWM2 `PWMCR` and `PWMPR` through `/dev/mem`. Expects divider 13 and about 127 counts, that is about 40 kHz. |
 | `pwm_sweep.py` | The LASER_PWM scope test (on the board). `check` = read-only safety readbacks and a PWM2 dump. `sweep` = steps `PWMSAR` through 50, 25, 75, 6, and 100 percent duty with holds of 4 s, then puts back the value it found, on every exit. Locked state only (the controller and forgectrl stopped, the pulse device closed: the takeover of the page). The sweep relocks the latch itself. It refuses to write if FIRE reads driven or LASER_ON reads active. |
 | `pwm_hold.py` | Holds one `PWMSAR` value for a scope-measurement window (`pwm_hold.py <sar> <seconds>`), then puts back the value it found, on every exit. The same locked-state rule and guard. |
-| `fire_test.py` | The FIRE drop-timing scope test (on the board). A = latch locked (expects nothing on FIRE or LASER_ON). B = latch unlocked, normal end of data. U = a true underrun. Duty 0 throughout. Refuses to unlock if HV reports good. Ends with `cnc/disable`, which takes the 40 V rail down; forgectrl's start after the takeover brings it back up. |
-| `pwm_stream_test.py` | The LASER_PWM stream-path scope test (on the board, the controller and forgectrl stopped). Streams power bytes only (no step bytes, no FIRE bits, `motor_lock=15`, latch locked) through `/dev/glowforge`. Thus the scope verifies the real power path, with the run-start duty reset and the consecutive-power-byte drop. Compares the position counters before and after. Exit 0 = the counters did not move, idle at the end, no FIRE or emission read back. Ends with `cnc/disable`, which takes the 40 V rail down; forgectrl's start after the takeover brings it back up. |
-| `gate_a_kernel_drills.py` | The kernel laser-safety drills (on the board, forgectrl stopped so that the pulse device is free). `K1` = the controlled-stop deceleration floor. `K2` = the resume waypoint obeys the locked latch. `K3` = a latch unlock in the middle of a ramp never re-arms the FIRE drive. Software witnesses (`cnc/state`, `laser_enable`, `laser_on`, `laser_on_sampled`, interlock bit 3) plus the LASER_ON scope point on the PSU connector. K3 refuses to run if HV reports good. |
+| `fire_test.py` | The FIRE drop-timing scope test (on the board). A = latch locked (expects nothing on FIRE or LASER_ON). B = latch unlocked, normal end of data. U = a true underrun. Duty 0 throughout. B and U drive FIRE at duty 0 with HV up, because their own run feeds the charge pump. So they run only with the remote-interlock loop open (the interlock connector unplugged on a Pro, the J8 jumper pulled on a Basic or Plus), which sets the interlock latch and blocks LASER_ON whatever the button does. They start only while nothing else feeds the charge pump and the chain reads open by the guard `kernel.fire-line` itself uses before an unlock: the kernel drives the interlock latch's SET (`interlock_circuit` bit 4), and the switches read the loop open (EV_SW 5) and the interlock latch itself set (EV_SW 6). The guard is read before the pulse device is opened and again right before the unlock. The button latch must read set after the unlock, and every sample of the run is judged as `kernel.fire-line` judges one: the button latch set, the loop still read open from bit 4, and LASER_ON off (bit 0). A reading that says otherwise relocks the latch at once and fails the drill. The page's Abort, a lost terminal and a Ctrl-C relock the latch too and halt the run, and U ends with streaming off on every way out the tool sees. No later signal cuts that way out short, and a Ctrl-Z does not stop the drill. A signal that kills the interpreter (SIGKILL, SIGQUIT) falls to the kernel's close of the pulse device, which halts the run and locks the latch. Keep your hands off the button. Judged as the catalog test `kernel.fire-line` judges the same phases, any LASER_ON sample included: exit 0 = pass, 1 = fail, 2 = refused. Ends idle with the 40 V rail up. |
+| `pwm_stream_test.py` | The LASER_PWM stream-path scope test (on the board, the controller and forgectrl stopped). Streams power bytes only (no step bytes, no FIRE bits, `motor_lock=15`, latch locked) through `/dev/glowforge`. Thus the scope verifies the real power path, with the run-start duty reset and the consecutive-power-byte drop. Compares the position counters before and after. Exit 0 = the counters did not move, idle at the end, no FIRE or emission read back. Ends idle with the 40 V rail up. |
+| `gate_a_kernel_drills.py` | The kernel laser-safety drills (on the board, forgectrl stopped so that the pulse device is free). `K1` = the controlled-stop deceleration floor. `K2` = the resume waypoint obeys the locked latch. `K3` = a latch unlock during a run never re-arms the FIRE drive: a plain run starts at the full step rate with no ramp, so K3 proves the running half of the kernel's rule. Software witnesses (`cnc/state`, `laser_enable`, `laser_on`, `laser_on_sampled`, interlock bit 3) plus the LASER_ON scope point on the PSU connector. K3 unlocks under its own run, which raises HV, and its FIRE line stays an input. So it runs only with the remote-interlock loop open (the interlock connector unplugged on a Pro, the J8 jumper pulled on a Basic or Plus), as `fire_test.py` B and U do, on the same guard, read before the pulse device is opened and again right before the unlock, and only while nothing else feeds the charge pump. The button latch must read set after the unlock, and every sample of the run must read it set, the loop open, and FIRE and LASER_ON off; a reading that says otherwise relocks the latch at once and K3 fails. The page's Abort, a lost terminal and a Ctrl-C relock the latch too and halt the run of the drill they end, K1 and K2 included; no later signal cuts that way out short, and a Ctrl-Z does not stop a drill. Keep your hands off the button. Exit 2 = refused. |
 | `laser_stream_test.py` | The host-side laser pulse-stream emission harness. Runs the native null-sink controller with `GFSINK_DUMP`, drives small laser jobs over TCP, and compares the dumped bytes with the kernel feeder contract ([Test](testing.md)). `GFSINK_STALL_MS` and `GFSINK_WRITE_STALL_MS` starve the producer or hold the sink's write once, and `GFSINK_LATCH_LOG` records every latch write for the rules. Runs in the CI of the grblHAL repository. |
 | `z_envelope_test.py` | The host-side Z envelope harness (null-sink controller): the Z soft limit belongs to the driver, not to `$20`, so an unreferenced Z stays collapsed to where the lens stands through a `$20` write and a `$132` write, while X and Y stay free. After a scripted home the bed is the X/Y envelope: a move past it raises `ALARM:2` before any step ships, a jog past it is `error:15`, and a move inside it runs. A sender's `$22` never reaches the core's homing cycle, under any homing mode, and a startup line holds modal state only: a motion line is refused when stored with the motors released, and one already in the settings file is cleared at the next start with no step shipped. Runs in the CI of the grblHAL repository. |
 | `ctlport_test.py` | The host-side controller port harness (null-sink controller): a scripted sender that counts every `ok` and `error` runs beside the port's one client. A port jog's status goes to the port and never to the sender, a port error does not reach the sender's parser, a sender line cancels a port jog and gets its own `ok`, and under an open armed window with `M3` modal and `S` above zero every port operation ships steps and no FIRE tick. Runs in the CI of the grblHAL repository. |
@@ -297,7 +297,7 @@ on the board and run them there.
 | `xy_mode_test.py` | The host-side XY microstep mode harness (null-sink controller): `xy_microsteps` sets `$100`/`$101`, a typed `$100` is overwritten, and `$110`/`$111` are held under a lowered tick. Each mode's machine tick, and a value that is not a mode parsed as none so the controller runs at x32 as with no key, are `xy_scale_test`'s in the grblHAL repository. Runs in the CI of the grblHAL repository. |
 | `planner_blocks_test.py` | The host-side planner buffer depth harness (null-sink controller): the controller restarted at `$398` 1000 answers, reports the depth and runs a move. Runs in the CI of the grblHAL repository. |
 | `laser_lifecycle_test.py` | The host-side lifecycle harness of the operator-armed window (null-sink controller) ([Test](testing.md)). Runs in the CI of the grblHAL repository. |
-| `live_fire_drills.py` | **LIVE LASER** drills, on the board (the bench page) or from a LAN host (`GF_HOST`; `expstop` and `ctrlstart` write to forgectrl, so they run on the board): `live_fire_drills.py <drill> [S] [F]`. The drills are listed below. Each drill waits for the physical arm press of the operator. The exit status is the drill's verdict: 0 pass, 1 fail, 2 refused before anything ran. |
+| `live_fire_drills.py` | **LIVE LASER** drills, on the board (the bench page) or from a LAN host (`GF_HOST`; `expstop` and `ctrlstart` write to forgectrl, so they run on the board): `live_fire_drills.py <drill> [S] [F]`. The drills are listed below. Each drill waits for the physical arm press of the operator. The exit status is the drill's verdict: 0 pass, 1 fail, 2 refused before anything ran. The page's Abort sends the controller's soft reset first, which ends the drill's job wherever it stands: canceled in the button wait, the latch relocked in motion. A drill that stops waiting for its job's end (`witness`, `ircut`, `pthresh`, `dladder`, `expstop`) sends the same reset before it reports the fail, so no job of its own waits for a late press. |
 | `pacing_test.py` | The protocol-loop pacing check (on the board, dry motion). The idle state and the parked-in-Hold state are coarse-paced. Active motion is tight-paced. A feed hold and resume in the middle of a move keeps the position, with no feeder starve. |
 | `gfbench.py` | Not a tool: the helper that the board and host tools share. `HOST` and `LOCAL` from `GF_HOST`; `board(cmd)` (a local `sh -c`, or ssh); the factory coolant conversion `degc()`; `data_path()` (`FORGETEST_BENCH_DATA`, else `/data/forgetest/bench/` on the board, else next to the tool); the HTTP API of forgectrl with the panel token; `setting(key)` (from forgectrl, or from `/data/forgefirm/forgefirm.conf` on the board while forgectrl is stopped); `arming_processes()` (forgectrl, a controller, the cloud client or any holder of the pulse device, while one runs); `exit_on_signal()` and `put_back()` (a SIGTERM or a SIGHUP ends a tool through its restore steps, each in its own try, and a second one waits for them). |
 | `fan_test.py` | The fan and coolant bench (board or host; the controller runs). Takes a snapshot of the fan PWMs, the tachometers, and the temperatures. Drives M8 (the cut fans), then M9 (cooldown, then idle). Verifies through the tachometer readbacks. |
@@ -313,14 +313,14 @@ on the board and run them there.
 | `bump_seek.py` | The accelerometer bump-seek homing prototype (on the board, from the shell on the bench reference only: a seek that misses the contact stalls the X motor at the rail once a segment, so the page does not offer it). Creeps toward a rail in bounded jog segments through grblHAL TCP, learns the moving-noise baseline for each segment, detects the contact jolt (about 530 Hz sampling, 2-sample confirm), cancels the jog (0x85), and backs off. `st-accel` is bound again on every exit. CSV to `/tmp/bump.csv`. |
 | `puls_profile.py` | Decodes factory `.puls` streams (raw or with a GF1 header) into velocity and acceleration profiles: the peak speeds, the ramp-slope fits, the segments for each move, the Z cadence. Runs anywhere (standard library only). The source of the factory-true grblHAL defaults: 700/590 mm/s² acceleration, 200 mm/s maximum rate, 28160 Hz travel tick. |
 | `cp_watchdog_timing.py` | The one-shot timing of the HV charge-pump watchdog (on the board). Latches each CHG_PUMP feed pulse in the edge detector of GPIO3 (pin 24 only, IMR untouched, ICR2 restored on every exit, an Abort included) and polls the `!Q` (`charge_pump_alive`) and `!HV_ENABLE` (`hv_enable`) pads through `/dev/mem` in a tight loop, while it commands short local jogs. Prints, for each run, t_w (the last pulse to the fall of Q), the delay from Q to HV_ENABLE, the priming latency, and the feed period, with the worst gap of the loop as the resolution. Motion only, laser locked, no other Grbl sender attached. |
-| `resume_dark_lead.py` | The pause and resume timing of the safety chain (on the board, as root). Samples LASER_ON, FIRE, HV_ENABLE, the charge-pump watchdog, the button, and the doors from the SoC pads through `/dev/mem` at about 2 kHz, with the motion dated from the kernel step counters, across a pause and a resume that the button presses of the operator drive. Reports how long HV_ENABLE survives after the stream stops, how fast the chain re-arms on the resume, and, with `--run live`, the dark lead between FIRE on again and LASER_ON that follows it, in milliseconds and in millimeters at the feed of the job. `--run dry` (the default) commands no laser at all. `--auto P,R` drives the pause and the resume with `!` and `~` for an unattended rehearsal. `--run live` needs the arm press and the live-fire precautions. GRBL mode, no other Grbl sender attached. |
+| `resume_dark_lead.py` | The pause and resume timing of the safety chain (on the board, as root). Samples LASER_ON, FIRE, HV_ENABLE, the charge-pump watchdog, the button, and the doors from the SoC pads through `/dev/mem` at about 2 kHz, with the motion dated from the kernel step counters, across a pause and a resume that the button presses of the operator drive. Reports how long HV_ENABLE survives after the stream stops, how fast the chain re-arms on the resume, and, with `--run live`, the dark lead between FIRE on again and LASER_ON that follows it, in milliseconds and in millimeters at the feed of the job. `--run dry` (the default) commands no laser at all. `--auto P,R` drives the pause and the resume with `!` and `~` for an unattended rehearsal. `--run live` needs the arm press and the live-fire precautions. GRBL mode, no other Grbl sender attached. The page's Abort sends the controller's soft reset before the tool exits. |
 | `pgood_probe.py` | The supply's power-good line against the laser chain (on the board, as root, no scope). Polls the kernel's readbacks (`laser_pgood` as the raw pin level, `laser_on`, `laser_enable`, `charge_pump_alive`) and the switch device's HV_ENABLE and doors bits at a few hundred hertz, with `hv_current` at 20 Hz, and prints every transition with a timestamp plus a per-line summary. Drive the machine meanwhile (a dry jog, an armed cut, a pause, a lid open); the probe only watches. It needs no file on the board: run it as `python3 -` over an ssh session with the script on standard input. |
 | `bench_m2.py` | The motion-quality bench. Runs against the board over TCP port 23: bounded round-trip jogs (sanity, maximum rate, diagonal) and a feed hold and resume in the middle of a move. Reports the peak feed, the state transitions, and the position drift. |
 | `xy_pattern_accel.py` | The XY microstep modes by the head accelerometer with the machine silent (on the board, the machine homed and standing at home, the lid closed, no other Grbl sender). Per mode given (default 8, 16, 32) it stores `xy_microsteps`, waits for the restarted controller, takes the cooling engine's quiet hold (`POST /cool/quiet`: the air assist, exhaust, intake and purge fans, the coolant pump and the TEC off, so the modes can be heard as well as measured; the pattern is dry, the laser latched), waits the fixed 10 s, then samples the head accelerometer straight over the bus at 800 Hz through the pattern: from home to (18, 9) in, to (9, 9) in, a 9 in circle from its mid-bottom back to (9, 9), to (9, 0), home, every leg at F12000. Reports the cruise-window RMS and peak-to-peak of X and Y per leg and overall, the leg times, the kernel counters against home, and `cnc/underruns`; a JSON record with the raw trace goes to the bench data directory. The engine releases the hold itself when the coolant crosses its ceiling: the tool then stops at the end of the leg and exits 1, since the reading is no quiet one. The hold and the accelerometer go back on every exit, an Abort included; the mode it found (an unset key unset again) goes back once the machine has stopped, and when it has not stopped within 120 s the tool says so and exits 1. |
 | `arc_tolerance_sweep.py` | How fine an arc the controller can plan: a `$12` ladder on the 9 in circle at F12000 (on the board, the machine homed and at home, the lid closed, no other Grbl sender, the machine silent through the quiet hold). Per rung it reports the chords and the chord boundaries a second, the circle time against the ideal, the lowest feed mid-circle and the fewest free planner blocks (a starved planner shows as both), the controller CPU, clamped events, underruns and the accelerometer's cruise RMS. The quiet hold goes back on every exit path, an Abort included. `$12` and the XY microstep mode it found go back, each write checked, and the head returns home from where it stands, once the controller reports Idle and the kernel is idle; when the machine has not stopped within 120 s none of the three is attempted, and the tool says so and exits 1. `--mode` picks the XY microstep mode (default 16). |
 | `raster_dry.py` | A dry raster at top speed at each XY microstep mode (on the board, the controller in GRBL mode, idle, no other Grbl sender). For each mode given (default 8, 16, 32) it stores `xy_microsteps` through forgectrl, waits for the restarted controller, streams 60 passes of 150 mm at F12000 with the laser off, and reports the peak feed, the controller CPU, the kernel counters against the start, `cnc/underruns` and any clamped-event line. Needs 150 mm of free +X and 12 mm of free +Y travel from where the head stands. The mode it found (an unset key unset again) goes back on every exit, an Abort included, once the raster already queued has played out; when it has not within 120 s the tool says so and exits 1. |
-| `platform_drills.py` | The kernel platform drills (on the board, forgectrl stopped so that the pulse device is free; start forgectrl again after). `platform_drills.py deadman|rmmod|decay|led|all`. `deadman` trips the kernel dead-man in the middle of a run and reads back what it touched: the heater and the TEC off, with the heater's lapse count (`heater_lapses`) unmoved, so the dead-man and not the lease turned the heater off; it puts back the resting posture it found on every exit. `rmmod` does three rmmod and modprobe cycles while another thread reads `cnc/state` and `cnc/position` in a tight loop; the module comes back disabled each time, so `rmmod` takes the 40 V rail down, and forgectrl's start after the takeover brings it back up. `decay` sets each decay mode and microstep mode on each axis and reads each back. `led` drives the button and lid LEDs through their target and pulse settings and back to rest. |
-| `debug_kernel_drills.py` | The lock drills of the debug-kernel image (on the board, the page's takeover, forgectrl stopped: it refuses while forgectrl, the controller or the cloud client runs, and never starts or stops forgectrl itself). Three `glowforge.ko` load and unload cycles under `DEBUG_MUTEXES` and a forced `-EPROBE_DEFER` unwind, each read against `dmesg` for lock splats. Takes the 40 V rail down; forgectrl's start after the takeover brings it back up. Refuses on a kernel without `CONFIG_DEBUG_MUTEXES`. |
+| `platform_drills.py` | The kernel platform drills (on the board, forgectrl stopped so that the pulse device is free; start forgectrl again after). `platform_drills.py deadman|decay|led|all`. None of them takes the 40 V rail down. `deadman` trips the kernel dead-man in the middle of a run and reads back what it touched: the heater and the TEC off, with the heater's lapse count (`heater_lapses`) unmoved, so the dead-man and not the lease turned the heater off; it puts back the resting posture it found on every exit. `decay` sets each decay mode and microstep mode on each axis and reads each back. `led` drives the button and lid LEDs through their target and pulse settings and back to rest. |
+| `debug_kernel_drills.py` | The lock drills of the debug-kernel image (on the board, the page's takeover, forgectrl stopped: it refuses while forgectrl, the controller or the cloud client runs, and never starts or stops forgectrl itself). Three `glowforge.ko` load and unload cycles under `DEBUG_MUTEXES`, with another thread reading `cnc/state`, `cnc/position`, `cnc/faults` and `head/hall_sensor` in a tight loop the whole time, and a forced `-EPROBE_DEFER` unwind, each read against `dmesg` for lock splats and oopses. Takes the 40 V rail down; forgectrl's start after the takeover brings it back up. Refuses on a kernel without `CONFIG_DEBUG_MUTEXES`. |
 | `fdscan.sh` | On the board (copied to `/tmp`). While forgectrl spawns helper children (the curl of the update check, the media-ctl and v4l2-ctl of the snapshot), scans each child for a descriptor on the pulse device. Expected: none. Only the controller (the GRBL controller, or the cloud client in cloud mode) inherits `/dev/glowforge`. A scan that sees no helper child (the controller, itself a child of forgectrl, does not count) fails. Usage: `fdscan.sh <panel-token>`; exit 0 pass, 1 fail. |
 | `netblip.sh` | On the board (copied to `/tmp`), while a cloud session is live. Blackholes each established port 443 peer and breaks name resolution for N seconds, then restores both, on every exit (an interrupt, a SIGTERM and a lost terminal included). The cloud client must see the dead socket and exit toward stopped-and-safe, and the respawn of the supervisor must connect again when the network is back. Usage: `netblip.sh [seconds]` (default 75). |
 
@@ -419,7 +419,7 @@ hostname. Everything else is pinned (ESP-IDF v5.5, the mDNS component in
 ./fixture.sh build            # idf.py if installed, else the espressif/idf container (docker or podman)
 ./fixture.sh flash COM5       # or /dev/ttyUSB0; esptool from pip talks to the board directly
 ./fixture.sh monitor COM5     # the log
-./fixture.sh test             # the host test of policy.c
+./fixture.sh test             # the host tests: the policy, the request authentication, the relays, the API handlers
 ```
 
 Either USB port of the DevKit flashes. The port marked UART also shows the
@@ -437,13 +437,18 @@ connects again forever, and it never puts the radio to sleep. The API is
 HTTP on port 80, JSON, LAN only, with no OTA (the flash occurs over USB and
 nowhere else).
 
-Each request carries the key in `X-Fixture-Key`. Without it, or with a wrong
-one, each path answers 401, and the attempt is logged with the address of
-the caller.
+The key never travels. Each request but `GET /nonce` carries a nonce that
+the fixture issued for it, in `X-Fixture-Nonce`, and in `X-Fixture-Mac` the
+lowercase hex of HMAC-SHA256 under the key over the method, the URI as sent,
+the nonce, and the body (`method "\n" uri "\n" nonce "\n" body`). The fixture
+takes each nonce once, and a nonce expires 10 s after it was issued. Without
+a good nonce and MAC, each path answers 401, and the attempt is logged with
+the address of the caller.
 
 | Request | Does |
 |---|---|
-| `GET /` or `/state` | The identity, the firmware version, the uptime, the states of the three channels, whether the button is enabled, the wifi link |
+| `GET /nonce` | `{"nonce": "<32 hex>", "expires_s": 10}`: the nonce for one request. It needs no key |
+| `GET /` or `/state` | The identity, the firmware version, the uptime, the states of the three channels, whether the button is enabled, the wifi link, and `httpd_stack_free`: the least stack the server's task has had free since boot, in bytes |
 | `POST /lid {"state":"open"}` | Energizes the lid channel (the loop opens); `"close"` releases it |
 | `POST /interlock {"state":"open"}` | The same for the interlock loop |
 | `POST /button {"ms":200}` | One press. `ms` is clamped into 20 to 500 (200 when absent). 409 while the enable jumper is out, or while a press is in progress |
@@ -453,9 +458,14 @@ An action answers with the state as `GET /` shows it. The fixture does not
 read the switches of the machine. The tool verifies each action through the
 readings of the machine, which is the point.
 
+A request is signed, so a bare `curl` cannot make one. The client of the
+tool can: on a dev image, where `forgetest` is an installed package, or from
+the `forgetest/` folder of a forgefirm checkout:
+
 ```
-curl -s -H "X-Fixture-Key: $KEY" http://forgefixture.local/
-curl -s -H "X-Fixture-Key: $KEY" -d '{"state":"open"}' http://forgefixture.local/lid
+KEY=... python3 -c 'import json, os; from forgetest import fixture
+f = fixture.Fixture({"hostname": "forgefixture", "key": os.environ["KEY"], "channels": list(fixture.CHANNELS)})
+print(json.dumps(f.status()))'
 ```
 
 ### The side of the tool
@@ -479,11 +489,43 @@ each run, and at most every 30 s otherwise. What holds:
   forgectrl, in the same way as it waits for the hand of an operator. If the
   box fails to do an action, the test falls back to the notice for the
   operator, and the record says so (`evidence.actions[].by`,
-  `fixture_error`). In an unattended run there is nobody to fall back to,
+  `fixture_error`). A loop that the operator opened in the box's place is
+  closed by both: the box is asked, since it may hold the loop open as
+  well, and the operator is asked to restore it. In an unattended run there
+  is nobody to fall back to,
   and the test ends ERROR with the refusal named. The tool spaces two button
   presses: the next one waits for the end of the last pulse, plus a 300 ms
   release. Thus the controller sees the release between them, and not one
-  long press.
+  long press. A request that may have reached the box is not sent again,
+  except one that the box takes the same way twice (a state read, a lid or
+  interlock state, the release): a press whose answer is lost is reported,
+  and never made a second time. An answer to a press that is neither 200
+  nor one of the refusals the box makes before it presses (400, 401, 409,
+  413) counts as lost too. Nobody is asked to make such a press either,
+  since a person asked then could press twice: the test watches for what
+  the press does, and a press that is not seen ends the test ERROR. The
+  watch ends 20 s after the tool had the nonce for the press at the latest
+  (the request goes out right after the nonce), whatever the test's own
+  wait. The end of the test then ends its job. So a cut whose pause press
+  was lost plays on, as commanded and with the operator present, for 20 s
+  from the request at most, plus the time the test's end takes to stop the
+  job. The box can still make such a press until the nonce of its request
+  expires (10 s) and hold it for one pulse, so a cut can pause up to 10.5 s
+  late. It pauses late, never twice, as long as nobody else presses in that
+  time: a person who pauses the cut unasked has it resumed by the box's
+  late press. An arm or resume press that a test asks for by name is
+  treated as the pause press is. At the arm cue of a live test nobody is
+  asked for a press while the box can still make it; once that time is
+  over (about 11 s after the request), a button that is still lit is asked
+  of the operator, and after an Abort nobody is asked. The end of a test's
+  body waits that time out before the box is released, and so does the
+  next press that the box is asked for, whichever client sent the lost
+  one. A loop request whose answer was lost is timed the same
+  way: the next loop request and the end of the test's body wait until the
+  box can no longer serve it (10 s), so a close or a release that was held
+  up never lands on a loop that a later test opened. The tool counts the
+  10 s and the pulse as the firmware's headers give them, and it does not
+  use a nonce that the box says lives longer.
 - **An operator test that the fixture can run alone runs unattended.** A
   test declares its actions and, with `hands=(...)`, what else it asks of a
   person ("app" for a job in the Glowforge app). An `operator` test whose
@@ -498,7 +540,26 @@ each run, and at most every 30 s otherwise. What holds:
   bench configuration says `arm_press: true`. Then, and only with the jumper
   in, the fixture presses when the button breathes white (all three LED
   channels pulsing, the pattern a controller shows only while a job waits
-  for the press), and the record says so.
+  for the press), and the record says so. Every press a test asks for by
+  name counts as an arm press, a resume press included, with two
+  exceptions, each judged on the machine: a pause press while the kernel
+  plays (it takes the beam off), and a plain press while the cooling engine
+  reads no armed window and the laser latch reads locked (a dark check's).
+  Neither is made while the button breathes white or cannot be read, and a
+  reading that fails withholds the press. The press is judged before the
+  fixture is asked and again right before its request goes out, after the
+  spacing and the request's nonce. The fixture makes those; any other press
+  is a person's unless `arm_press` is true, and in an unattended run it
+  fails the test. A pause or plain press that the judgment withholds is
+  asked of the operator in a notice that says what the judgment found, not
+  in the test's own words, which no longer describe what a press would do.
+  The presence press at a Ready gate hands the fixture the
+  test's pause presses and nothing else: presence is not consent to fire.
+  An arm press the fixture was asked for is made only while the test's
+  body runs: a test that ends before its job reaches the arm wait leaves no
+  press for the next job that does, and the end of a test's body waits for
+  a press under way: the box's pulse, and the time in which the box can
+  still make a press whose answer was lost.
 - **No press is ever held.** Every reader of the button catches a press of
   a quarter second or less: forgetest reads the presence press as an edge
   from the switches' input events, the controller's arm wait reads the
@@ -514,10 +575,34 @@ each run, and at most every 30 s otherwise. What holds:
 
 - Each line is driven low first thing at boot, before the radio or the
   server exist, and after each reset.
-- The button is a pulse whose end is armed before the line rises. A hung
-  task trips the task watchdog, which panics and reboots to all-low.
-- The button channel needs the jumper. A leaked LAN key cannot press the
-  button on a fixture whose jumper is out.
+- The button is a pulse whose end is armed before the line rises. The task
+  watchdog watches the idle tasks: a task that spins starves them, and the
+  watchdog panics and reboots to all-low. A task that blocks (the HTTP
+  server, or the timer task that ends the pulse) does not trip it.
+- The key never travels, and a request is good once. A host on the bench
+  network without the key can ask for nonces and nothing else, and a
+  request that it captures answers 401 when it is played again. A host that
+  answers the mDNS name of the fixture, or sits on the path, can hold a
+  request back, drop it, or let it through up to 10 s late. So can any host
+  that can connect to the fixture: its server serves one request at a time,
+  and a connection that sends part of a request holds the ones behind it
+  until the server gives up on it. None of them can change
+  a request or make one of its own. Set `ip` in `fixture.json` to skip the
+  lookup. A host that asks for nonces fast enough pushes out one that the
+  tool holds (the fixture keeps eight): that request is refused, and nothing
+  is done. The answers of the fixture are not signed, which is why the tool
+  proves each action through the readings of the machine. One thing does
+  rest on an answer: the tool takes a 400, 401, 409 or 413 to a press as a
+  refusal that the fixture made before it pressed, and asks the operator.
+  A host on the path can pass the press on to the fixture and answer the
+  tool with one of those itself. The operator is then asked for a press
+  that the fixture has made, and a second press resumes a paused cut. Such
+  a host can also feed an answer in slowly: the tool's 3 s timeout bounds
+  each read of an answer, not the whole of it, so the 20 s above hold for
+  an answer that is lost and not for one that is drawn out. Neither occurs
+  without a hostile host on the bench network.
+- The button channel needs the jumper. Even with the key, nothing presses
+  the button on a fixture whose jumper is out.
 - The contacts in the loops are NC. A fixture fault can only add an open. It
   can never mask a real lid open or a pulled interlock.
 - No OTA, no configuration over the network, and nothing persisted other
@@ -526,7 +611,8 @@ each run, and at most every 30 s otherwise. What holds:
 ### Layout
 
 ```
-main/         the firmware: main.c, wifi.c, api.c, relays.c, policy.c (the pure decisions)
-test/         the host test of policy.c (./fixture.sh test)
+main/         the firmware: main.c, wifi.c, api.c, relays.c, policy.c (the pure decisions),
+              auth.c and sha256.c (the nonces and the request MAC)
+test/         the host tests of policy.c, auth.c, sha256.c, relays.c and api.c (./fixture.sh test)
 fixture.env.example, sdkconfig.defaults, dependencies.lock
 ```
