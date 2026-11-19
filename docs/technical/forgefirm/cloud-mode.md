@@ -104,20 +104,25 @@ each channel are on [The cloud protocol](../machine/cloud-protocol.md).
 ### Camera captures
 
 Camera captures route through forgectrl's snapshot endpoint (it owns the
-imx-media pipeline whenever a stream is open; the snapshot works during an
-active stream and takes a per-shot lamp override), with direct V4L2 capture
-as the fallback when the daemon is unreachable.
+imx-media pipeline; the snapshot works during an active stream and takes a
+per-shot lamp override). It is the only capture path: a snapshot forgectrl
+refuses or does not deliver (a busy queue, a frame it does not vouch for, no
+answer) fails the image action.
 
 **The cameras capture for the cloud client only with the lid closed.** This
-is a privacy rule, not a factory behavior. Both capture paths enforce it
-(forgectrl answers `409` and the direct fallback raises
-`gfhardware.cam.LidOpen`), and the check fails closed. The head camera's
-exception for a local viewer, the panel or an extension package, does not
-reach the cloud client: it is not one
-([The video pipeline](video-pipeline.md#the-privacy-gate)). A refused image
-action is reported to the service as `<action>:failed`, so it resolves
-rather than hanging, and the client does not fall back to a direct grab that
-would refuse identically.
+is a privacy rule, not a factory behavior. forgectrl enforces it (it answers
+`409`), and the check fails closed. A head capture also reads the lid itself
+before it lights the measuring laser, so a capture refused for a lid already
+open never lights it. A client that is shutting down, or an action that is
+canceled, takes no head image: the stop is read before the laser is lit and
+again right after, and a stop read with it lit puts it out with nothing
+captured; an image taken while a stop came is not uploaded.
+The head camera's exception for a local viewer, the panel or an extension
+package, does not reach the cloud client: it is not one
+([The video pipeline](video-pipeline.md#the-privacy-gate)). A refused or
+failed image action is reported to the service as `<action>:failed`, so it
+resolves rather than hanging. So is an image the storage does not take: the
+upload's refusal fails the action, never `:completed`.
 
 Head images are captured with the white torch off, because added white light
 washes out the measure-laser dot the cloud's focus analysis needs.
@@ -481,6 +486,18 @@ buffered at once, not how long a job may be (below).
   every job logs the body it arrived as and the program it played, so the
   ratio the guards are sized against is on record should a job ever get
   close.
+- The download must keep moving, and a stop reaches it. The body is read as
+  it arrives, and on every receive the client asks whether the action was
+  canceled or the client is shutting down, and whether the body has averaged
+  16 KiB/s past a 30 s grace counted from the answer's head; either ends
+  the download, and the job is
+  reported canceled. Each read, the head's and the body's, waits up to 15 s,
+  so a body that pauses for less is taken. Getting the answer takes up to
+  five attempts, each with 5 s on the connect and 15 s per read, and waits
+  of 1, 2, 4 and 8 s between them; no attempt starts or waits past 60 s,
+  and an attempt under way is bounded by its own timeouts. Only an attempt
+  that got no answer is tried again, and a stop is read before every attempt
+  and through every wait.
 
 On the wire, a canceled or refused print is reported as `:cancelled`; a job that never moved ends that way too, never as `:completed`. <!-- style: ignore -->
 
@@ -574,7 +591,7 @@ ForgeFIRM **never downloads or installs factory firmware.**
   here: the check itself did not happen.
 - On connect (when `FACTORY_FIRMWARE.CHECK` is set) a read-only
   `GET /update/current` probe records
-  `{latest_gf_version, tested_against_gf, checked_at}` to
+  `{latest_gf_version, tested_against_gf}` to
   `FACTORY_FIRMWARE.STATUS_FILE` (`/data/forgefirm/gf-latest.json`).
 - forgectrl reads that file and shows a **compatibility warning** whenever
   the live service has moved past the tested baseline, regardless of whether
@@ -601,7 +618,7 @@ The operator's procedure for the credentials and the panel fields is on
 
 | Where | Keys |
 |---|---|
-| `/data/forgefirm/gfhome.conf` (seeded from `/etc/gfhome.conf.sample`) | `SERVICE.*` (server and status URLs, and `USER_AGENT`: the User-Agent the service sees, default `ForgeFIRM/<version>` with the version from `/etc/forgefirm-version`), `FACTORY_FIRMWARE.CHECK` / `STATUS_FILE`, `FORGECTRL.URL`, `LOGGING.SAVE_PULS` / `SAVE_SENT_IMAGES` (both default off) and `LOGGING.CAPTURE_DIR` (default `/data/forgefirm/captures/<app>`), `MOTION.*` (including `WARM_UP_DELAY` and `COOL_DOWN_DELAY`). No `THERMAL` key is read: the coolant limits are the cooling engine's. |
+| `/data/forgefirm/gfhome.conf` (seeded from `/etc/gfhome.conf.sample`) | `SERVICE.*` (server and status URLs, and `USER_AGENT`: the User-Agent the service sees, default `ForgeFIRM/<version>` with the version from `/etc/forgefirm-version`), `FACTORY_FIRMWARE.CHECK` / `STATUS_FILE`, `FORGECTRL.URL`, `LOGGING.SAVE_SENT_IMAGES` (default off) and `LOGGING.CAPTURE_DIR` (default `/data/forgefirm/captures/<app>`), `MOTION.*` (including `WARM_UP_DELAY` and `COOL_DOWN_DELAY`). No `THERMAL` key is read: the coolant limits are the cooling engine's. |
 | `/data/forgefirm/forgefirm.conf` (managed from the forgectrl UI) | `controller_mode` (`grbl` / `cloud`, read by the forgectrl supervisor, which spawns exactly one controller at boot and on every mode switch; the init scripts defer to it), `homing_mode`, identity overrides `gf_serial` / `gf_password` (a serial override re-derives the hostname), the pause pair `cloud_pause_backtrack_ticks` / `cloud_resume_lead_ticks`, the cooling-hold bound `cloud_hold_max_s`, the download guards `pulse_warn_threshold_bytes` / `pulse_reject_threshold_bytes` (bytes of compressed body held in memory, unset = 32 MiB warn and 128 MiB refuse, 0 lifts either), and the log levels `log_gfcloud_disk` / `log_gfcloud_remote` and `log_gfhome_*` (each `off`..`debug`; read at process start, so applied at reboot). |
 
 ### The gfutilities configuration file
@@ -621,15 +638,14 @@ is supported within a section.
 | `[MACHINE]` | `serial`, `password` | **Credentials** the machine signs in with (below). |
 | | `hostname`, `head_id`, `head_serial`, `head_firmware` | Optional identity overrides reported in the settings report. |
 | `[FACTORY_FIRMWARE]` | `check` | Whether to query the advertised firmware version. |
-| | `download_dir` | Where downloaded firmware would be written (ForgeFIRM never downloads it). |
 | | `fw_version`, `app_version` | Optional reported-version overrides. |
 | `[EMULATOR]` | `base_dir` | Root for the emulator's resource folders. |
 | | `image_src_dir` | Canned camera images (`HOME_1..4.jpg`, `HEAD_*.jpg`; an optional `LID_IMAGE.jpg` overrides `HOME_4.jpg` as the plain bed image). |
-| | `motion_dl_dir` | Where downloaded motion and pulse files are written. |
+| | `motion_dl_dir` | Where each job's `.info` file (its header and statistics) is written; the emulator keeps no program. |
 | | `bypass_homing` | Experimental: start with the homing cycle skipped. |
 | | `material_thickness` | Selects which canned head image to return. |
 | `[LOGGING]` | `file`, `level`, `console_level` | Log file path and log levels (the example's handlers). |
-| | `save_puls`, `save_sent_images`, `dir` | Optional debug captures of downloaded pulse files and uploaded images, written under `dir` (both off by default). |
+| | `save_sent_images`, `dir` | Optional debug capture of uploaded images, written under `dir` (off by default). |
 | `[MOTION]` | | Additional tunables read from the config file. |
 
 ### The machine credentials
@@ -687,7 +703,10 @@ captures (the dev image's gfutilities fixtures under
 `/usr/share/gfutilities/emulator/`, captured on a machine of this type with
 the head at its home position), the pulse file downloaded and parsed
 through the same path a job takes, and a print reported running and complete
-without a button wait and without moving anything. Nothing is armed and
+without a button wait and without moving anything. A job the machine would
+refuse ends canceled on the wire, as the machine ends it. Of a job, only its
+header and its statistics are kept (an `.info` file in the work directory),
+never its program. Nothing is armed and
 nothing moves; the pulse device is never opened. Like any controller under
 forgectrl it reports its job state to the cooling engine, idle and unarmed
 for as long as it lives, so the supervisor's mode switch completes on the

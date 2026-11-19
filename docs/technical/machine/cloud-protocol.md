@@ -17,8 +17,12 @@ the factory machine behaves inside a session is on
 
 The machine uses two channels, mirroring the real device:
 
-1. **HTTPS** (`https://app.glowforge.com`): sign-in, firmware check, image
-   upload, and motion (pulse) file download.
+1. **HTTPS**: sign-in and the firmware check on `https://app.glowforge.com`,
+   with the session's token; the motion (pulse) file download from the
+   signed storage URL an action names, and the image upload, a PUT to the
+   presigned URL an action names. The machine takes both storage URLs over
+   https only, sends them no session token, and follows no redirect from the
+   download.
 2. **WebSocket** (`wss://status.glowforge.com`): a persistent,
    auto-reconnecting control channel (subprotocol `glowforge`) carrying JSON
    *action* messages from the service and *event* messages from the machine.
@@ -51,6 +55,12 @@ which the `WsClient` drains to the service. The library that implements this is
 - The machine signs in at `/machines/sign_in` with its serial number and
   password. `sign_in` returns two JWTs: `auth_token` (Bearer, ~6 h) and
   `ws_token` (a path component of the WS URL, ~30 s expiry, single-use).
+- The sign-in's answer and the firmware probe's are read as JSON objects, no
+  further than 64 KiB once decoded, and no further than 128 KiB as sent.
+  gzip is the only encoding asked for: an answer in gzip is read decoded,
+  its first member whole, and after it what a later member decodes before
+  it ends or fails, as urllib3 reads one; one in no encoding is read as it
+  is, and one in any other encoding is refused.
 - Every HTTPS request and the WebSocket handshake carry a `User-Agent`.
   gfutilities sends `SERVICE.USER_AGENT`, which ForgeFIRM sets to
   `ForgeFIRM/<version>` from the image stamp; the library's own default is
@@ -63,8 +73,28 @@ which the `WsClient` drains to the service. The library that implements this is
   idle session. That is routine: the reconnect loop re-authenticates with a
   fresh `auth_token` and the machine stays signed in and serving actions
   without operator involvement.
-- Any HTTP request that gets a 401 re-signs-in and replays once (the sign-in
-  request itself never retries, so there is no recursion).
+- Any HTTP request to the service's own host that gets a 401 re-signs-in and
+  replays once (the sign-in request itself never retries, so there is no
+  recursion). A 401 from another host is that host's answer.
+- After a lost session the WS client waits before it reconnects: 5 s at
+  first, doubling after each failed attempt up to 300 s, each wait drawn
+  between half and all of its value. A session that stayed up 60 s starts
+  the count again, so the routine drop above costs only the first, short
+  wait.
+- The service loop ends the session, and the process restarts and connects
+  again, only for a reconnect that is stuck: the socket seen down, with the
+  machine idle (no action running, no event waiting to go out), at every
+  pass for 900 s, and the client's reconnect loop not having begun an
+  attempt or a wait for as long. An outage of any length keeps the session
+  while the loop cycles, beginning one at least every 300 s plus one sign-in
+  and one handshake (bounded at 20 s), and so does the routine drop of a
+  long session: the count runs from the drop, not from the session's start.
+  A job that ends during an outage keeps its events for the reconnect. An
+  end by this rule exits the client, which forgectrl respawns; the new
+  process's first settings report carries the machine's values, and the
+  service answers it with its connect-time hunt, as at any start without
+  the no-hunt marker, lid open or closed. Only a reconnect loop that has
+  not begun an attempt or a wait for 900 s comes to that.
 - `ws_connect()` returns the running client; `GFUIService` stops it (flush
   final events, close socket, join) when the session ends. The WS client and
   action threads are daemon threads: nothing about a session can keep the
@@ -78,19 +108,23 @@ which the `WsClient` drains to the service. The library that implements this is
 ## Wire format
 
 A WS text frame may pack **several newline-delimited JSON objects**; each is
-parsed separately, and unparseable objects are logged and skipped.
+parsed separately, and unparseable objects are logged and skipped. A frame
+longer than 1 Mi characters (1,048,576) is dropped unread.
 
 **Incoming action envelope** (server → machine): `id` (int64, becomes
 `action_id`), `action_type`, `machine_serial` (ignored), `status`,
 `motion_url` (hunt/motion/print), `settings` (sparse per-action dict), and on
-image actions `endpoint` (presigned upload URL).
+image actions `endpoint` (presigned upload URL). An action whose `id` is
+not a positive integer is refused and not answered: there is no id to answer
+it on.
 
 Only `status:"ready"` starts an action; the other statuses in the protocol
 (`new`/`started`/`success`/`failure`) never launch work and are ignored.
 **Cancellation is the same action `id` re-sent with `status:"cancelled"`.** <!-- style: ignore -->
 
-**Outgoing event envelope** (machine → server): `id` (monotonic per-connection
-counter), `timestamp` (ms since daemon start, not wall clock), `type:"event"`,
+**Outgoing event envelope** (machine → server): `id` (a counter that rises
+for the life of the client process, across reconnects), `timestamp` (ms since
+the client started, on the monotonic clock, not wall clock), `type:"event"`,
 `version:1`, `level`, `action_id` (absent on unsolicited events), `event`.
 Parser note: an event's `<action>` prefix segment can be empty; never assume
 `split(':')[0]` is non-empty.
@@ -111,7 +145,7 @@ through a single dispatch table shared by `gfcloud` and `gfhome`:
 | `lidar_image` | Head captures with the distance-measuring laser (per-shot settings arrive as a list). |
 | `user_image` | User-requested snapshot: a lid-camera capture, lid closed. Same as `lid_image` in the factory too, name apart. |
 | `factory_reset` | Refused with `factory_reset:failed` and **never acted on**: a cloud command must not wipe a ForgeFIRM machine. |
-| `update_check` | Answered with `update_check:completed`; see the firmware policy on [Cloud mode](../forgefirm/cloud-mode.md). |
+| `update_check` | Answered with `update_check:completed` once the firmware probe answers, `update_check:failed` when it does not (no answer, or not a version document); see the firmware policy on [Cloud mode](../forgefirm/cloud-mode.md). |
 | `head_firmware_update` | Refused with `head_firmware_update:failed`: a cloud command does not flash the laser head. |
 | `focus` | Ignored, as the factory application ignores it: its own dispatch has no case for the name. |
 | unknown | Ignored. |
@@ -291,5 +325,10 @@ the storage backend reject it). Without `endpoint`, the legacy
 ## Firmware check
 
 `firmware_check` is a version probe only: the machine reads
-`GET /update/current` and never downloads factory firmware. ForgeFIRM's policy
+`GET /update/current` and never downloads factory firmware. The probe is one
+attempt with no retry: 5 s on the connect and on each read of its answer,
+and a 10 s deadline counted from before the request and judged on every
+receive of the answer's body. The answer's head is bounded by the per-read
+timeout only. A 401 adds one sign-in, with its own retries, and one replay
+of the probe on the same terms. ForgeFIRM's policy
 around it is on [Cloud mode](../forgefirm/cloud-mode.md).

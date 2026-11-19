@@ -85,12 +85,14 @@ It is enforced in two places, because two processes can reach a sensor:
 
 | Owner | Covers | Behavior |
 |---|---|---|
-| forgectrl [`src/cam.c`](https://github.com/openglow-org/forgectrl/blob/main/src/cam.c) | the panel, `/cam/stream`, `/cam/snapshot`, the mjpg-streamer aliases, LightBurn, and the cloud client's normal path | refuses to start capture, refuses stream and snapshot up front (HTTP 409), and re-checks every frame so a lid opened mid-capture tears the pipeline down; a head-camera capture that serves only local viewers keeps running, and a client that is not a local viewer is ended when the lid opens |
-| `gfhardware.cam.capture()` | the cloud client's direct-V4L2 fallback when forgectrl is unreachable, and the capture utility | raises `gfhardware.cam.LidOpen` before configuring the pipeline or touching a lamp |
+| forgectrl [`src/cam.c`](https://github.com/openglow-org/forgectrl/blob/main/src/cam.c) | the panel, `/cam/stream`, `/cam/snapshot`, the mjpg-streamer aliases, LightBurn, and the cloud clients, whose only capture path it is | refuses to start capture, refuses stream and snapshot up front (HTTP 409), and re-checks every frame so a lid opened mid-capture tears the pipeline down; a head-camera capture that serves only local viewers keeps running, and a client that is not a local viewer is ended when the lid opens |
+| `gfhardware.cam.capture()` | the capture utility's direct V4L2 grab | raises `gfhardware.cam.LidOpen` before configuring the pipeline or touching a lamp, reads the lid again just before the frame and once after it, and discards a frame either read finds open |
 
 Both check before any side effect, so a refused capture leaves the lamps and
-the media graph as they were. The direct-V4L2 fallback has no local viewer,
-so it keeps the lid rule for both cameras. `/cam/status` reports
+the media graph as they were; the cloud client's head capture reads the lid
+before it lights the measuring laser. The direct grab has no local viewer,
+so it keeps the lid rule for both cameras. It takes the frame it is handed:
+the frame-health checks below are forgectrl's. `/cam/status` reports
 `capture_allowed` (the live lid reading, the rule for everyone who is not a
 local viewer of the head camera) and `stopped_by_lid` (the last capture ended
 because the lid opened rather than going idle).

@@ -129,12 +129,13 @@ After the service goes quiet the lens takes the run's one reference, on the
 hall sensor's edge, and the driver places it in Z.
 
 The runner writes only what the session needs. Its first write locks the
-laser latch, and every motion it plays starts locked and refuses a FIRE
-byte before the ring. It leaves the button lamp to the GRBL controller, in
-its start, its motions and their ends, and the lid lamp's level and the rail
-to forgectrl: its lid images go through forgectrl's snapshot, and only the
-direct-capture fallback, when the daemon cannot be reached, lights
-`pic/lid_led` for its grab and puts it back. It writes no `cnc/enable` and
+laser latch, and the next turns the head emitters off (the measuring laser,
+the UV LED and the white LED). Every motion it plays starts locked and
+refuses a FIRE byte before the ring. It leaves the button lamp to the GRBL
+controller, in its start, its motions and their ends, and the lid lamp's
+level and the rail to forgectrl: its images go through forgectrl's snapshot,
+the only capture path, and a snapshot forgectrl does not deliver fails the
+action. It writes no `cnc/enable` and
 starts only from an idle kernel: a stepper fault met there is not the
 session's to clear, and the session fails
 ([forgectrl](forgectrl.md#pulse-device-ownership)). Run by hand with no

@@ -66,9 +66,26 @@ These couplings cross the repositories:
   `meta-openglow` before a module change that needs a BSP change.
 - The CI of `python3-gfhardware` runs its tests against
   `Glowforge-Utilities`
-  ([Continuous integration](testing.md#continuous-integration)). Push a
-  `Glowforge-Utilities` change before the `python3-gfhardware` change that
-  needs it.
+  ([Continuous integration](testing.md#continuous-integration)), and the CI
+  of `Glowforge-Utilities` runs the `python3-gfhardware` suite against
+  itself; each takes the other's `next` on `next` and its default branch
+  elsewhere. The pinned job of `python3-gfhardware` runs its tests against
+  the revision `meta-openglow` pins: the pin on its `next` on `next`, and on
+  `scarthgap` elsewhere. The suite stands in for most of the
+  library, so these jobs see a mismatched pair only where a case uses the
+  real library: among those, the case that binds the client's call to
+  `fetch_motion`. A change
+  that needs both repositories is made so that one side still works with the
+  other's current head: a new interface is added before its caller, and an
+  old one is removed only after the caller's pin has moved. Push that side
+  and move its pin, then push the other side and move its pin. The
+  `python3-gfhardware` pin (`meta-openglow`'s `python3-gfhardware-pin.inc`)
+  moves together with `forgefirm`'s `forgefirm-app-pin.inc`, because
+  forgetest-ci holds the two equal; `python3-gfutilities-pin.inc` moves on
+  its own. The release merge takes the same order. Where a change cannot be
+  split that way, every job that pairs the new side with the other's old
+  one is red until the other side's push and its pin have landed, and green
+  again only when it runs again.
 - The `forgetest-ci` workflow of `forgefirm` reads the BSP recipes and their
   pins from `meta-openglow` at the commit the kas lock names, the BSP the
   build takes, for the tree manifest that the coverage lint reads. A BSP pin
