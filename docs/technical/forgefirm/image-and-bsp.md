@@ -54,9 +54,9 @@ modules ([Logging](logging.md)).
 Two images come from one bitbake run: `forgefirm-image` (the release image)
 and `forgefirm-image-dev` (the dev image, a strict superset that the bench
 runs). Both build on the BSP's `glowforge-image`. The dev image adds a root
-login without a password, the Python modules `forgetest` declares beyond
+login without a password (over SSH too), the Python modules `forgetest` declares beyond
 the release image's (`mmap`, `ctypes`, and `statistics`), gdb and
-strace, the acceptance tool `forgetest`, and the bench tools; a release
+strace, `i2c-tools`, the acceptance tool `forgetest`, and the bench tools; a release
 image never has them (it does carry the interpreter and the modules the
 cloud controller and the homing runner import). The release image's sshd
 refuses root and an empty password ([The rootfs lint](#the-rootfs-lint)),
@@ -120,6 +120,9 @@ declares the standard-library module packages it imports. `python3-asyncio`
 is installed on top of those: no ForgeFIRM program imports it, and it is there
 for extensions, which run on the image's interpreter. `nano` is trimmed
 from the release image (8.7 MB, mostly libmagic) and kept on the dev image.
+The BSP base leaves out what no program here uses: the D-Bus daemon (the
+library stays, for `wpa_supplicant`), `glibc-utils`, `localedef`, the
+`sftp` client, and `i2c-tools`, which the dev image adds back.
 
 Both rootfs images must fit a 200 MiB factory eMMC slot (409600 blocks).
 The image recipe deploys a raw ext4 beside the wic, sizes it as content plus
@@ -186,6 +189,12 @@ too, and no campaign runs that image. The rules:
 - **dev-only**: on the release image, nothing of the dev image's: no dev
   marker (`/etc/forgefirm-dev`), no `forgetest` init script, and no
   `forgetest` package in a Python library.
+- **dbus**, **firmware**, **tools**: what the BSP leaves out stays out
+  ([The images](#the-images), [The machine](#the-machine)). On either image,
+  no D-Bus daemon (`dbus-daemon` in a `bin` directory, `/etc/init.d/dbus-1`),
+  no SDMA RAM firmware (`/lib/firmware/imx/sdma/`), no i.MX6 Quad VPU blob,
+  and no `wlconf` tool; on the release image, no I2C tool and no
+  `localedef`.
 - **data-order**: `forgefirm-data` is on the image, and rcS starts it after
   `mountall.sh` (which mounts `/data`) and `slotmigrate` (which needs `/data`
   unmounted), and before every other rcS script that reads
@@ -258,7 +267,7 @@ What must last a reboot, or change at run time, is handled file by file:
 | The machine's name | `/etc/hostname` | `forgefirm-hostname` names the machine `forgefirm-<xxxx>`, from the last four hex digits of the wlan0 MAC address (eth0 on a machine with no WiFi), at S38 in rcS: before poky's `hostname.sh` reads the file and before the network starts. The rootfs is read-only, so the file shows a bind-mounted copy under `/run/forgefirm`. The DHCP client sends the name as the hostname option, so a network with dynamic DNS publishes it. |
 | The console banner | `/etc/issue` | `forgefirm-banner` bind-mounts a copy under `/run/forgefirm` at the first address change after boot and writes the whole banner through it: the image's own lines, kept in a second copy, and one panel URL per global address ([forgectrl](forgectrl.md#http-api)). The boot's run and a lease event can come together, so each run holds a lock and the second waits. |
 | The sshd host keys | `/data/forgefirm/ssh/` | Made at the first start of sshd, kept across updates: the fingerprint of the machine does not change with a release. |
-| The boot timestamp | `/data/forgefirm/timestamp` | Written at shutdown and restored at boot when it is later than the clock; the board has no battery-backed RTC (`forgefirm-persist`). |
+| The boot timestamp | `/data/forgefirm/timestamp` | Written at shutdown and restored at boot when it is later than the clock (`forgefirm-persist`), so the clock starts at the later of the board's SNVS RTC and the last saved time. Whether the SNVS RTC keeps time with the board unpowered is not established: after a power loss the clock can be behind by the time since the last clean shutdown, until NTP's first correction. |
 | The random seed | `/data/forgefirm/random-seed` | Carried from shutdown to the next boot (`forgefirm-persist`). |
 | The logrotate state | `/var/run/forgefirm-logrotate.status` | Fresh at every boot. The rules are size-capped, so nothing depends on it ([Logging](logging.md)). |
 | The rendered rsyslog rules, the settings, the records, the TLS key, the panel token, the GRBL settings store | `/data/forgefirm/` | Unchanged ([Install and update](install-and-update.md#the-update-manager)). |
@@ -374,11 +383,25 @@ on `ttymxc0`; the kernel has no virtual console (no display), so there is no
 getty on `tty1`.
 
 Firmware: the WL18xx blobs (`linux-firmware-wl18xx`) and the VPU blob for
-the i.MX6 Solo (`vpu_fw_imx6d.bin`). The e-paper controller firmware and the
-SDMA RAM firmware for the i.MX6 are removed: no EPDC, and an SDMA that runs its ROM
-scripts by design (the built-in driver probes before the rootfs, and every
-client on the board uses ROM scripts; the pulse script is loaded by
-`glowforge.ko` itself).
+the i.MX6 Solo (`vpu_fw_imx6d.bin`). The e-paper controller firmware, the
+SDMA RAM firmware (the i.MX6's and the i.MX7D's), and the VPU blob for the
+i.MX6 Quad are removed: no EPDC, no i.MX7D or Quad, and an SDMA that runs
+its ROM scripts by design (the built-in driver probes before the rootfs,
+and every client on the board uses ROM scripts; the pulse script is loaded
+by `glowforge.ko` itself).
+
+The WL18xx configuration file, `wl18xx-conf.bin`, is the board's own: the
+`wlconf` recipe builds TI's `wlconf` for the build host and writes the file
+from TI's `default.conf` with the board's values (`glowforge-wl18xx.conf`
+beside the recipe): HT mode 0, the low-band front-end type 0x05, a 5 GHz
+antenna count of 0, one per-channel power limit, and the six dynamic TX
+power values at 0xff. The build fails on a file that differs from that in
+any byte (forgefirm's `forgetest-ci` runs the recipe's `do_compile` too).
+With no 5 GHz antenna counted, the driver registers no 5 GHz
+band. With HT mode 0 the driver (`wl18xx/main.c`) runs MIMO when two
+2.4 GHz antennas are counted, and SISO40 otherwise; the file counts two,
+TI's default, so the 2.4 GHz band runs MIMO, on 20 MHz channels. Only the
+file goes on the image, not the tool.
 
 Kernel modules are named explicitly instead of the `kernel-modules`
 meta-package, which would drag every module the kernel builds onto the
@@ -486,8 +509,15 @@ board NXP shipped; the fragment turns the result into the kernel for one
 board: an i.MX6 Solo with UART, eCSPI2 (the PIC), I2C1 and I2C4,
 three uSDHC ports (WL1805 SDIO, SD, eMMC), PWM1, PWM2, and PWM4, EPIT1 and
 EPIT2, SDMA, MIPI CSI-2 into the IPU, the VPU, the GPU, CAAM, OCOTP, the
-SNVS RTC, WDOG1, and the glowforge nodes. Every line in the fragment is
-expected to survive the merge as written.
+SNVS RTC, WDOG1, and the glowforge nodes. Every line in the fragment must
+survive the merge as written, and the kernel build checks it: a `CONFIG_`
+line of a fragment, set or not set, that is missing from the built
+`.config` fails the build (the bbappend's `do_kernel_configcheck`;
+forgefirm's `forgetest-ci` runs the check's own text too,
+[Test](../../developers/testing.md#continuous-integration)). The
+fragment also pins what the firmware depends on that only the defconfig
+brings, so a defconfig change in a kernel bump fails the build instead of
+dropping it.
 
 What the board needs turned on:
 
@@ -497,10 +527,11 @@ What the board needs turned on:
 | `CONFIG_PREEMPT=y` | Full kernel preemption, as the factory kernel ran (the defconfig gives only `PREEMPT_VOLUNTARY`). Bounds the wakeup latency of the `SCHED_FIFO` pulse feeder and the softirq hrtimers (ramp updates, the safety sampler, the HV-watchdog feed). See [Real time](#real-time). |
 | `CONFIG_PANIC_ON_OOPS=y`, `CONFIG_PANIC_TIMEOUT=10`, `CONFIG_DETECT_HUNG_TASK=y`, `CONFIG_BOOTPARAM_HUNG_TASK_PANIC=y`, `CONFIG_SOFTLOCKUP_DETECTOR=y`, `CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC=y` | An oops becomes a panic so the laser-safing panic notifier in `glowforge.ko` runs (EPIT stop, FIRE parked, charge pump low, steppers de-energized; its oops handler takes the same steps after the oops header, before the rest is printed, [Kernel module](kernel-module.md#fail-safe-behavior)). Without this a NULL dereference in any driver mid-cut kills only the offending task and leaves the SDMA + EPIT engine clocking FIRE bits out of the ring. A hung task and a soft lockup panic on the same reasoning. The boot arguments carry `watchdog_thresh=2`, a soft-lockup threshold of 4 s (the default is 20 s): a CPU stuck with preemption off is reported 3.5 to 6.2 s after it begins (the detector counts in units of about 1.07 s and samples every 0.8 s), and with the report printed the panic comes about 4 to 7 s after it begins. Such a spin starves every process that gates the laser while softirqs, and the charge-pump feed's timer, go on; the module's liveness token ends the feed sooner ([Kernel module](kernel-module.md#safety-functions)). The panic reboots the machine ten seconds after its console output ends (the boot arguments carry `panic=10` as well). |
 | `CONFIG_PSTORE=y`, `CONFIG_PSTORE_RAM=y`, `CONFIG_PSTORE_CONSOLE=y` | The crash record: the oops text and the tail of the console log are kept in the ramoops region the device tree reserves (the 1 MiB at the top of DRAM that the bootloader holds back from the memory node) and come back on the next boot under `/sys/fs/pstore`. The console record holds what the console printed, so under `loglevel=5` ([Device tree](#device-tree)) warnings and worse only; a panic's dump of the kernel log holds every level. |
-| `CONFIG_IMX2_WDT=y` | U-Boot arms WDOG1 with a 60 s timeout before Linux starts. The driver must be pinned; without it nothing adopts the running watchdog and every boot dies in a 60 s reset loop. With the driver in and `/dev/watchdog` left unopened, the kernel core keeps the watchdog fed, and the boot arguments set its timeout from the driver's probe on (`imx2_wdt.timeout=40`). What that timeout bounds, a hang with interrupts off and the race with a panic's own reboot, is on [Boot and storage](../machine/boot-and-storage.md). It is a boot and system watchdog only, never a laser-safety mechanism ([forgectrl](forgectrl.md#watchdog-scope)). |
+| `CONFIG_IMX2_WDT=y`, `CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED=y` | U-Boot arms WDOG1 with a 60 s timeout before Linux starts. The driver must be pinned, and so must the core's adoption of a running watchdog (a Kconfig default the defconfig never names); without them nothing adopts the running watchdog and every boot dies in a 60 s reset loop. With the driver in and `/dev/watchdog` left unopened, the kernel core keeps the watchdog fed, and the boot arguments set its timeout from the driver's probe on (`imx2_wdt.timeout=40`). What that timeout bounds, a hang with interrupts off and the race with a panic's own reboot, is on [Boot and storage](../machine/boot-and-storage.md). It is a boot and system watchdog only, never a laser-safety mechanism ([forgectrl](forgectrl.md#watchdog-scope)). |
 | `CONFIG_CMA=y`, `CONFIG_DMA_CMA=y` | CMA stays on for the camera and imx-media path (the 64 MiB `linux,cma` node) and as the fallback allocator if the dedicated pulse-ring pool fails to attach. |
 | `CONFIG_MXC_EPIT_API=y` | Exposes EPIT1 and EPIT2 to `glowforge.ko` (`arch/arm/mach-imx/epit_api.c`). |
 | `CONFIG_PM=y`, `CONFIG_REGULATOR=y`, `CONFIG_REGULATOR_FIXED_VOLTAGE=y`, `CONFIG_REGULATOR_ANATOP=y`, `CONFIG_ARM_IMX6Q_CPUFREQ=y`, `CONFIG_EXT4_FS=y` (with POSIX ACL and security) | Pinned because the defconfig gets them selected by symbols the fragment turns off. PM carries runtime PM and the GPC power domains (the GPU/VPU rail), and the camera sensor drivers depend on it. The regulator core carries the fixed rails (12 V, 40 V, WLAN enable, camera supplies) and ANATOP (VDDARM for cpufreq). ext4 is the rootfs, `/data`, and the factory slots; with ext2 and ext3 off it mounts those formats too. |
+| `CONFIG_PWM_IMX27=y`; `LEDS_CLASS=y`, `LEDS_TRIGGERS=y`, `LEDS_GPIO=y`; `KEYBOARD_GPIO=y`, `INPUT_EVDEV=y`; `SPI_IMX=y`, `I2C_IMX=y`, `GPIO_MXC=y`, `MMC_SDHCI_ESDHC_IMX=y`, `SERIAL_IMX=y`, `SERIAL_IMX_CONSOLE=y`; `I2C_CHARDEV=y`; `MFD_SYSCON=y`; `OF_RESERVED_MEM=y`; `NVMEM_IMX_OCOTP=y`; `IMX_THERMAL=y`, `CPU_THERMAL=y`; `CRYPTO_DEV_FSL_CAAM=y`, `CRYPTO_DEV_FSL_CAAM_JR=y`, `CRYPTO_DEV_FSL_CAAM_CRYPTO_API=y`, `CRYPTO_DEV_FSL_CAAM_RNG_API=y`, `HW_RANDOM=y`; `IKCONFIG=y`, `IKCONFIG_PROC=y`, `DEBUG_FS=y`; `RTC_DRV_SNVS=y`; `DRM_ETNAVIV=y`; `IIO=y`, `IIO_ST_ACCEL_3AXIS=m`, `IIO_ST_ACCEL_I2C_3AXIS=m`; `SENSORS_LM75=m` | Pinned because the firmware depends on them and only the defconfig brings them. The laser and fan PWMs `glowforge.ko` drives. The LED class and the trigger core (the module registers the PIC's lid and button lamps and a trigger of its own), and the gpio-leds node, the camera mux's output enable. The switch block (the lid, the button, the interlock; the module's interlock handler attaches to its input device) and `/dev/input/event0`, which forgectrl, the GRBL controller and gfhardware read. The buses, the GPIO banks, the eMMC, SD and WL1805 host, and the console. `/dev/i2c-3`, through which forgectrl's crash watch reads the head accelerometer. The IOMUXC GPR register map (EPIT2's SDMA event select, the CSI source mux). The device tree's reserved memory (the pulse-ring pool, CMA, ramoops). The fuses through nvmem (the serial number that names the machine and identifies it to the Glowforge service). The SoC's thermal zone: cpufreq throttling at its passive trip, the shutdown at its critical trip, and the reading forgectrl reports. The CAAM: `ctr-aes-caam` under kernel TLS's AES-GCM, and its RNG, which feeds the kernel's CRNG. `/proc/config.gz` and debugfs, which the acceptance checks read. The SNVS RTC, the clock the boot starts from ([The read-only root filesystem](#the-read-only-root-filesystem)). etnaviv, under forgectrl's GPU demosaic. The LIS2HH12 accelerometers through IIO, which forgectrl's motion-liveness probe and gfhome read, and the chassis LM75 through hwmon, which forgectrl and gfhardware read. Nothing else fails without the thermal zone, the CAAM's RNG, the RTC or etnaviv; the build check does. |
 | `CONFIG_CRYPTO_AES/CCM/GCM/CTR/GHASH/CMAC/SHA256=y` | The ciphers mac80211 asks the crypto API for by name at association time (CCMP, GCMP, BIP/CMAC) and SHA-256 for the signed regulatory database, built in so nothing depends on a module found by alias. |
 | `CONFIG_TLS=y`, `KERNEL_MODE_NEON=y`, `CRYPTO_CHACHA20POLY1305=y`, `CRYPTO_CHACHA20_NEON=y`, `CRYPTO_POLY1305_ARM=y`, `CRYPTO_GHASH_ARM_CE=y` | Kernel TLS. forgectrl's HTTPS records are sealed in the kernel: GnuTLS, built with `--enable-ktls` and turned on by `/etc/gnutls/config` (the `gnutls` bbappend in `meta-forgefirm`, which also carries an upstream fix for ChaCha20-Poly1305 over TLS 1.2), hands each connection's keys to the socket after the handshake. ChaCha20-Poly1305, the listener's first choice, is `rfc7539(chacha20-neon,poly1305-neon)`. The CAAM on this SoC (Era 4) has no GCM mode, so `gcm(aes)` pairs the CAAM's AES-CTR (`ctr-aes-caam`) with the NEON GHASH (`vmull.p8`; the Cortex-A9 has no PMULL), and patch 0016 ([below](#kernel-patches)) keeps each record the CAAM writes in cache lines of its own. Kernel-mode NEON runs with softirqs and preemption off, in sections of at most 4 KiB of data per call. Measured costs are on the [forgectrl](forgectrl.md#http-api) page. |
 | Media: `CONFIG_MEDIA_SUPPORT=y`, `MEDIA_SUPPORT_FILTER=y`, `MEDIA_SUBDRV_AUTOSELECT=y`, `MEDIA_CAMERA_SUPPORT=y`, `MEDIA_PLATFORM_SUPPORT=y`, `MEDIA_CONTROLLER=y`, `VIDEO_DEV=y`, `VIDEO_V4L2_SUBDEV_API=y`, `V4L_PLATFORM_DRIVERS=y`, `V4L_MEM2MEM_DRIVERS=y`, `VIDEO_CODA=m`, `VIDEO_OV5648=m`, `VIDEO_OV8856=m`, `STAGING_MEDIA=y`, `VIDEO_IMX_MEDIA=m`, `VIDEO_MUX=m`, `MULTIPLEXER=m`, `MUX_GPIO=m`, `MUX_MMIO=m` | Mainline OV5648 (5 MP) and OV8856 (8 MP, "HD" units) subdevs behind the imx6 IPU and MIPI-CSI2 (imx-media) capture path, with a GPIO video-mux modeling the factory CAM_SEL MIPI switch (lid/head). Both sensors share the `camera@36` dual-compatible node; whichever matches the chip id binds. `MEDIA_SUPPORT_FILTER` narrows the media stack to camera and platform drivers. `VIDEO_IMX_MEDIA` covers the whole 6.12 imx6 capture path (IPU CSI plus the imx6-mipi-csi2 receiver). The GPIO mux is CAM_SEL; the MMIO mux is the IPU CSI source select in IOMUXC_GPR. |
@@ -524,7 +555,8 @@ demosaic and the IPU for CSI capture), sound (the factory buzzer driver is
 not part of ForgeFIRM), input beyond the gpio-keys switch block
 (touchscreens, mice, HID, the evbug handler), non-camera media (analog and
 digital TV, radio, SDR, CEC, PXP, other sensors), PMICs and GPIO expanders
-for other boards, LED triggers, ATAGs, suspend, swap, initrd formats beyond
+for other boards, the individual LED trigger drivers (the trigger core
+stays), ATAGs, suspend, swap, initrd formats beyond
 gzip, high memory (512 MB fits below the 3G/1G split), the BFQ and Kyber
 I/O schedulers, and the connector. So are the kernel facilities no firmware
 program uses: kprobes, perf events, io_uring, and the `bpf()` system call
@@ -577,6 +609,11 @@ scoped to `MACHINE=glowforge`.
 
 The bbappend header lists the patches, and `glowforge.cfg` describes the
 configuration, in the `meta-openglow` repository.
+
+0003's engine pointer and its argument refusals (channel 0, an event past
+the engine's count), its `GFP_KERNEL` allocation, and the EPIT API's
+callback refusal are proven by the build and by reading their callers; no
+host test reaches them.
 
 ## Device tree
 
@@ -650,6 +687,11 @@ before the request, a probe that fails before it, and a high-impedance park.
   ([Safing chain](../machine/safing-chain.md)).
 - **INTERLOCK_RESET** is pulled up, its safe level: an undriven line keeps
   the interlock latch set.
+
+The `glowforge,cnc` group also muxes the four beam-detector inputs as GPIO,
+and the tree enables `epit2` beside `epit1`; the factory tree does both.
+ForgeFIRM requests none of those four pads, and its step timer is `epit1`
+alone.
 
 No device tree reaches the window from a reset to U-Boot's start and the
 hog; what holds each line there is the board.

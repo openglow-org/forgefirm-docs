@@ -62,8 +62,13 @@ These couplings cross the repositories:
   whichever is pushed first. Push the two together. The `forgetest-ci`
   workflow of `forgefirm` builds it from the two pins: bump them together.
 - The CI of `kernel-module-glowforge` cross-builds the module against the
-  BSP from `meta-openglow` at the head of `scarthgap`, unpinned. Push
-  `meta-openglow` before a module change that needs a BSP change.
+  BSP from `meta-openglow` at the head of `scarthgap` (of `next` in a run on
+  `next`), unpinned. Push `meta-openglow` before a module change that needs
+  a BSP change. The kernel under it is the revision the image builds: it
+  reads the meta-freescale commit from `forgefirm`'s kas lock at the head
+  of `master` (of `next` on `next`), and the linux-fslc revision from that
+  commit's `linux-fslc_6.12.bb`. A BSP patch that does not apply as written
+  to that revision fails it, as it fails the image build.
 - The CI of `python3-gfhardware` runs its tests against
   `Glowforge-Utilities`
   ([Continuous integration](testing.md#continuous-integration)), and the CI
@@ -89,7 +94,11 @@ These couplings cross the repositories:
 - The `forgetest-ci` workflow of `forgefirm` reads the BSP recipes and their
   pins from `meta-openglow` at the commit the kas lock names, the BSP the
   build takes, for the tree manifest that the coverage lint reads. A BSP pin
-  bump reaches the lint with the lock change that takes it.
+  bump reaches the lint with the lock change that takes it. Its unit tests
+  run two of the layer's build checks on that commit too, the kernel
+  fragment's landing check and the `wlconf` recipe's `do_compile`: a change
+  to either reaches them with the lock change that takes it, and a lock
+  that names a layer without them fails them.
 - The `catalog-ci` workflow of `forgefirm` and the check of
   `forgefirm-extensions-catalog` each compare the extension key and the
   catalog's address with the other repository at the head of its default

@@ -302,9 +302,10 @@ For each test, in this order:
 
 "After" and "before" are places in the result log, never the records'
 clock times. Every record carries its place (`seq`) and the kernel's boot id
-(`boot`). The board has no battery-backed clock, so a record written after a
-power cycle and before the clock is set carries a time older than the
-records before it. No two records share a place: a line that a power cut
+(`boot`). After a power cycle the clock can be behind until NTP sets it
+([Image and BSP](../technical/forgefirm/image-and-bsp.md#the-read-only-root-filesystem)),
+so a record written then can carry a time older than the records before
+it. No two records share a place: a line that a power cut
 left without its newline is ended before the next record is written, and a
 whole record on it keeps its place. A disposition answers only a FAIL,
 ERROR or leftover before it, on the page as at the gate.

@@ -1442,11 +1442,11 @@ region change.
 
 ## Clocks
 
-The board has no battery-backed RTC: at boot the wall clock is the later of
-the board's clock and the time the last clean shutdown saved
-([Image and BSP](image-and-bsp.md#the-read-only-root-filesystem)), so after
-a power loss NTP's first correction can step it by hours or years
-(`ntp.conf` carries `tinker panic 0` so it may).
+At boot the wall clock is the later of the board's clock and the time the
+last clean shutdown saved, and after a power loss it can be behind until
+NTP's first correction steps it (`ntp.conf` carries `tinker panic 0` so it
+may; what is known of the board's clock is on
+[Image and BSP](image-and-bsp.md#the-read-only-root-filesystem)).
 Every job, timeout, deadline, and freshness comparison in this stack is on
 `CLOCK_MONOTONIC`: the verdict `ts_mono` and its 2 s freshness, the report
 cadences, the button wait and disarm grace, the dead-man silences, the

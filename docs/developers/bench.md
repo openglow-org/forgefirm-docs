@@ -137,8 +137,10 @@ folders, read-only.
   does.
 - **At the card's first boot** it takes the machine's identity from the
   eMMC, once: the SSH host keys, the certificate, the WiFi region, and the
-  last saved time, which sets the clock until the network does (the board
-  has no clock battery). An SSH client and a browser then see the same
+  last saved time (the clock starts from it when it is later than the
+  board's clock,
+  [Image and BSP](../technical/forgefirm/image-and-bsp.md#the-read-only-root-filesystem)).
+  An SSH client and a browser then see the same
   machine from either boot.
 - **A card whose data partition cannot be used fails closed.** The
   partition is there but did not mount, mounted read-only (a

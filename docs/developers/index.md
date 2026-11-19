@@ -137,9 +137,9 @@ These are the details that go past a one-word license:
   satisfies the relink condition of the LGPL. Binary packages from this
   repository, the ForgeFIRM image recipes included, declare
   `MIT & LGPL-2.1-or-later`.
-- **The image** installs NXP firmware blobs (VPU, EPDC) from the i.MX6 BSP.
-  NXP distributes them under its firmware EULA. The build configuration
-  accepts it (`ACCEPT_FSL_EULA = "1"`). The image ships the license text
-  next to the blobs, at `/usr/share/licenses/firmware-imx/EULA`. Keep it
-  there in each image that you redistribute. The SDMA firmware comes from
-  `linux-firmware`, which has its own license package.
+- **The image** installs an NXP firmware blob, the VPU blob for the i.MX6
+  Solo, from the i.MX6 BSP. NXP distributes it under its firmware EULA. The
+  build configuration accepts it (`ACCEPT_FSL_EULA = "1"`). The image ships
+  the license text next to the blob, at
+  `/usr/share/licenses/firmware-imx/EULA`. Keep it there in each image that
+  you redistribute. The image carries no SDMA firmware.

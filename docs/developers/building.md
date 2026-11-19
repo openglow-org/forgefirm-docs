@@ -181,13 +181,11 @@ debug image one time to run the debug-kernel drills
 (`scripts/bench/debug_kernel_drills.py`), then flash the real image. The
 drills cycle the 40 V rail, so the machine must be idle.
 
-`forgefirm-image-dev` is a strict superset of `forgefirm-image`. It adds a
-root login over SSH without a password, gdb and strace, the acceptance tool
-`forgetest` (with the standard-library modules it declares beyond the
-release image's: `mmap`, `ctypes`, and `statistics`), and the bench tools. A release image never has them. The debug
+`forgefirm-image-dev` is a strict superset of `forgefirm-image`. The debug
 features are in `forgefirm-image-dev.bb`, not in the kas configuration. Thus one build gives a hardened release image and a debug dev image.
-The rootfs lint and `release.sh` hold the release image to its root policy
-([Image and BSP](../technical/forgefirm/image-and-bsp.md#the-images)).
+What the dev image adds, and how the rootfs lint and `release.sh` hold the
+release image to its root policy, are on
+[Image and BSP](../technical/forgefirm/image-and-bsp.md#the-images).
 
 !!! note "The U-Boot binary"
 
@@ -221,12 +219,9 @@ committed. Refresh it only when you decide to.
 
 ### Build-time facts
 
-- The kas configuration sets `ACCEPT_FSL_EULA = "1"`. The i.MX6 BSP installs
-  NXP firmware blobs (VPU, EPDC) under the NXP firmware EULA. The package
-  `firmware-imx-lic` puts the license text next to the blobs, at
-  `/usr/share/licenses/firmware-imx/EULA`. Keep it there in each image that
-  you redistribute. The SDMA firmware comes from `linux-firmware`, which has
-  its own license package.
+- The kas configuration sets `ACCEPT_FSL_EULA = "1"` for the NXP firmware
+  the i.MX6 BSP installs; what the EULA covers and where its text goes are
+  under [Licenses](index.md#licenses).
 - Each `LICENSE` string in the layers (`meta-forgefirm`, `meta-glowforge-bsp`,
   `meta-openglow-core`) is an SPDX identifier. A recipe for a third-party
   component with more than one license (`wlconf`, `python3-gfhardware`)
