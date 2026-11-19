@@ -39,9 +39,11 @@ regardless of what the rest of the system is doing.
 
 Both controllers obey them:
 
-1. **Power before fire.** Starting a program resets the duty to about 100 %,
-   so a stream must set power before its first fire bit. Otherwise the first
-   pulses would fire at full power.
+1. **Power before fire.** Starting a program resets the duty to zero, so a
+   stream must set power before its first fire bit. Otherwise its first
+   pulses play at zero duty, below the duty at which the discharge strikes
+   on the bench reference ([below](#two-thresholds-far-apart)), and not at
+   the power it meant.
 2. **No two power bytes in a row.** The playback script applies one power
    change per tick and discards a second power byte in the same tick
    ([power bytes](../forgefirm/pulse-feeder-contract.md#power-bytes)), so
@@ -49,9 +51,10 @@ Both controllers obey them:
 3. **End dark.** Every stream ends with fire clear; the end-of-data backstop is
    the safety net, not the mechanism.
 
-Also worth knowing: **the duty setting persists after a program ends.** The
-laser-off guarantee rests entirely on the fire bit and the hardware chain,
-never on power being zero.
+Also worth knowing: **the duty setting persists after a program ends,**
+until the next plain run resets it; a resume and a backward run keep the
+duty in force. The laser-off guarantee rests entirely on the fire bit and
+the hardware chain, never on power being zero.
 
 The tube itself fires a strike transient at every beam-on. A rendering that
 switches FIRE on and off at a duty therefore burns a spot at each beam-on,

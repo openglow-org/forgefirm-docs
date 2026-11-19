@@ -85,10 +85,19 @@ Write, ASCII, 1
 
 Writing "1" switches the device to the "run" state from "idle" and starts
 executing the loaded program. Every run started this way resets the laser
-duty to about 100 % (see [Power bytes](#power-bytes)).
+duty to zero (see [Power bytes](#power-bytes)).
 
 A run requested while the device is running is refused with `-EPERM`, as
-it is in the fault state. A run requested on an empty ring is refused with
+it is in the fault state. Run starts go one at a time: a run, resume or
+backward run requested while another one is still starting is refused with
+`-EPERM` before anything about it changes, and `step_freq` and `ramp_rate`
+refuse changes with `-EBUSY` until that start is over. A `stop`, `halt` or
+`disable` written in any state, and the dead-man close, refuse a start in
+flight with `-EPERM`: a stop refuses every start that has already begun in
+the driver. So
+does a stepper fault at the start's last check, whether latched, still on
+its way to being latched, or only asserted on a fault line that
+`ignored_faults` does not mask. A run requested on an empty ring is refused with
 `-ENODATA`, logged at debug level. Bytes appended while the device runs
 play as a continuation of that run, unless the run has already reached its
 end of data. A run whose head sync fails (the module cannot read the
@@ -169,7 +178,9 @@ unless the device is in the "running" state.
 Write, ASCII, -268435455 to 268435455
 
 - **Negative values:** laser disabled. Accelerate backward, run the number
-  of specified steps, then decelerate and stop. Refused (EPERM) if the
+  of specified bytes, then decelerate and stop. A backward run plays,
+  inverted, exactly the bytes the program played, newest first, so the
+  resume that follows replays them over the same path. Refused (EPERM) if the
   request is longer than `max_backtrack`: the run is never quietly
   shortened, because a caller sizes the laser-on lead of its resume to the
   distance it asked for, and a silent shortfall would put the beam back on
@@ -177,7 +188,7 @@ Write, ASCII, -268435455 to 268435455
   as a preloaded program: what bounds the walk is the ring's retained
   history, not how the ring is filled.
 - **Positive values:** accelerate forward, run the number of requested
-  steps with the laser held off, re-enable the laser at that byte, and
+  bytes with the laser held off, re-enable the laser at that byte, and
   continue the program normally. The hold and the release are the SDMA
   script's own (a mask it applies to every word it writes and clears at
   the waypoint byte), so the lead is exact to the byte. The lead must
@@ -194,7 +205,7 @@ Write, ASCII, -268435455 to 268435455
 - **Zero:** accelerate forward, continue the program without re-enabling
   the laser.
 
-The step count is a 28-bit waypoint counter; magnitudes at or above 2^28^
+The byte count is a 28-bit waypoint counter; magnitudes at or above 2^28^
 are rejected with EINVAL rather than silently truncated.
 
 A write whose head sync fails is refused with EIO, as a [`run`](#run) is,
@@ -205,12 +216,23 @@ history, and is refused with EPERM.
 
 ### max_backtrack
 
-Read, ASCII, steps
+Read, ASCII, bytes
 
 The longest backward run (see `resume`) the ring can still play: bytes it
 has already played, that belong to this program, that are not overwritten,
-less the steps the controlled deceleration plays out past the
-waypoint. A pause reads this and sizes both its backtrack and the laser-on
+less the bytes the controlled deceleration plays past the waypoint. That
+tail is counted in ticks first: one 10 ms interval at each frequency the
+ramp passes, from `step_freq` down to 900 Hz, each counted whole, and two
+more intervals at `step_freq` for the waypoint and the ramp's updates
+coming late. A backward run applies no power byte and takes each one in the
+same tick as the step byte after it, so a program whose power bytes are
+spaced by step bytes ([Power bytes](#power-bytes)) plays at most two bytes a
+tick backward; the tail is two bytes a tick, and one more byte for the
+waypoint's own tick: 1323 bytes at the 10 kHz print tick and the default
+`ramp_rate`. Once a live feed has
+wrapped the ring, the byte one whole ring behind the write position stays
+out of reach, so a backward run never stops where the ring would read as
+empty. A pause reads this and sizes both its backtrack and the laser-on
 lead of the resume that follows from it, so a pause early in a program (or
 on a ring a live feed has just refilled) shortens the retrace instead of
 failing it.
@@ -269,8 +291,8 @@ table and the X, Y, and Z direction conventions are on
 There is no per-byte timing. The engine consumes exactly one byte per timer
 tick at `step_freq`. All velocity is expressed as step **density** across
 bytes (software DDS/Bresenham resampling of variable-rate segments into a
-fixed-tick stream). `step_freq` is immutable while running (-EBUSY); a
-mid-run speed change is density, not clock.
+fixed-tick stream). `step_freq` is immutable while running or starting
+(-EBUSY); a mid-run speed change is density, not clock.
 
 ### Effective rate ceiling
 
@@ -292,10 +314,15 @@ range at the ~40 kHz carrier). Two rules:
   apply. Runs of power bytes are allowed; to be sure a change applies, put
   a step byte between power changes. Running forward, a tick therefore
   plays at most two bytes: a power byte with the byte after it, or two
-  power bytes, the second dropped.
+  power bytes, the second dropped. Running backward, power bytes are not
+  applied, and a run of them plays in one tick with the step byte after
+  it; [`max_backtrack`](#max_backtrack) allows two bytes a tick, so a
+  program that pauses and backs up spaces its power bytes with step bytes.
 - **Every run started without preserve_power (the plain `run` attribute)
-  resets the duty to about 100 %.** A stream must send its first power byte
-  before its first laser-on byte, or the first pulses fire at full power.
+  resets the duty to zero.** A stream must still send its first power byte
+  before its first laser-on byte: its first pulses otherwise play at zero
+  duty, not at the power it meant. A resume and a backward run keep the
+  duty in force.
 
 The cloud client checks every chunk of a downloaded job for this rule
 before it writes it ([Cloud mode](cloud-mode.md#header-enforcement)).

@@ -542,8 +542,9 @@ by default) after it, whatever the sensor reads. The conversion is on
 [Sensors](../machine/sensors.md#coolant-temperature-picwater_temp_1-picwater_temp_2).
 
 **The body is checked on its way to the ring.** A stream must carry a laser
-power byte before its first FIRE byte, because the kernel resets the duty to
-about full on every run ([The pulse-feeder contract](pulse-feeder-contract.md#power-bytes)).
+power byte before its first FIRE byte, because every run starts at zero duty
+([The pulse-feeder contract](pulse-feeder-contract.md#power-bytes)), not at
+the power the job meant.
 The feeder checks each chunk before it writes it, so the offending byte never
 reaches the ring: before the run the job is refused, with the payload offset
 in the log; past the primed window the feed stops short of the byte and the

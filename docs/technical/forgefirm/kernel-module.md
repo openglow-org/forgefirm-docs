@@ -181,6 +181,20 @@ emission the hardware would not allow.
   ([Pulse feeder contract](pulse-feeder-contract.md#run)). The rule is
   host-tested
   ([`tests/backtrack_test.c`](https://github.com/openglow-org/kernel-module-glowforge/blob/master/tests/backtrack_test.c)).
+- **One run start at a time.** A run start takes a claim before anything
+  about the run changes. While one holds it, another start is refused and
+  `step_freq` and `ramp_rate` keep the values it read. A stop request in
+  any state (`stop`, `halt`, `disable`, the dead-man close) refuses the
+  start in flight at its commit, and so does a stepper fault that is
+  latched, still pending, or asserted on a line that is not ignored. A
+  plain run writes the laser PWM's sample register to zero duty before it
+  commits: the PWM framework skips a request for the duty it last applied,
+  and the power bytes of earlier runs wrote the register past it
+  ([Pulse feeder contract](pulse-feeder-contract.md#run)). The rules are
+  host-tested
+  ([`tests/backtrack_test.c`](https://github.com/openglow-org/kernel-module-glowforge/blob/master/tests/backtrack_test.c)),
+  and a lint checks that the module calls them where they apply
+  ([`tests/start_lint.pl`](https://github.com/openglow-org/kernel-module-glowforge/blob/master/tests/start_lint.pl)).
 - **Readbacks** (`interlock_circuit` bits 0 to 5, `laser_on[_sampled]`,
   `laser_pgood[_sampled]`, `button_latch`, `charge_pump_alive`,
   `interlock_latch_reset`) are monitoring only; the driver enforces nothing
@@ -216,7 +230,7 @@ services daemon, cloud mode) are on
     |---laser_on_sampled:    (RO) LASER_ON low-sample count (last ~1s)
     |---laser_pgood:         (RO) Laser power-good state
     |---laser_pgood_sampled: (RO) LASER_PGOOD good-sample count (last ~1s)
-    |---max_backtrack:       (RO) Longest backward run the ring can still play, in steps
+    |---max_backtrack:       (RO) Longest backward run the ring can still play, in bytes
     |---motor_lock:          (RW) Disable step output per motor
     |---position:            (RO) Current axis positions and loaded program size/progress
     |---ramp_rate:           (RW) Accel/decel rate in Hz/s
@@ -572,7 +586,7 @@ Controlled acceleration/deceleration rate in Hz/s: how fast the step
 frequency is ramped up or down during a controlled accel/decel (for example
 `stop`, `resume`). Default is 125,000. Independent of `step_freq`; the rate
 is constant rather than scaling with the target speed. Cannot be changed
-while a program is running (returns -EBUSY).
+while a program is running or starting (returns -EBUSY).
 
 ### sdma_context
 
@@ -598,8 +612,9 @@ The current CNC state:
 
 Read/Write, ASCII, 1000-200000
 
-Step frequency in Hz. Default is 10,000. Immutable while running (-EBUSY);
-see [Pulse feeder contract](pulse-feeder-contract.md#fixed-byte-density).
+Step frequency in Hz. Default is 10,000. Immutable while running or
+starting (-EBUSY); see
+[Pulse feeder contract](pulse-feeder-contract.md#fixed-byte-density).
 
 ### x_decay
 
