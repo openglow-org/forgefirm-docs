@@ -61,6 +61,14 @@ emergency stop. The switch is per-holder state: every fresh open starts with
 it disarmed, shared locks (`LOCK_SH`) are rejected with EINVAL, and
 `LOCK_UN` disarms.
 
+A fresh open also sets `cnc/ignored_faults` back to 0, so the new holder
+starts with no stepper fault ignored. Unless a run is in flight or
+starting, it sets [`streaming`](#streaming) back to 0 too, so the new
+holder's first run ends at its last byte unless it declares a live feed
+itself. A run in flight keeps the flag it started with to its end.
+`cnc/motor_lock` carries over: a holder that locks the motors before its
+open keeps them locked.
+
 Every final close of the device locks the laser latch for both of its
 holders, the controller and the cooling engine
 ([Kernel module](kernel-module.md#laser_latch)). A feeder unlocks the latch
@@ -85,10 +93,18 @@ Write, ASCII, 1
 
 Writing "1" switches the device to the "run" state from "idle" and starts
 executing the loaded program. Every run started this way resets the laser
-duty to zero (see [Power bytes](#power-bytes)).
+duty to zero (see [Power bytes](#power-bytes)). The text each command
+attribute takes is on the kernel module page
+([Level and on/off writes](kernel-module.md#level-and-onoff-writes)): `run`
+takes `1` alone.
 
-A run requested while the device is running is refused with `-EPERM`, as
-it is in the fault state. Run starts go one at a time: a run, resume or
+A run, a resume and a backward run start from "idle" only. In any other
+state (running, disabled, fault, underrun) each is refused with `-EPERM`.
+The 40 V rail comes on at [`enable`](kernel-module.md#enable) and at
+nothing else: a run start never powers the steppers or the rail, so a
+refused start leaves the rail as it was.
+
+Run starts go one at a time: a run, resume or
 backward run requested while another one is still starting is refused with
 `-EPERM` before anything about it changes, and `step_freq` and `ramp_rate`
 refuse changes with `-EBUSY` until that start is over. A `stop`, `halt` or
@@ -158,8 +174,9 @@ For an immediate stop with no deceleration, at the cost of possibly losing
 steps, see `halt`.
 
 In the "underrun" state, writing "1" acknowledges the underrun and returns
-the device to "idle" (position should be re-homed before it is trusted).
-Otherwise it has no effect unless the device is in the "running" state.
+the device to "idle" (re-home before the position is trusted). In "idle"
+and "disabled" it changes nothing. In "fault" it is refused with `-EPERM`.
+In every state it refuses a run start in flight ([`run`](#run)).
 
 ### halt
 
@@ -173,8 +190,12 @@ powered. Unlike `stop`, there is no controlled ramp-down, so if the machine
 is moving at speed the motors may lose steps (overshoot) and the reported
 position may no longer be accurate. Use `halt` for an immediate or
 emergency stop where stopping promptly matters more than preserving
-position; use `stop` for a clean, position-preserving stop. Has no effect
-unless the device is in the "running" state.
+position; use `stop` for a clean, position-preserving stop.
+
+In the "underrun" state, writing "1" acknowledges the underrun and returns
+the device to "idle", as `stop` does. In "idle" and "disabled" it changes
+nothing. In "fault" it is refused with `-EPERM`. In every state it refuses
+a run start in flight ([`run`](#run)).
 
 ### resume
 
@@ -260,6 +281,8 @@ device to the "underrun" state instead of "idle", making buffer starvation
 distinguishable from normal completion. Write "0" after enqueueing the
 final bytes of a job so the terminal end-of-data counts as completion.
 Default is 0 (factory/preload behavior: any end-of-data is a normal stop).
+It takes exactly `0` or `1`, with one optional trailing newline; any other
+text is refused with EINVAL.
 
 At end-of-data the SDMA script itself forces the laser and step lines low
 before signaling the host, regardless of this setting.
@@ -275,7 +298,11 @@ Number of streaming underruns (see `streaming`) since module load.
 Read, ASCII, bytes
 
 Free space in the pulse ring (already net of the reserved 32 KiB backtrack
-gap): the largest write that succeeds at the moment of the read. This is a diagnostic,
+gap): the largest write that succeeds at the moment of the read. The read
+syncs the play position and counts the space in one hold of the ring lock,
+the lock that every write and every clear holds. A read whose sync fails
+(the play position cannot be read) answers the sync's error instead of a
+number, never a count from a stale position. This is a diagnostic,
 advisory readback, not the backpressure primitive: a feeder paces by wall
 clock and takes the write's -ENOMEM return as the back-off signal (see
 [Pacing and backpressure](#pacing-and-backpressure)). Each read performs
@@ -344,7 +371,7 @@ stream must not rely on it: it is the underrun safety net.
 
 Write `streaming=1` before a live-fed run. End-of-data mid-run then lands in
 the `underrun` state (position no longer trusted; re-home) instead of
-"idle", and new runs are refused until acknowledged via `stop`. Write
+"idle", and new runs are refused until acknowledged via `stop` or `halt`. Write
 `streaming=0` after enqueueing the final bytes of a job so its terminal
 end-of-data counts as completion. A feeder that starts a new stream while
 the kernel may still play the previous one's tail writes the 1 only after

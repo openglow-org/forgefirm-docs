@@ -413,7 +413,7 @@ the 034c and 044c builds differ only in two pins' setup, not in the beam path.
 - **The comparator.** Flag **0x05 bit 2** (`head/beam_detect_digital`) is a
   plain input pin (PTE18) fed by a comparator outside the MCU; the MCU's own
   comparator is unused.
-- **Register 0x1e** is the MCU's DAC (`head/dac`), not a beam threshold:
+- **Register 0x1e** is the MCU's DAC, not a beam threshold:
   register 6 bit 1, which ForgeFIRM drives as `z_current` and the factory
   calls `z_stepper_current`, sets it to 0x3ff (set) or 0xfff (clear). It
   reads 0x3ff on the bench reference with `z_current` at 1. It is most

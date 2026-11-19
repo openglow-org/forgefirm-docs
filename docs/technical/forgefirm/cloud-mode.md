@@ -433,11 +433,12 @@ buffered at once, not how long a job may be (below).
       failsafe cleanup after every action runs
       each of its steps (stop, latch, feeder, idle report) whatever the ones
       before it did: a stop the kernel refuses in a fault never skips the
-      latch relock. After an action that raised past its run configuration,
-      the cleanup also rests X and Y at their hold currents (the header's
-      `XShc` and `YShc`, or 33 and 5 where it carries none), after the stop
-      and the latch lock and a wait of up to 1 s for the kernel to idle.
-      They are written with the kernel idle, in a fault, in an underrun or
+      latch relock. The lens lock (`motor_lock` 8, which the kernel refuses
+      under a run) comes after the safing steps and a wait for the stop's
+      deceleration to end: up to 10 s, and 1 s in a shutdown. After an
+      action that raised past its run configuration, the cleanup then rests
+      X and Y at their hold currents (the header's `XShc` and `YShc`, or 33
+      and 5 where it carries none). They are written with the kernel idle, in a fault, in an underrun or
       disabled; a kernel still running then, or one whose state cannot be
       read, keeps its run currents.
     - A feeder thread that outlives its stop's join (5 s; 1 s in a

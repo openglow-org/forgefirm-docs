@@ -41,6 +41,46 @@ code at a time. Building for a multiprocessor i.MX6 (Dual/Quad) needs that
 locking re-reviewed first, in particular every place a callback reads or
 writes driver state without taking the lock.
 
+### Probe, bind and remove
+
+The SDMA script writes one GPIO data register, with a constant bit for each
+line it drives: Z_DIR 17, Y1_DIR 18, X_DIR 19, Y1_STEP 20, Z_STEP 21,
+X_STEP 22, Y2_DIR 28, Y2_STEP 29, FIRE 30 and LASER_ON_HEAD 31. The register
+is the `reg` of the GPIO controller that the device tree names for those
+lines. The stepper driver's probe fails, and the driver does not bind, when
+the tree puts one of those lines on another GPIO controller than the others,
+or at another bit than the script writes for it, by the line's GPIO cell or
+by its GPIO number. The log names the line. The probe also fails when the
+EPIT timer's node has no `sdma-event`, the event that clocks the script. So
+a step or FIRE word never drives a line that nobody meant. The check is
+host-tested
+([`tests/pin_tables_test.c`](https://github.com/openglow-org/kernel-module-glowforge/blob/master/tests/pin_tables_test.c)),
+and so is the script's use of the same bits
+([`tests/sdma_script_test.c`](https://github.com/openglow-org/kernel-module-glowforge/blob/master/tests/sdma_script_test.c)).
+
+No driver of the module can be unbound through its own sysfs files. All
+four (`glowforge_cnc`, `glowforge_pic`, `glowforge_head`,
+`glowforge_thermal`) set `suppress_bind_attrs`, so sysfs gives them no
+`unbind`, and the open pulse device holds the module loaded: the data of a
+driver outlives every open file and every attribute access, except on one
+route. Root can still unbind a driver that one of them depends on, such as
+the 40 V regulator's, and the driver core can then unbind the dependent
+driver through the device link between them. Its data is then freed while
+a file of it may still be open: a later write, lock or close of the pulse
+device reads freed memory: it answers ENODEV while that memory is
+untouched and can oops (on the shipped kernel, a panic) once it is reused.
+That is root acting on the machine outside ForgeFIRM. At the module's unload, the stepper
+driver's remove frees its fault interrupts and stops their tasklet before
+it stops the engine or releases a GPIO or the SDMA channel, so a fault edge
+cannot stop the engine through hardware already released. The remove then
+powers the steppers off in every state, a stepper fault included: the 40 V
+rail off, then the shutdown pin set. The next load starts "disabled" with
+the drivers in reset, and an [`enable`](#enable) powers the rail up again.
+So an unload and a load of the module is a rail cycle over whatever state
+the machine is in. It takes root with the pulse device closed (forgectrl
+stopped); nothing in the shipped firmware unloads the module, and the bench
+drills that do are named on [Bench](../../developers/bench.md).
+
 ### Fail-safe behavior
 
 At an oops, and again at a kernel panic, the driver stops the EPIT and
@@ -95,6 +135,26 @@ fans stay as they are. The head keeps its registers across a reset of the
 SoC, so the head is also put in its safe state when the module loads. An
 emergency restart (sysrq) runs no shutdown step, and an oops or a panic only
 the oops and panic handlers.
+
+An oops the kernel goes on from (root has turned the panic off with the
+`panic_on_oops` sysctl) leaves the engine stopped and the shutdown pin set
+applied, with `cnc/state` reading what it read: a run still reads
+"running" until a stop or a halt. The oops handler therefore marks the
+stepper driver shut down, as a halt, a power-off and a reboot do: every
+enable and run start is refused with ESHUTDOWN from then on, each refusal
+named in the kernel log, and every later stop takes the shutdown pin set.
+The machine moves again after a restart (the mark lives in the driver's
+data, so a reload of the module by root clears it as well). An oops in a
+task that held the
+driver's own lock (a run start, an enable's power-on, a motor setting)
+leaves that lock held for good: an enable and a run start still answer
+ESHUTDOWN, and a write that needs the lock (a write of pulse data, a
+`disable` that has a rail to take off, a motor setting, `free`) waits
+without end. The wait takes no signal, so a process blocked in it cannot
+be killed, SIGKILL included: a controller caught there stays until the
+restart, and forgectrl's stop of it goes on signaling it and writing the
+safing pair every five seconds without returning. Nothing fires or moves
+in that wait.
 
 ## Safety functions
 
@@ -195,7 +255,16 @@ emission the hardware would not allow.
 - **Dead man's switch.** A feeder holds `/dev/glowforge` open with
   `flock LOCK_EX`. If that fd closes while a program runs, the driver performs
   an emergency stop, puts the head in its safe state, and de-energizes the
-  thermal-loop heat sources. The flock semantics are on
+  thermal-loop heat sources. The close halts, locks the laser latch and
+  makes those safe before it writes its log lines, and the handlers that
+  make the head, the PIC's outputs and the heat sources safe log at info
+  level, which the console does not print, so no console line stands
+  between the close and the last of those writes unless a write fails (the
+  order is held by
+  [`tests/start_lint.pl`](https://github.com/openglow-org/kernel-module-glowforge/blob/master/tests/start_lint.pl),
+  the handlers by
+  [`tests/teardown_lint.pl`](https://github.com/openglow-org/kernel-module-glowforge/blob/master/tests/teardown_lint.pl)).
+  The flock semantics are on
   [Pulse feeder contract](pulse-feeder-contract.md#the-device-devglowforge).
 - **Oops and panic handlers.** At an oops, after the oops header, and again
   at a kernel panic, the driver stops the EPIT and drives the pins safe
@@ -216,8 +285,11 @@ emission the hardware would not allow.
   start in flight at its commit, and so does a stepper fault that is
   latched, still pending, or asserted on a line that is not ignored. A
   fault edge that comes after that last check stops the run once the
-  commit lets the fault's tasklet run, at most about one commanded byte
-  later. A plain run writes the laser PWM's sample register to zero duty before it
+  commit lets the fault's tasklet run, which stops it before it writes its
+  log lines: about one commanded byte later, by the code. An edge that
+  lands while another context is writing a console line waits for that
+  line, and one that lands while a softirq runs or bottom halves are off
+  waits for that. A plain run writes the laser PWM's sample register to zero duty before it
   commits: the PWM framework skips a request for the duty it last applied,
   and the power bytes of earlier runs wrote the register past it
   ([Pulse feeder contract](pulse-feeder-contract.md#run)). The write takes
@@ -298,7 +370,6 @@ services daemon, cloud mode) are on
     |---beam_detect_analog:  (RO) Current state of beam detector - analog
     |---beam_detect_digital: (RO) Current state of beam detector - digital
     |---beam_samples:        (RO) Beam detector samples in the last window
-    |---dac:                 (RO) The head MCU's DAC level
     |---flags:               (RO) The head's flag register, whole
     |---hall_sensor:         (RO) Status of lens hall sensor
     |---info:                (RO) Head identity: hardware id, serial, firmware version
@@ -317,12 +388,6 @@ services daemon, cloud mode) are on
     |---button_led_2:        (RW) Output PWM of Button Green LED
     |---button_led_3:        (RW) Output PWM of Button Blue LED
     |---errors:              (RO) The sampler's failed reads since probe
-    |---grp_all:             (RO) All register values in binary format
-    |---grp_button_leds:     (RW) All button LEDs, in binary format
-    |---grp_hv:              (RO) All HV sensors, in binary format
-    |---grp_outputs:         (RW) All outputs, in binary format
-    |---grp_sensors:         (RO) All inputs, in binary format
-    |---hex:                 (RW) Read/Write registers in ASCII Hex
     |---hv_current:          (RO) HV current measurement
     |---hv_voltage:          (RO) HV voltage measurement
     |---id:                  (RO) PIC Firmware ID
@@ -333,7 +398,6 @@ services daemon, cloud mode) are on
     |---lid_led:             (RW) Output PWM of Lid LEDs
     |---means:               (RO) The sampler's 1 s and 10 s means of the analog inputs
     |---pwr_temp:            (RO) Power supply temperature
-    |---raw:                 (RW) Read/Write binary data to/from registers
     |---resyncs:             (RO) Resyncs that brought the PIC back in step since probe
     |---snapshot:            (RO) The sampler's newest read of every register, binary
     |---tec_temp:            (RO) Thermo-Electric Cooler temperature
@@ -380,6 +444,40 @@ interlock latch, the head-attention line) are not module attributes. They are
 `gpio-keys` switches on `/dev/input/event0`; the switch map is on
 [forgectrl](forgectrl.md#switches-and-button).
 
+### Level and on/off writes
+
+A level attribute takes a decimal count from 0 to 1023, read whole, with one
+optional trailing newline: `head/air_assist_pwm`, `head/measure_laser`,
+`head/uv_led`, `head/white_led`, and the PIC's `x_step_current`,
+`y_step_current`, `lid_led` and `button_led_1` to `button_led_3`. A value
+past 16 bits is refused with ERANGE, never stored modulo 65536. A value from
+1024 up is refused with EINVAL, and so is text after the number. The PIC
+driver holds every write to an output to 0 to 1023, its own writes included.
+
+An on/off attribute takes exactly `0` or `1`, with one optional trailing
+newline: `head/z_enable`, `head/z_current`, `head/z_mode`, `head/purge_air`,
+`thermal/tec_on`, `thermal/water_pump_on`, `cnc/z_step` and
+`cnc/streaming`. Anything else is refused with EINVAL: `10`, `1abc` and
+`01` are never read as their first character. The laser latch pair
+(`cnc/laser_latch` and `cnc/laser_latch_cooling`) takes the same two texts,
+read fail-safe: only `0` unlocks, and any other text locks the latch and is
+refused with EINVAL, so a malformed write never leaves it unlocked. The
+rules are host-tested
+([`tests/head_format_test.c`](https://github.com/openglow-org/kernel-module-glowforge/blob/master/tests/head_format_test.c)).
+
+The five command attributes (`cnc/run`, `cnc/stop`, `cnc/halt`,
+`cnc/disable` and `cnc/enable`) act on a written `1`. The two that start
+something, `run` and `enable`, take `1` alone, with one optional trailing
+newline. Any other text (`10`, `1abc`, `0`) is refused with EINVAL, and the
+refused write changes nothing: no run starts, and the state, the 40 V rail,
+the stepper drivers and the laser latch stay as they were. The three that
+stop something, `stop`, `halt` and `disable`, are read by their first
+character: any text that begins with `1` acts, whatever follows it, and a
+text that does not begin with `1`, an empty write included, is refused with
+EINVAL. The rule goes by the name of the file written, and is
+host-tested
+([`tests/backtrack_test.c`](https://github.com/openglow-org/kernel-module-glowforge/blob/master/tests/backtrack_test.c)).
+
 ## /sys/glowforge/cnc
 
 The run-control attributes `free`, `halt`, `max_backtrack`, `resume`, `run`,
@@ -409,19 +507,73 @@ this attribute reports the logical state. Monitoring only.
 
 Write, ASCII, 1
 
-Writing "1" switches the device to the "disabled" state.
+Writing "1" switches the device to the "disabled" state. From "idle",
+"running" and "underrun" it stops the driver at once, with no deceleration,
+to "disabled": the shutdown pin set (the drivers' reset and sleep lines low,
+their enables off, the laser latch line at its locked level, FIRE in high
+impedance, LASER_ON_HEAD and the charge pump low, the step and direction
+lines low). Then, under the lock that an enable holds through its power-on
+and commit and a run start holds through its commit, the disable reads the
+state again and acts on what it finds: any state but "disabled" and
+"fault", left by an enable or a run start that committed in between, stops
+at once to "disabled", and the 40 V rail goes off while the state reads
+"disabled". From "disabled" and from "fault" a disable changes nothing. A
+fault keeps its rail, its drivers and its latched faults, so no disable
+cycles the rail over a fault or resets a driver that latched one;
+[`enable`](#enable) recovers the fault once its lines read clear. A fault
+that lands between the disable's stop and its second look is left the
+same way: the state reads "fault", the rail stays on, and the drivers stay
+held by the shutdown pin set. In every state, a disable refuses a run start
+in flight ([Pulse feeder contract](pulse-feeder-contract.md#run)).
 
 ### enable
 
 Write, ASCII, 1
 
 Writing "1" switches the device to the "enabled" (idle) state. From "idle"
-it changes nothing. From "disabled" this powers the steppers on. From
-"fault" this is the explicit recovery lever: it clears the latched faults
-and returns to idle, but only once every non-ignored fault line has
-physically cleared. A still-asserted line refuses with EPERM. Once a halt,
-a power-off or a reboot has begun, `enable` is refused with ESHUTDOWN, as
-`run` is ([Fail-safe behavior](#fail-safe-behavior)).
+it changes nothing. From "disabled" this powers the steppers on: the 40 V
+rail on, then the drivers out of reset and enabled. It is refused with
+EPERM there while a stepper fault is latched. Of the module's commands,
+only this one turns the rail on: no run start powers it
+([Pulse feeder contract](pulse-feeder-contract.md#run)). The device tree
+gives the 40 V regulator no `regulator-boot-on`, so the kernel's fixed
+regulator driver drives the rail's enable line off when it loads, at every
+boot, and the module requests the drivers' reset and sleep lines low when
+it loads: from a boot to the first enable the rail is off and the drivers
+are in reset, and the state reads "disabled". That is how the tree and the
+two drivers read; the rail's level across a boot has not been measured on
+the bench reference. A restart is therefore a 40 V rail power-off of the
+boot's length. From "fault" this
+is the explicit recovery lever: it clears the latched faults, powers the
+steppers on and returns to idle, but only once every non-ignored fault line
+has physically cleared. A still-asserted line refuses with EPERM. From
+"running" and "underrun" it is refused with EPERM.
+
+An enable whose regulator does not enable, or does not read enabled after
+its power-on, is refused, with the regulator's error or with EIO, and it
+powers the steppers off again: "idle" always has the regulator enabled.
+What the module reads there is the kernel regulator's own record of its
+enable line, which follows the kernel's own enables and disables; nothing
+reads the 40 V rail itself. An enable refused at its commit for a fault
+that landed during its power-on also powers the steppers off again: the
+rail off and the drivers held by the shutdown pin set, the state "fault";
+a later enable recovers that fault once its lines read clear, with a rail
+power-up. The device tree gives the 40 V regulator no start-up delay, so
+the power-on in which such a fault can land is the regulator's enable, the
+startup pin set's GPIO writes and whatever interrupts or preempts the
+enable before its commit; a fault a
+driver raises later than that lands after the commit, in "idle", and
+stops the driver to "fault" with the rail on. The power-on and the commit run under the lock that a run start
+commits under and that a disable's second look takes, so a disable that
+lands during the power-on finds the state the enable started from,
+"disabled" or "fault", and changes nothing: the enable's "idle" stands.
+Once a halt, a power-off or a reboot has begun, or after an oops the
+kernel goes on from, `enable` is refused with ESHUTDOWN, as `run` is
+([Fail-safe behavior](#fail-safe-behavior)). It reads that mark before it
+takes the lock its power-on runs under, so it answers even when a task the
+oops killed inside the driver still holds that lock. Each such refusal, of
+an enable or of a run start, puts one line in the kernel log ("refused: the
+stepper driver is shut down until a restart"), rate-limited.
 
 The rail policy (who writes `enable` and `disable`, and why the 40 V rail
 stays up while the machine is on) is on
@@ -434,12 +586,30 @@ Read, ASCII, 0-7
 Indicates any faults that have been set by the stepper drivers.
 Bits: 0: X Axis, 1: Y1 Axis, 2: Y2 Axis
 
+A fault's falling edge is taken by an interrupt and latched by its tasklet,
+which stops the driver into "fault" at once (the engine stopped, FIRE
+parked, the rail and the drivers left as they are) and only then writes its
+log lines, one for each newly latched fault and one for the stop: a console
+line costs milliseconds
+([Image and BSP](image-and-bsp.md#device-tree)), and nothing waits on one
+before the stop.
+
 ### ignored_faults
 
 Read/Write, ASCII, 0-7
 
 Sets which stepper driver faults to ignore.
 Bits: 0: X Axis, 1: Y1 Axis, 2: Y2 Axis
+
+Every fresh open of the pulse device sets it back to 0
+([Pulse feeder contract](pulse-feeder-contract.md#the-device-devglowforge)).
+
+An ignored line is left out everywhere a fault is judged: its edge is not
+taken, it seeds no fault at the module's load, and it does not refuse an
+enable. So with a line ignored, [`enable`](#enable) recovers a fault to
+"idle" while that line still reads asserted, and a
+[`disable`](#disable) from that "idle" resets the drivers and takes the
+40 V rail off. Nothing in ForgeFIRM writes this attribute other than 0.
 
 ### interlock_circuit
 
@@ -467,12 +637,10 @@ AND-gate. forgectrl's `/status` reports bit 3 as `laser_locked`.
 
 ### Debug surface
 
-Thirteen attributes have no consumer in ForgeFIRM and no acceptance test:
+Six attributes have no consumer in ForgeFIRM and no acceptance test:
 `cnc/interlock_latch_reset` (the same line as bit 4 of `interlock_circuit`),
-`head/accel_irq`, and the PIC `id`, `hv_voltage`, `grp_all`, `grp_sensors`,
-`grp_hv`, `grp_outputs`, `grp_button_leds`, `raw`, `hex`, `errors` and
-`resyncs`. They are a debug surface for the bench; the `raw` and `hex`
-writers reach every PIC register, as root.
+`head/accel_irq`, and the PIC `id`, `hv_voltage`, `errors` and `resyncs`.
+They are a debug surface for the bench, and all six are read-only.
 
 ### interlock_latch_reset
 
@@ -509,11 +677,13 @@ The controller's lock of the laser lockout latch. 1 = LOCK: LATCH_RESET goes
 high (the button latch sets) and the LASER_ON drive line is put in high
 impedance (the SDMA stream cannot enable the laser). 0 = UNLOCK: LATCH_RESET
 goes low and the line is restored as a driven output under SDMA control
-(never while a run or ramp is in flight). Lock it whenever no print is in
-progress. Its writers are the GRBL controller and the cloud client;
-forgectrl's supervisor locks it for a controller it stops or that dies, the
-controllers' init scripts lock it at a stop, before they ask forgectrl
-or send a signal of their own
+(never while a run or ramp is in flight). Only `0`, with one optional
+trailing newline, unlocks; any other text locks, as `1` does, and is
+refused with EINVAL ([Level and on/off writes](#level-and-onoff-writes)).
+Lock it whenever no print is in progress. Its writers are the GRBL
+controller and the cloud client; forgectrl's supervisor locks it for a
+controller it stops or that dies, the controllers' init scripts lock it at
+a stop, before they ask forgectrl or send a signal of their own
 ([forgectrl](forgectrl.md#mode-supervision)), and the cooling engine locks
 it after its own lock
 ([Cooling engine](cooling-engine.md#the-engines-latch-hold)).
@@ -546,7 +716,8 @@ Write, ASCII, 0-1
 
 The cooling engine's lock of the laser latch: 1 = LOCK (the controller's
 hold is locked with it), 0 = RELEASE (the engine's own hold only; the latch
-stays locked until the controller unlocks it). Its writer is forgectrl's
+stays locked until the controller unlocks it). Only `0` releases; any other
+text locks and is refused with EINVAL, as for `laser_latch`. Its writer is forgectrl's
 cooling engine, which locks at its fail tier and its dead-man checks and
 writes the release on every tick on which no reason stands
 ([Cooling engine](cooling-engine.md#the-engines-latch-hold)). With forgectrl
@@ -596,6 +767,12 @@ Sets axis lock. If the axis bit is set, that axis does not move when running
 a program. This does not prevent the Z axis from moving when commanded by
 `z_step`.
 Bits: 0: X Axis, 1: Y1 Axis, 2: Y2 Axis, 3: Z Axis
+
+A write is refused with EINVAL above 15, and when it locks one Y motor and
+not the other: the two Y motors move one gantry, so they lock together or
+not at all. A write is refused with EBUSY while a program is running or
+starting. A fresh open of the pulse device keeps the lock
+([Pulse feeder contract](pulse-feeder-contract.md#the-device-devglowforge)).
 
 A program streamed with a bit set counts that axis's steps and never makes
 them (with bit 3 set, a print burns every line at one height). Each
@@ -650,11 +827,11 @@ The current CNC state:
 
 | State | Meaning |
 |---|---|
-| `idle` | Steppers are on but no program is in progress |
+| `idle` | The steppers and the 40 V rail are on, and no program is in progress. A run starts from here only |
 | `running` | A program is in progress |
-| `disabled` | Steppers are disabled, no program in progress |
+| `disabled` | Steppers are disabled, no program in progress. A run is refused here: `enable` first |
 | `fault` | Stepper driver fault. Recoverable via `enable` once every non-ignored fault line has physically cleared |
-| `underrun` | A streaming feeder (see `streaming`) let the pulse buffer run dry mid-run. The stop is instantaneous (no deceleration), so steps may have been skipped at speed and the reported position can no longer be trusted. New runs are refused until the underrun is acknowledged by writing "1" to `stop`; the feeder should treat this as an alarm and re-home before continuing |
+| `underrun` | A streaming feeder (see `streaming`) let the pulse buffer run dry mid-run. The stop is instantaneous (no deceleration), so steps can be skipped at speed and the reported position can no longer be trusted. New runs are refused until the underrun is acknowledged by writing "1" to `stop` or `halt`; a feeder treats this as an alarm and re-homes before it continues |
 
 ### step_freq
 
@@ -673,11 +850,14 @@ Sets the current decay mode for the X axis.
 1: Mixed (decay pin Hi-Z)
 2: Fast (fast response, slow stop)
 
+Cannot be changed while a program is running or starting (returns -EBUSY).
+
 ### x_mode
 
 Read/Write, ASCII, [1, 2, 4, 8, 16, 32]
 
-Microstepping mode for the X axis. 1 = full steps.
+Microstepping mode for the X axis. 1 = full steps. Cannot be changed while
+a program is running or starting (returns -EBUSY).
 
 ### y_decay
 
@@ -688,11 +868,14 @@ Sets the current decay mode for the Y axis.
 1: Mixed (decay pin Hi-Z)
 2: Fast (fast response, slow stop)
 
+Cannot be changed while a program is running or starting (returns -EBUSY).
+
 ### y_mode
 
 Read/Write, ASCII, [1, 2, 4, 8, 16, 32]
 
-Microstepping mode for the Y axis. 1 = full steps.
+Microstepping mode for the Y axis. 1 = full steps. Cannot be changed while
+a program is running or starting (returns -EBUSY).
 
 ### z_step
 
@@ -702,6 +885,11 @@ Moves the Z axis one step in the requested direction (direct GPIO pulse, not
 via the pulse stream).
 0: Negative, toward the bed
 1: Positive, away from the bed
+
+Taken in "idle", "disabled" and "underrun"; refused with EPERM while
+running or in a fault. The state check and the pulse are one hold of the
+lock that a run start commits under, so the pulse's GPIO writes never land
+while the SDMA script runs.
 
 ## /sys/glowforge/head
 
@@ -786,14 +974,6 @@ Read, ASCII, 0-65535
 How many samples the head averaged into the last `beam_detect_analog` value
 (register 0x2c): 5 to 6 on the bench reference. Zero means the head's
 converter is not sampling.
-
-### dac
-
-Read, ASCII, 0-4095
-
-The head MCU's DAC level (register 0x1e). `z_current` sets it: 0x3ff with
-`z_current` 1, 0xfff with it 0 (0x3ff on the bench reference at rest, where
-`z_current` reads 1).
 
 ### flags
 
@@ -904,11 +1084,18 @@ hang on the board's reference, and the CPU's idle-to-busy step moves the
 count by about 6 on the coolant thermistors (both regimes tight). A reader
 that wakes and reads at once gets an idle-regime value; one that has been
 busy gets the other. So the module keeps the CPU busy for `pic_settle_us`
-microseconds (a module parameter, 500 by default, writable at runtime under
-`/sys/module/glowforge/parameters/`) before every transaction, longer than
-one PIC loop, and the value read was converted under the same load whoever
-the reader is and whatever it was doing: the cooling engine, `/status`, a
-diagnostic and a bench sampler read the same value. Zero turns it off. The
+microseconds before every transaction, longer than one PIC loop: a module
+parameter, 500 by default, that root may write at run time (mode 0644). A
+write of more than 2000 is taken as 2000 as it lands; text that is no
+decimal count is refused with EINVAL and a count past 32 bits with ERANGE,
+and neither changes anything; and the PIC's
+probe holds the value it finds the same way, so
+`/sys/module/glowforge/parameters/pic_settle_us` always reads back the
+settle in use. The next transaction takes a new value. The bound keeps the settle short against the bus lock that every PIC
+reader waits on while it runs. With the settle, the value read was
+converted under the same load whoever the reader is and whatever it was
+doing: the cooling engine, `/status`, a diagnostic and a bench sampler read
+the same value. Zero turns it off. The
 settle does not hold off every load: on the bench reference a lid camera
 stream moves both coolant thermistors about 5.5 counts colder, alike on both
 within 0.3, and two busy loops move them 1 and 3 counts. Its measured gain is
@@ -917,9 +1104,9 @@ wanders about 0.09 counts, without it about 0.19.
 
 ### The sampler
 
-A kernel thread reads every PIC register in one transaction (the `grp_all`
-read, `pic_settle_us` included) `pic_sampler_hz` times a second: a module
-parameter, 50 by default, fixed at load, 0 for no sampler, more than 200
+A kernel thread reads every PIC register in one transaction (register 0
+to the last, `pic_settle_us` included) `pic_sampler_hz` times a second: a
+module parameter, 50 by default, fixed at load, 0 for no sampler, more than 200
 taken as 200 (`/sys/module/glowforge/parameters/pic_sampler_hz` reads back
 the rate in use). It keeps the newest read and, for each analog input
 (`water_temp_1`, `water_temp_2`, `tec_temp`, `pwr_temp`, `lid_ir_1` to
@@ -1031,41 +1218,6 @@ The [sampler](#the-sampler)'s failed reads since probe, the `errors` of the
 has stopped answering can be told from one that is not sampled. 0 with no
 sampler. Reading it touches no bus.
 
-### grp_X
-
-Read/Write, Binary, varies
-
-Reads or updates a whole group of registers in one operation. Data moves in
-either direction as a run of little-endian 16-bit values, so a write has to
-carry exactly two bytes for every register in the group; any other length is
-refused.
-
-### hex
-
-Read/Write, ASCII, varies
-
-The ASCII-hexadecimal counterpart to `raw`, covering several registers at a
-time. A write is a comma-separated list of `register=value` pairs:
-
-```
-echo 18=0123,19=4567,1a=89ab,1b=cdef > /sys/glowforge/pic/hex
-```
-
-A read takes two steps: write a comma-separated list of register numbers,
-then read the file back.
-
-```
-echo 18,19,1a,1b > /sys/glowforge/pic/hex && cat /sys/glowforge/pic/hex
-```
-
-What comes back is what the PIC clocked out during the last write to `raw`
-or `hex`, as one comma-separated list of values, each exactly four hex
-characters wide. The module keeps that reply apart from every other
-transfer, the sampler's included, so the read returns the reply to that
-write however many transfers ran in between. The reply is one for the
-whole machine, not one per caller: a `raw` or `hex` write by anything else
-in between replaces it.
-
 ### hv_current
 
 Read, ASCII, 0-1023
@@ -1127,15 +1279,6 @@ Power supply temperature, as a raw count. The conversion is a best guess
 and unverified; the value is published as a raw count. See
 [Sensors](../machine/sensors.md).
 
-### raw
-
-Read/Write, Binary, varies
-
-Sends a block of raw binary straight to the PIC. A write has to be a multiple
-of three bytes long. Reading returns the bytes the PIC sent back over the
-last write to `raw` or `hex`, kept apart from every other transfer as for
-[`hex`](#hex).
-
 ### resyncs
 
 Read, ASCII, a count
@@ -1150,8 +1293,8 @@ by a resync is not counted. Reading it touches no bus.
 Read, Binary, 42 bytes
 
 The [sampler](#the-sampler)'s newest read: a little-endian signed 64-bit
-`CLOCK_MONOTONIC` time of the read's start in nanoseconds, then every register as
-`grp_all` lays them out, little-endian 16-bit values. `ENODATA` on the same
+`CLOCK_MONOTONIC` time of the read's start in nanoseconds, then every register
+from register 0 up, as little-endian 16-bit values. `ENODATA` on the same
 rule as `means`.
 
 ### tec_temp

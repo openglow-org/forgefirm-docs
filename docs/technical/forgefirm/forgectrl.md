@@ -1174,7 +1174,14 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   mechanism; both are harmless no-ops when the machine is already idle and
   latched. The safing writes are tried three times, 10 ms apart, before a
   failure is named, and the stop path repeats the pair once more after the
-  signal. Every reap then writes `head/safe`, after the pair: the measuring
+  signal. Every reap then writes `cnc/streaming` 0 right after the pair,
+  never ahead of it, and so does the SIGKILL escalation after its own pair:
+  the controller is gone and declares nothing again. The write takes down
+  the live-feed declaration of a controller that died mid-stream, so the
+  ring it left draining ends in `idle`, not in `underrun`, and the next
+  holder does not start on a live feed it never declared
+  ([Pulse feeder contract](pulse-feeder-contract.md#streaming)). Every reap
+  then writes `head/safe`, after the pair: the measuring
   laser and the UV LED off, the lens driver disabled
   ([Kernel module](kernel-module.md#safe)); the head keeps its registers
   across a reset, so an emitter a controller left on would otherwise outlive
@@ -1191,8 +1198,15 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   (1 s to a 30 s cap, reset after 60 s healthy). A respawn waits first for
   the GRBL controller's homing runner to be gone (a controller that dies
   during `$H` leaves it alive on the inherited fd; it is ended with SIGTERM,
-  then SIGKILL after 5 s) and for the kernel to go idle, bounded at 10 s,
-  past which the kernel is halted and said so. An unexpected death also
+  then SIGKILL after 5 s) and for the kernel to play nothing. An idle or
+  disabled kernel lets the respawn go ahead. A kernel that reads `underrun`
+  is acknowledged at once with `cnc/stop`, logged at notice level, and the
+  respawn goes ahead in the same pass once the stop is taken. A stop the
+  kernel refuses (a fault that landed after the read) holds the respawn,
+  and the next pass reads the state again. A stepper fault ends the wait as a
+  motion fault (below). A kernel still busy 10 s after the controller left
+  is halted (`cnc/halt`) before the respawn, and the critical line names
+  the state it read: `running`, or `unreadable`. An unexpected death also
   clears the engine's last report, so the hang dead-man does not count the
   silence of a controller that is already gone. A broker fd that cannot be
   locked, or a pulse device that cannot be opened, starts no controller: the
@@ -1292,11 +1306,18 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   for, up to 10 s, then halted and said so; an underrun is acknowledged
   (`cnc/stop`), since the enable is refused in it; a latched stepper fault
   is logged with its mask (`cnc/faults`), and the first rung's enable clears
-  it once its lines have cleared, which is logged too. A refused enable is
-  never retried: at any rung, a kernel that refuses it (a fault line still
-  asserted, a fault latched while the rail was off) ends the probe as a
-  motion fault whose words name the state and the mask, with no further
-  rail cycle. A setup write the probe makes
+  it once its lines have cleared, which is logged too. The ladder is for
+  drivers that stop with no fault flagged: before each later rung the probe
+  reads the state again, and a stepper fault there (the probe's own move
+  can raise one) ends the probe at once as a motion fault naming the mask,
+  with no rail-off and no enable; a state that cannot be read ends it the
+  same way. The enable is written once and a refused one is never retried:
+  at any rung, a kernel that refuses it (a fault line still asserted, a
+  fault latched while the rail was off) ends the probe as a motion fault
+  whose words name the state and the mask, with no further rail cycle. The
+  enable gets none of the safing writes' retries, because an enable refused
+  for a fault inside its own power-on has already taken the rail on and off
+  ([Kernel module](kernel-module.md#enable)). A setup write the probe makes
   that does not land (the PIC refusing the run current, or the hold current
   after the move, an attribute that does not take its value), a pulse
   program or a run the kernel refuses, and a move that yields no
@@ -1320,7 +1341,29 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   (`stepper_fault` in `GET /mode`), with no halt. There, with no controller
   alive, `POST /controller/start` is the retry, and the panel's Retry
   sends it; `POST /mode` is idle-gated and refuses while the kernel reads
-  `fault`.
+  `fault`. A stepper driver whose fault line stays asserted keeps the
+  controllers down until the machine is restarted or power-cycled: the
+  probe's one enable is refused over it, and nothing in the shipped
+  firmware cycles the 40 V rail on a running machine to clear it. (An
+  unload of the kernel module does take the rail off, over a fault too: it
+  takes root with forgectrl stopped, and the bench drills that reload the
+  module do it,
+  [Kernel module](kernel-module.md#probe-bind-and-remove).) What the kernel
+  does with a fault is on
+  [Kernel module](kernel-module.md): a [`disable`](kernel-module.md#disable)
+  changes nothing in one, whoever writes it, and an
+  [`enable`](kernel-module.md#enable) refused for a fault inside its own
+  power-on powers the steppers off again, which the operator's Retry then
+  recovers. A restart is a way out because the rail and the drivers start
+  again from off: every boot takes the 40 V rail off until the probe's
+  enable and holds the drivers in reset until then
+  ([`enable`](kernel-module.md#enable)), and the module reads the fault
+  lines again when it loads. That a rail power-off, or the reset, clears
+  the DRV8825's fault latch is from its datasheet, and is not verified on
+  the bench reference. Under a
+  motor release the probe is skipped, so a controller starts over a
+  stepper fault the kernel holds, its moves refused, until the Motion
+  check after `$ME`.
 - **The gate waits for the enclosure.** The enclosure check runs before
   every spawn, respawns included: no controller starts while a lid or the
   interlock is open, or while the switch device cannot be read (fail
@@ -1355,7 +1398,12 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   probe, which would energize X and move the gantry under the operator's
   hands: it writes nothing to the rail or to X and Y, reports
   `motion: unverified` with the reason, and starts the controller, which
-  takes the release over. The lens sweep before that controller still
+  takes the release over. A kernel it finds `disabled` (a module load, a
+  drill's `cnc/disable`) stays disabled, since a rail power-up that no
+  probe follows could leave the drivers wedged unseen: the controller's
+  runs are refused in it (ALARM:17; no run starts, so nothing fires), and
+  the log says that the Motion check is needed after `$ME`. The lens sweep
+  before that controller still
   runs: the release leaves the lens motor at its hold current, the sweep
   steps Z alone, and it waits for the lid and the interlock to close like
   every start. `POST /mode` to `cloud` is refused while the marker stands,

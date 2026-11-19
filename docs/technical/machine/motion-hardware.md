@@ -173,9 +173,12 @@ is fine; this is a driver failure mode, not a marginal rail. `cnc/faults` does
 not flag the state, and whether a given rail power-up wedges them is chance.
 
 The kernel drives their nRESET and nSLEEP pins (`reset-gpio` gpio3 18,
-`sleep-gpio` gpio3 16), but only as a pair inside every enable and disable
-cycle, together with the rail. The reset pulse therefore rides along on every
-recovery attempt, and it has never shortened the recovery: a logic reset alone
+`sleep-gpio` gpio3 16) as a pair: high at an enable's power-on, low at a
+disable from any state but a fault, at the module's load and at the
+kernel's stop for a halt, a power-off or a reboot
+([Kernel module](../forgefirm/kernel-module.md#disable)). A disable from
+"idle" takes the rail off with them, so the reset pulse rides along on
+every rung of the recovery ladder, and it has never shortened the recovery: a logic reset alone
 does not clear the state, and only the rail-off duration matters. That fits a
 latched internal state nRESET does not reach. Recovery is a longer true
 power-off (ForgeFIRM ladders 5, 15 and 30 seconds) and, at worst, a full
