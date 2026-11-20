@@ -97,7 +97,8 @@ its reference, and the controller starts; nothing else to do.
 | Error 5 on `$H` | `homing_mode` is `none` | Set `homing_mode` to `gfcloud` or `manual` on the Machine tab ([Homing](homing.md)). |
 | ALARM:11, every move refused, and `$X` answers error 9 | The X and Y motors are released (`$MD`) | Send `$ME` to energize them, or put the head in the home corner and send `$H` with `homing_mode = manual` ([Manual homing](homing.md#manual-homing)). |
 | The panel's position is red | The machine is unreferenced; coordinates are relative to where the head was | Normal. Use Current Position mode, or `$H` ([Homing](homing.md)). |
-| Your sender disconnects when another program connects | Only one Grbl connection is meaningful; a second one displaces the first | Close the other client. Never point a status poller at port 23. |
+| Your sender disconnects when another program connects | One Grbl connection at a time: a second one takes the session from an idle sender | Close the other client. Never point a status poller at port 23. |
+| A second sender cannot connect, and its console says the machine is busy | Another sender's job is under way: running, held, or waiting for the button | Let the job end, or stop it from the sender that runs it, then connect. |
 | Your sender is dropped mid-job | It stopped reading for a second (a busy network, a frozen program); a drop is a sender change, so a laser job holds and the window closes | Reconnect; `~` sets the button breathing and a press resumes the job. |
 | The controller exits when you send `^F` | `^F` (0x06) asks the controller to shut down cleanly: it stops motion, relocks the laser and exits, and the daemon starts it again | Nothing; wait for the reconnect. |
 | The controller does not start, and the sender cannot connect | The machine is in cloud mode, or a motion fault stands | Check the Status tab's controller mode and state ([Modes](modes.md)). |

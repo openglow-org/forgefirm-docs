@@ -130,8 +130,10 @@ and the record keeps the values before and after.
    the run.
 4. **Motion.** The rail comes up and the liveness probe runs. The lens finds
    its reference on the hall sensor, five passes that must agree. Then the
-   controller starts in loopback posture and the head jogs 50 mm each way on
-   X and on Y at 3000 mm/min, the accelerometer as the witness and the crash
+   controller starts in loopback posture, the check asks whether the head is
+   at its home against the gantry stops (or releases the motors for you to
+   push it there), and the head jogs 50 mm right and back, then 50 mm forward
+   and back, at 3000 mm/min, the accelerometer as the witness and the crash
    watch armed. Each move is judged once the pulse engine has played it to
    the end. Keep the bed clear. If the probe finds no motion, the machine
    starts no controller until you retry, as at power-on: run this check

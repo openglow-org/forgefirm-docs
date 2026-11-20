@@ -383,7 +383,7 @@ else ([The cooling engine](../technical/forgefirm/cooling-engine.md#job-state-re
 
 Position in `/status` comes from the kernel step counters anchored at the last
 completed homing. The Grbl TCP socket is never queried, because a connection
-there would displace the sender's session.
+there would take the session from an idle sender.
 
 Other route families have their own pages: the camera routes
 ([Cameras](cameras.md)), the log routes ([Logging](logging.md)), the

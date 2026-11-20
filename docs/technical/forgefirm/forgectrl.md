@@ -244,8 +244,8 @@ gate](#setup-and-the-gate)). `running` is not idle, `fault` and
 be read is not idle either: the gates fail closed
 ([The kernel module](kernel-module.md#state)).
 
-**Never poll the Grbl TCP socket for status.** A connection there displaces
-the Grbl sender's session. Position comes from the kernel step
+**Never poll the Grbl TCP socket for status.** A connection there takes the
+session from an idle Grbl sender, and is refused while one is at work. Position comes from the kernel step
 counters anchored through `/run/grblhal.homed`, written by the controller.
 The anchor carries the three coordinates and the axes they reference, so a
 lens reference anchors Z alone and a completed home anchors all three; an
@@ -935,9 +935,10 @@ refused while a Grbl sender is connected and while anything else holds the
 machine, in the holder's words, and it gives the lease back on every way out.
 It then keeps the Grbl socket to this host for as long as it plays, through
 the controller port's `sender out` ([The controller
-port](controller-port.md)), which only an idle machine takes (no program,
-nothing planned, no jog, no M-code wait, no armed window or arming wait, no
-open envelope, the kernel idle) with a sender quiet for 2 s: a sender still
+port](controller-port.md)), which only an idle machine takes (Idle, not in
+an alarm; no program, nothing planned, no jog, no M-code wait, no armed
+window or arming wait, no open envelope, the kernel idle) with a sender
+quiet for 2 s: a sender still
 inside its quiet time is asked again for up to 3 s, and a busy machine
 refuses the start at once, so a sender that left with a line still running,
 or a job of its held, never meets the run. The socket is given back on every
@@ -946,7 +947,26 @@ package's claim too: the claim is this daemon's record, and a controller
 started since keeps nobody out until it is told; one that keeps them out
 already answers at once. An `ok`
 that answers no line of the run's (a line a departed sender left running)
-is not counted, and is logged once.
+is not counted, and is logged once. The controller's answers are read to the
+run's end, its dark wait included, so an alarm there fails the run too. A
+reset the controller reports (its banner a second time on the run's
+connection, as a lid cancel or a lid opened during the arm sends it) ends
+the run at once, failed, with no soft reset of the runner's own: the
+controller has stopped the run, and a reset now would cut short the cancel's
+return move. The reason is the controller's warning just before the reset
+("the controller reset the job: lid opened - job canceled, returning to the
+job start"), or "the controller was reset" when it gave none (a sender's
+`^X`); its information and debug lines are not the reason. An arm the
+controller ends by its timeout or a refusal reports `ALARM:3` before its
+reset: the run fails at the alarm, with the warning in its reason ("the
+controller answered ALARM:3 on line 2 (M3 S400): laser arm timed out waiting
+for the button"), and the runner's soft reset goes into a controller already
+in its alarm, at rest. A run whose connection the
+controller closes fails too, and sends its soft reset on a connection of its
+own, so what it planned stops. A connection the controller turns away at the
+accept (no welcome banner came) fails the run with the controller's words
+("the controller refused the connection: ..."), and no soft reset goes out:
+the run never had the machine.
 Three things run through it:
 
 | Run | Lease owner | Started by |
@@ -963,8 +983,8 @@ Three things run through it:
 | `program` (file) | The G-code, at most 16 MiB, streamed to a staging file in the run directory as it arrives; the runner opens it and removes its name before the first line goes out |
 | `name` | Who sends the job, 1 to 63 of letters, digits, `.`, `_`, `-`. The job holds the machine as `job:<name>` |
 | `lit_within_s` | Optional, 0 to 3600. Above 0, the program must show a discharge within that long, the press included, or the job fails |
-| `timeout_s` | Optional, 0 to 86400. Above 0, the whole run's budget |
-| `unlock` | Optional. `1`: the runner sends `$X` itself ahead of the program's first line |
+| `timeout_s` | Optional, 0 to 86400. The whole run's budget; 0 or absent is 86400 |
+| `unlock` | Optional. `1`: the runner sends `$X` itself ahead of the program's first line, only while the alarm its own soft reset left still stands (below) |
 
 The program is checked whole before a line of it goes out, and a failed check
 is a 400 that names the line: no `$` line (the controller's system commands
@@ -975,10 +995,10 @@ lines go out. The runner ends the program with `M2` if the program does not:
 the controller acknowledges `M2` only once every buffered motion has played,
 so every line acknowledged means the planner is empty; the runner then
 waits for the pulse engine to play the last of its ring (`cnc/state` idle)
-before the record says `done`, so `done` means the head has stopped. A
-`fault` or an `underrun` ends the wait at once and is logged in its own
-words; a state that cannot be read is not idle, and the wait runs to its 5 s
-limit and says so. The
+before the record says `done`. A `fault` or an `underrun` ends the wait at
+once and is logged in its own words; a state that cannot be read is not
+idle, and the wait runs to its 5 s limit, logs that, and the record then
+says `done` all the same. The
 ladder's and the laser burns' witnesses are sampled at 25 Hz, and so are a posted
 program's when it sets `lit_within_s`: it is judged by them, and at a lower
 rate a burn shorter than a sample period could read dark. Any other posted
@@ -1005,8 +1025,45 @@ the route says so. `POST
 /controller/stop` remains the operator's stop under any holder. An aborted
 job leaves the controller in its alarm state, as a Stop from any sender
 does, and a program may not carry the `$X` that clears it: the caller asks
-for it with `unlock=1`. While the X and Y motors are released the controller
-refuses that `$X`, and the job ends at its first line.
+for it with `unlock=1`. It clears the alarm the runner's own soft reset left
+(an abort, a timeout, a failed witness, a lost connection) and no other. At
+the end of a run that the runner's own soft reset stopped, and that the
+controller took a line of (an `ok` to one of the run's lines), while the
+run still keeps the Grbl socket, the runner reads the controller's
+published state (`grbl.state`) for at most 1 s until it shows that stop:
+`Alarm` with alarm 3 (the soft reset of a machine in motion) and no sender
+connected. It keeps that document's sender generation, and the controller's
+process, read before the state. A run the controller answered no line of
+leaves no mark: its controller may have been in an alarm 3 that stood
+before the run, which a soft reset at rest keeps. A stop at rest raises no
+alarm of its own, and so leaves no mark of its own (an alarm 3 the driver
+raises inside that read is taken for it, below); after a lost connection the alarm comes
+once the controller has read the reset connection's `^X`, so the document
+that shows it with no sender comes after that connection's drop. A home, a
+release or an energize this daemon sends through the controller port
+forgets the mark. The next program's `$X` goes out only when, once that
+program keeps the socket, the state still reads `Alarm` with alarm 3, the
+same sender generation and the same controller. After a clean run, a run the
+controller ended with its own alarm, its alarm lock (`error:9`) or its own
+reset, a connection it turned away, a run it answered no line of, a stop the
+controller did not show (at rest, another alarm, not seen within the
+second), another alarm since (a soft limit), a
+home, release or energize since, another sender's session since, a
+controller started since, or a state that cannot be read, no `$X` goes out,
+and an alarm that stands meets the program's first line. While an alarm
+stands, the driver's only raises of alarm 3 are its emission witness's (an
+emission it did not command, a witness gone blind), each of which relocks
+the latch: one of those raised while the runner's own alarm 3 stands, with
+no session between, reads the same in the state and is cleared with it, as
+is one raised under a run in the 40 ms tick in which the runner aborts it,
+before the runner has read it, and one raised inside the end's read (up to
+1 s) after a stop of the runner's at rest, which raised none of its own.
+Outside a package's claim the run's keep is refused on any alarmed
+machine (the controller port's `sender out` takes only an idle one), so a
+program with `unlock=1` is refused at its start there and its `$X` never goes
+out: the unlock reaches the controller only under a package's claim. While
+the X and Y motors are released the controller refuses that `$X`, and the job
+ends at its first line.
 
 While anything holds the machine (a log export aside), `POST /motion/jog`,
 `/motion/release`, `/motion/energize`, `/motion/home`, and `/motion/tray` are refused in the
@@ -1015,8 +1072,22 @@ keeps the Grbl sender out is the one exception its own hold makes: the jogs
 the extension host sends in its name pass.
 
 The host test is `jobrun_test` (the program check and every offense with its
-line number, a program played as `job:<name>` with the lease held as a
-sender, what is refused beside it, the runner's `M2` and `$X`, the abort and
+line number, a line of 251 characters refused and one of 250 with trailing
+spaces taken, a program played as `job:<name>` with the lease held as a
+sender, what is refused beside it, the runner's `M2`, its `$X` after its own
+abort or a lost connection's reset while that alarm 3 stands (the stop shown
+late in the read too), and not unwired, nor after a clean run, the
+controller's alarm lock, alarm or reset, a run it answered no line of, a stop
+the state did not show (at rest, another alarm, still connected, a controller
+restarting inside the read, an alarm shown only once the socket was given
+back), nor with another alarm, a home, release or energize, another session
+or another controller since, nor with no state to read, a reset the
+controller reports ending the run with no soft reset and in the controller's
+words (its information lines left out), in either form of its banner, an arm
+the controller ends failing at its alarm with its warning, a closed
+connection's soft reset on a connection of its own, a connection turned away
+at the accept failing with none, the window out held to half the ring and 32
+lines, the controller's alarm ending a run, in its dark wait too, the abort and
 its soft reset, a connected client's refusal with nothing sent, a run inside
 a wizard's hold, the ready and done hooks of a started run, a program that
 must light witnessed every tick, and the sender under it: an error that

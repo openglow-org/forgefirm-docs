@@ -75,7 +75,9 @@ sender is under: every arm gate stands, and the first laser-on line of every
 job waits for a press of the button on the machine. A job is refused while a
 Grbl sender is connected or anything else holds the machine. `unlock=1`
 rides on `motion.job`: the program that may run a job may clear the alarm
-its own abort left.
+its own abort left, and no other ([forgectrl](forgectrl.md)). Outside a
+package's claim a job is refused on an alarmed machine, so the unlock takes
+effect only under a package's claim.
 
 While `panel_open_reads` is 1 (the default) the read routes answer any client
 on the LAN without a token, over HTTP as well. `machine.read`, `events`, and

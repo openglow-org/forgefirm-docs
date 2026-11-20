@@ -24,8 +24,13 @@ The controller speaks **Grbl 1.1 over TCP port 23**. Point LightBurn, UGS,
 cncjs, or any Grbl sender at the machine's address on port 23. Setup details
 and a first job are in [LightBurn](lightburn.md).
 
-Only one sender at a time is meaningful. Opening a second connection displaces
-the first. That is also why the web panel reads position from the machine's own
+One sender at a time. A second connection takes the session only from a
+sender that is idle, and that sender's console says why before it is
+closed. While a job is under way (running, held, waiting for the button or at
+an extension's M-code) the second connection is refused, and its console says
+why. A sender whose link died without closing is found within about 11
+seconds, mid-job too, so a network outage longer than that ends the
+session. That is also why the web panel reads position from the machine's own
 counters and never from the Grbl socket.
 
 A TCP disconnect never stops the controller process. A disconnect during a

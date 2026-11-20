@@ -4,7 +4,7 @@ title: The controller port
 
 # The controller port
 
-The Grbl socket is one session: a new connection displaces the sender. The
+The Grbl socket is one session: a second sender takes it only from an idle one. The
 controller port is the second channel beside it, the way the machine daemon
 jogs the head and reads the controller's state while the Grbl sender stays
 connected. It carries no program and no laser command, and it never becomes
@@ -30,7 +30,18 @@ hang-up before it judges the new one.
 **The client is the jog's dead-man.** When the client's connection closes,
 a port jog in progress is canceled. forgectrl therefore holds one connection
 for as long as the controller lives, and connects again after a controller
-restart.
+restart. Its cancel uses that: a cancel that finds another request waiting
+on the port cuts the connection instead of queuing behind it, and the
+request it cut is not sent again.
+
+**Every new connection of forgectrl's begins with a fence.** The status of a
+line the port injected goes to whichever client holds the port when the line
+ends, so a request forgectrl gave up on (no answer within 6 s) can answer on
+its next connection. Such an answer is never the state's JSON, which is
+answered at once and never injected, so forgectrl sends `state` first on a
+new connection and drops every line before its JSON; only then does its
+request go out. A reply longer than the caller's buffer, and a `state` reply
+that is not one whole JSON object, are no answer.
 
 ## Requests and replies
 

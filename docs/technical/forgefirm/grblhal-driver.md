@@ -196,6 +196,26 @@ on a running controller in silence. The transmit ring holds 2048 bytes, and a
 second is dropped, and a drop is a sender change: a running laser job holds
 and its window closes ([The armed window](#the-armed-window)).
 
+**One sender at a time, and a sender at work keeps its session.** A second
+connection takes the session only from a sender that is idle: the core Idle,
+in an alarm or in E-stop, nothing planned, no line of the sender's running or waiting,
+no job at an extension's M-code, no arm waiting for the press. The displaced
+sender reads a `[MSG:]` line saying why before its socket closes, and
+whatever was still queued for it is dropped: the newcomer's first line is
+its welcome. While the
+first sender is at work, the newcomer reads a `[MSG:]` line saying the
+machine is busy and is closed, and the session stands. A sender that closed
+and reconnects at once is no second sender: its hang-up is looked for first.
+A link that died without a FIN is a disconnect within about 11 s, not a
+session held forever. A quiet link is probed after 5 s of silence, 2 s
+apart, and three unanswered probes end it. A link with the controller's
+answers outstanding (a sender mid-job, whose oks go unacknowledged) sends no
+probe, and those bytes unacknowledged for 11 s end it (`TCP_USER_TIMEOUT`).
+A Wi-Fi outage longer than that ends the session, a job under way included,
+as any disconnect does. While senders are kept out for a
+package ([The controller port](controller-port.md)), one from the network is
+turned away before any of this.
+
 ### Idle is produced, not played
 
 **The controller reports Idle when the stream is produced; the kernel is still
