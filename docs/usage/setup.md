@@ -309,9 +309,27 @@ corner rolloff is the `laser_corner_gamma` setting
 ## The button press
 
 The advisories step ends with one press of the machine's button. The panel
-asks for the press, and the button breathes teal while it waits. One press
-accepts every document you confirmed on the screen. The press proves that a
-person stands at the machine.
+asks for the press, and the button breathes teal while it waits. Wait for
+the teal: the page first says it is getting the button ready, and a press
+made before then does not count. One press accepts every document you
+confirmed on the screen. The press proves that a person stands at the
+machine.
+
+Run the first setup on a network you trust. The press belongs to the
+browser that asked for it, and only that browser makes the account. If
+your page says another browser asked first, do not press: something else
+on your network is asking for it. Disconnect it, or restart the machine,
+and ask again. If your page says this browser's request ended (it lasts
+10 minutes), the teal you see is not for your page: do not press until
+your page asks again and says it is waiting for your press.
+
+The page can ask for the press again later, after an update changes a
+document. While a job waits for its press, runs or is paused, the page
+refuses and names the job: finish or cancel it first. From the moment
+the button breathes teal, a second or two after the page asks, until the
+press, the machine keeps every job from firing, so the press arms no
+laser job. A job that only moves, with no laser, still pauses at the
+press, as it does at any press.
 
 ## What the button says
 
@@ -334,6 +352,11 @@ the run. A second browser that opens the same step follows it: the same
 phase, log, and prompt, with nothing to press. Its banner offers **Take it
 over here**, which moves the run to that browser; the first one follows from
 then on. A tool that uses the panel token without a login is never held back.
+
+A login belongs to the computer's network address. If that address changes
+while a check runs (a laptop that moves from WiFi to a cable), the page
+can no longer stop the check: its **Abort** is refused. Log in again, take
+the check over, and stop it there.
 
 ## What the setup recommends
 
@@ -515,6 +538,17 @@ it the whole time, through three colors:
 The setup then asks for a new account. Let go while the button is dark or
 blinking and nothing changes.
 
+Before the account is made, the page asks you to press the machine's
+button once more: the account step takes only the browser that asked for
+that press ([The button press](#the-button-press)). Reset the password on
+a network you trust.
+
+**What the new account starts without.** Making the account revokes every
+API token, changes the camera key, and signs every browser out, so nothing
+made before it keeps working. If you only forgot the password, make your
+[API tokens](control-panel.md#api-tokens) again and give your camera
+viewers the new key ([Cameras](cameras.md#watching-it)).
+
 **The extension packages, when there are any.** The account step offers to
 remove every [extension package](extensions/index.md) on the machine, its data,
 and every signing key the last owner added, and the offer is ticked. Take
@@ -535,8 +569,8 @@ stands.
 | `POST /wiz/changed` | A replaced part or a service (`what`: `tube`, `fan`, `head`, `tray`, `service`); the steps it maps to are recommended |
 | `GET /advisories/<id>` | The text of one advisory; the `ETag` is its hash |
 | `POST /wiz/advisories/accept` | Confirm one document (`doc`, `hash`, `phrase`) |
-| `POST /wiz/advisories/press`, `GET /wiz/advisories/press`, `POST /wiz/advisories/press/cancel` | Ask for the button press, poll it, withdraw it |
-| `POST /wiz/account` | Create the account (`name`, `password`; `wipe_extensions=1` after a reset also removes every extension package, its data, and the owner's keys) |
+| `POST /wiz/advisories/press`, `POST /wiz/advisories/press/take`, `GET /wiz/advisories/press`, `POST /wiz/advisories/press/cancel` | Ask for the button press, take it once it came (the browser that asked, alone), read its state, withdraw it |
+| `POST /wiz/account` | Create the account (`name`, `password`; `wipe_extensions=1` after a reset also removes every extension package, its data, and the owner's keys). With no account, only the browser whose press was taken |
 | `POST /wiz/preferences` | `ui_units`, `wifi_country`, `clock` |
 | `POST /wiz/machine` | `model`, `tec` |
 | `POST /wiz/cloud` | `enabled`, `phrase`, `homing_mode` (`gfcloud`, `manual`, or `none`; `gfcloud` when absent), `gfcloud_home_timeout_s`, `gf_serial`, `gf_password` |

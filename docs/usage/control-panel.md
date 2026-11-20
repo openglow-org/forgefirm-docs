@@ -46,7 +46,9 @@ The first run of the panel creates one account, a name and a password
 ([Setup](setup.md)). After that the panel asks for a login.
 The session is a cookie, sent over HTTPS only. It lasts 12 hours from
 the login, even while you use the panel, and then the panel asks you to
-log in again. Five wrong attempts from one address lock the login for 30 s.
+log in again. It belongs to the address you logged in from: a computer
+that changes its network address logs in again. Five wrong attempts from
+one address lock the login for 30 s.
 The **Sign out** button in the header ends the session. The same name and
 password open SSH ([System](#system)).
 

@@ -134,17 +134,79 @@ token plus origin checks, and, once the setup has created the account, a
 login session. The session is a cookie, HTTPS only. The daemon ends a
 session left idle for 12 h, and the cookie is set once, at the login, to
 last 12 h, so a browser's session ends 12 h after the login however
-active it is. The sessions are kept in a root-only file under
-`/run/forgefirm`, so a
+active it is. A session belongs to the address that logged in: the same
+cookie from another address is no session, so a browser that changes its
+address (from Wi-Fi to a cable, or to a new temporary IPv6 address) logs
+in again. Its times run on the board's monotonic clock, so setting the
+wall clock (the setup's "set it from this device", or the first time
+sync) ends no session and no login lock. The sessions are kept in a
+root-only file under `/run/forgefirm`, so a
 restart of the daemon keeps you logged in and a reboot does not; the login
-page returns to the page that sent you to it. Five wrong attempts from one
-address lock the login for 30 s. The same name
-and password open SSH. The token is `/data/forgefirm/panel.token`, sent as
-`X-ForgeFIRM-Token`, and the panel page carries it. A script on the machine
-writes with the token alone; so does any client on a development image. A
-client on the network needs the session too. The read-only routes answer any
-LAN client while `panel_open_reads` is 1 (the default); 0 closes them to
-sessions and loopback. Five routes additionally take the physical button
+page returns to the page that sent you to it, and to the panel when the
+address it names would leave the machine. Five wrong attempts from one
+address lock the login for 30 s, and 30 wrong attempts from all addresses
+together within a minute lock every login for the rest of that minute. A
+password longer than 128 bytes is refused without being hashed. The
+same name and password open SSH. The token is
+`/data/forgefirm/panel.token`, sent as `X-ForgeFIRM-Token` (never in a
+URL), and the panel page carries it. A script on the machine writes with
+the token alone; so does any client on a development image. A client on
+the network needs the session too, with one exception, the window before
+an account exists (below). A scoped token sent to a write route over plain
+HTTP from another host is refused with 403, and the log names the token to
+revoke; a file upload over plain HTTP from another host stages nothing.
+The read-only routes answer any LAN client while `panel_open_reads` is 1
+(the default, and what a settings file with no such key means); 0 closes
+them to sessions, loopback, and the panel token where it may write. A
+settings file that cannot be read, or a value other than 0 or 1, closes
+them too.
+
+**Before an account exists.** On the first run, and after a password reset
+until the account step, the setup page and its token are served to anyone
+who reaches the machine. The token alone then writes on the routes that
+page calls before it has an account and on no other: the documents
+(`POST /wiz/advisories/accept`), the press (`POST /wiz/advisories/press`,
+`.../press/take`, `.../press/cancel`), the account step
+(`POST /wiz/account`), and the log bundle the page offers when a step
+stops (`POST /logs/export`, the sanitized bundle alone: `sanitize=0` is
+403 until the account exists). Every other write answers 403 "make the
+account first": the settings, scoped tokens, the camera key, packages, the
+boot slot, the factory return, and the setup's checks, which come after
+the account. The press is bound to the browser that asks for it: one
+request stands at a time, the browser that made it holds a cookie
+(`ffpress`) no other has, and a second browser's request, take, cancel or
+account step is refused with 409 while it stands. A request lasts 600 s
+from its first ask, however often its holder asks again, or 30 minutes
+once its press is taken; a cancel ends it, and so does a restart of the
+machine, which the refusal says. A wait for the press belongs to the
+request it was started for: it ends when that request ends (its 600 s,
+the account step, a cancel), though its own timeout would run longer,
+and a browser's ask never joins a wait another request or this machine
+started: the ask ends that wait and starts its own. Asks are taken one at
+a time, so of two browsers asking at once one makes the request and the
+other is refused. A browser whose request ended is told so at its next
+poll, and not to press for that page until it asks again. The press is taken by
+`POST /wiz/advisories/press/take`, by the holder alone; `GET
+/wiz/advisories/press` only reports it. With no account, the account step
+takes the browser whose press was taken in this run of the daemon and no
+other: the acceptance a reset leaves on record is no press for the new
+account. The owner at the machine cannot tell whose request the breathing
+button answers, so a refusal on the owner's own page means another browser
+asked first, and the page says not to press. The machine's own processes
+(loopback) are held to none of this: loopback carries the firmware's own
+clients, and an extension package cannot reach it, because the sandbox's
+network rules refuse every packet a package's account sends through `lo`
+([The operator's destinations](extensions.md#the-operators-destinations)). An account made
+from none revokes every scoped token, rotates the camera key and ends
+every session, so nothing made before it outlives it. The account the
+setup makes can reach root (`su`), so the first setup and a password reset
+belong on a network you trust. An account record that cannot be read, or
+a missing one while the setup record names an account, is a fault and not
+a machine without an account: the token alone writes nothing there, the
+account step included, and the refusal says to hold the machine's button
+through a restart, which resets the account.
+
+Five routes additionally take the physical button
 held: an unsigned firmware install (`POST /update/apply` with
 `confirm_unsigned=1`), `POST /system/reset`, `POST /ext/key`,
 `POST /ext/install`, and `GET /fuse-identity`. A refused unsigned install
@@ -171,7 +233,26 @@ no session uses a scoped token ([below](#scoped-tokens)).
 
 The HTTP surface carries accept-side caps: 64 connections in total and 16
 per client address (`MHD_OPTION_CONNECTION_LIMIT` and the per-IP limit), so
-a flood is bounded before it reaches a request thread. The camera pipeline's
+a flood is bounded before it reaches a request thread. Clients on other
+hosts hold at most 48 of each listener's 64 connections; one past that is
+closed as it opens, so the machine's own clients (the controllers' cooling
+reports, the extension host, the init scripts) find one while the network
+holds its share: their reserve is 16, one address's limit, and a
+connection past the share holds a slot for the moment it takes to close
+it. A connection that sends and receives nothing for 420 s is closed: the
+longest route found to answer late, a package from the catalog, takes up
+to 360 s (the host's index, the fetch and the inspection), and a stream
+writes far more often (the event stream's keep-alive is 5 s). A form body
+is bounded before any route or guard runs: a field longer than 16 KiB (a
+key sent more than once counts as its values joined), fields that
+together pass 64 KiB, or more than 256 fields end the request
+with no answer, and no field is ever cut short (the image's ulfius,
+patched). The license bundle streams from its file, two downloads at a
+time (503 for a third), and its manifest is read from the bundle once.
+Every answer carries `X-Content-Type-Options: nosniff` and
+`Referrer-Policy: same-origin`, and every page `frame-ancestors 'self'`,
+so no page of another origin frames the panel. HTTPS takes TLS 1.2 and 1.3 alone,
+whatever the GnuTLS build allows. The camera pipeline's
 setup children (`media-ctl`, `v4l2-ctl`) run in their own process groups
 under a 10 s deadline and are killed past it, so a wedged V4L2 pipeline
 costs one bounded error, never a pinned thread.
@@ -180,7 +261,7 @@ costs one bounded error, never a pinned thread.
 |---|---|
 | `GET /` | The control panel ([Control panel](../../usage/control-panel.md)); the setup until the guided run ends |
 | `GET /login`, `POST /login`, `POST /logout` | The login page, the login (`name`, `password`), the sign-out |
-| `GET /setup`, `GET /wiz`, `GET /wiz/record`, `GET /advisories/<id>`, `POST /wiz/advisories/accept`, `POST /wiz/advisories/press`, `GET /wiz/advisories/press`, `POST /wiz/advisories/press/cancel`, `POST /wiz/account`, `POST /wiz/preferences`, `POST /wiz/machine`, `POST /wiz/cloud`, `POST /wiz/complete` | The setup ([Setup](../../usage/setup.md#the-routes)); an advisory's `ETag` is its hash; `GET /wiz` carries the what-changed menu (`changes`) |
+| `GET /setup`, `GET /wiz`, `GET /wiz/record`, `GET /advisories/<id>`, `POST /wiz/advisories/accept`, `POST /wiz/advisories/press`, `GET /wiz/advisories/press`, `POST /wiz/advisories/press/take`, `POST /wiz/advisories/press/cancel`, `POST /wiz/account`, `POST /wiz/preferences`, `POST /wiz/machine`, `POST /wiz/cloud`, `POST /wiz/complete` | The setup ([Setup](../../usage/setup.md#the-routes)); an advisory's `ETag` is its hash; `GET /wiz` carries the what-changed menu (`changes`) |
 | `GET /wiz/record?download=1`, `GET /wiz/record.html`, `POST /wiz/changed` (`what`) | The record as a download named after the sheet id; the printable summary (`recordhtml.c`: one page, no script, every value escaped, the steps in catalog order with the sentence, the settings written with their values before, and the numbers); a replaced part or a service mapped to the steps it recommends again (`setup.c`: the table of changes, each naming the steps that measure or prove the new part; a run of a step clears its flag). The record routes take a login session or the token |
 | `POST /wiz/<id>/start`, `POST /wiz/<id>/answer` (`seq`, `value`), `POST /wiz/<id>/abort`, `POST /wiz/<id>/takeover`, `GET /wiz/dark`, `GET /wiz/shot?cam=lid` or `?cam=head` | The checks (the dark wizards) and the laser burns (the live wizards): one runs at a time on a worker thread; the status carries the phase, the progress, the time so far, the log, the open prompt with its sequence number and how long it waits (`timeout_s`, `since_s`), the result (a burn's carries a `summary` sentence), the settings the wizard wrote with their values before (`applied`), and the run's ownership (`owned`: a login session drives it; `mine`: the requester's); the login session that started a run answers and aborts it, another session is refused (409) until it takes the run over, and a requester with no session (a tool with the token) is never held back; the shot is the cameras check's last snapshot. `tests/host_ext.sh` proves `owned`, `mine`, the 409, and the takeover on a host |
 | `GET /wiz/sheet.svg?card=<id>`, `GET /wiz/sheet.gcode?card=<id>` | A laser burn's preview (the drawing the daemon streams) and its program body, for `laser.focus` and `laser.floor`; the live wizards stream their programs through the daemon's own sender (`jobstream.c`: lines in flight up to half the controller's RX ring, ok per line, a $ command, M102 and the program end sent alone as barriers, the emission witnesses sampled at 25 Hz) in loopback posture, with the lens referenced on its hall sensor first; each program's frame and tail are under [The setup burns and the lens](#the-setup-burns-and-the-lens), and the focus burn's result is the focus model in the lens's own half-steps ([The motion hardware](../machine/motion-hardware.md#the-lens-and-its-travel)) |
@@ -372,7 +453,33 @@ It is served at `/` until the guided run ends, finished or set aside
 time. The advisories step ends with one press of the machine's button,
 requested by `POST /wiz/advisories/press`; the button breathes teal while
 it waits. A document that changes in a later release must be accepted
-again.
+again, so the page can ask for the press with a controller running. The
+ask is refused with 409 while a job waits for its press, runs or is paused
+(`job_takes_button`, in the words of the routes that take the button
+held), and it reserves the button for its whole wait
+([The reserved button](cooling-engine.md#the-reserved-button)): each poll
+of the asking page (`POST /wiz/advisories/press/take`) renews it for 10 s,
+so a page that stops polling loses it and the wait ends with it; the page
+withdraws the wait when its step is left, also when it is left before the
+ask was answered. The button breathes teal, and
+the poll's `ready` is true, only once the reservation has stood in the
+published verdict for 1 s and the wait has run 1 s (a reservation another
+wait left on file does not bring the teal back at once); a press counts
+from a release read after that.
+`ready` is false again while a job would take the press (a controller's
+armed session reported meanwhile). Who else waits on the button is asked
+again when the reservation comes in force and at the press: a job named
+there ends the wait unpressed, and the poll's `why` names it. However the
+wait ends, the teal it lit goes out, and no poll lights it again; the
+reservation stands 5 s after a press, a press the wait ends unpressed
+included (a job named at it, or its request ending or its reservation
+lapsing as it is read), and ends with any other end. An ask
+made in the instant an old wait ends can read that wait's end (after a
+timeout or a cancel the page offers Ask again; a press that wait took is
+taken by the asking page as its own), can be answered 500 ("cannot start
+the button wait"), or can leave the reservation standing with no wait
+for up to 10 s, at once or at the unpressed end of a fresh wait that
+carried the old wait's linger, every job kept from firing meanwhile.
 
 The record is `/data/forgefirm/setup.json`. It holds the advisories
 with their hashes and acceptance times, the account name, and the machine

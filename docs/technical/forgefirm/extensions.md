@@ -698,8 +698,9 @@ and `dest`, and names a destination for a package or takes one away
 
 Three more routes are the panel's alone, and all three refuse while
 extensions are off: `GET /ext/ui` hands over a package's own page
-([A package's own page](#a-packages-own-page)), `GET` and
-`POST /ext/settings` read and patch a package's own settings
+([A package's own page](#a-packages-own-page)), `GET /ext/settings`
+reads a package's own settings and `POST /ext/settings` patches them (a
+`GET` that carries a change is refused with 405)
 ([A package's own settings](#a-packages-own-settings)), and
 `POST /ext/call` carries a page's call to its own service
 ([A page and its own service](#a-page-and-its-own-service)). They are what

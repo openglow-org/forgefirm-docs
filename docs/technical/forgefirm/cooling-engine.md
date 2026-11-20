@@ -614,7 +614,16 @@ reserves it first, for as long as it stands (`btnres.c`):
   goes on showing its question; a later prompt's wait that ends the check
   keeps those 5 s too;
 - **a package's ask for a press** ([below](#a-package-asks-for-a-press)),
-  from the call that asks until its press and for 5 s after it.
+  from the call that asks until its press and for 5 s after it;
+- **the Setup page's acceptance press** (`POST /wiz/advisories/press`),
+  from the ask, renewed by the asking page's poll, until the press and for
+  5 s after it, or until the wait ends; the ask is refused while a job
+  waits for its press, runs or is paused, in the words of the routes that
+  take the button held ([forgectrl](forgectrl.md#setup-and-the-gate)).
+  The button breathes teal and a press counts only once the reservation
+  is in force (below), from a release read after that. Who else waits on
+  the button is asked again then and at the press; a job named there ends
+  the wait, the press not taken, and the page says which job.
 
 A package's page reserves nothing, shown or not.
 
