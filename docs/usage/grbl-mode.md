@@ -164,8 +164,8 @@ under an `S` above zero that it sent since, ends it with alarm 3 and
 
 | You do | What happens |
 |---|---|
-| Feed hold (`!`) | Controlled ramp to a stop, position kept. The ramp runs lit (velocity-scaled under `M4`), the stop is dark, and the disarm grace keeps counting. |
-| Cycle start (`~`) | Resumes from the hold, lit from the first step: a pause is a sharp corner in time, and the corner rolloff governs its mark. If the window closed during the pause, the button breathes white first, and after your press the job resumes once the fans are back up to speed. Under a standing pause-tier verdict, a resume with the window still open moves dark and is held again within a second, and the console says why; with the window closed the resume is refused and the job stays held (below). |
+| Feed hold (`!`) | Controlled ramp to a stop, position kept. The ramp runs lit (velocity-scaled under `M4`), the stop is dark, and the disarm grace keeps counting. Feed hold cannot be turned off: the controller refuses `M53 P0` with `error:20`, and the lines after it too, until your sender sends an empty line or a `$` line. |
+| Cycle start (`~`) | Resumes from the hold, lit from the first step: a pause is a sharp corner in time, and the corner rolloff governs its mark. If the window closed during the pause, the button breathes white first, and after your press the job resumes once the fans are back up to speed. Under a standing pause-tier verdict the resume is refused, and the job stays held where it stopped (below). |
 | Your sender disconnects mid-job | A laser job is held where the cut stopped and the window closes. The next sender finds it in Hold: `~` sets the button breathing and a press resumes it, or `^X` ends it. A motion-only job continues to its end. |
 | Jog cancel (`0x85`) | Controlled stop, jog abandoned, position kept. |
 | Safety door (`0x84`) | Nothing: the controller ignores the byte. The machine's door is the lid, and opening it is what stops a job (below). |
@@ -173,13 +173,18 @@ under an `S` above zero that it sent since, ends it with alarm 3 and
 | Press the button mid-job | Pause; press again to resume (below). |
 | Open the lid or the interlock loop | The job is **canceled**, not paused (below). |
 | Ring runs dry (underrun) | Motion stops instantly. Under a playing stream it is a fault, armed or not: alarm, latch relocked, position invalidated; re-home before trusting coordinates. Outside the armed window, an underrun as motion starts raises no alarm and the job goes on, but the position is invalidated all the same: re-home before trusting coordinates ([Homing](homing.md)). |
-| Cooling verdict, pause tier (`OVERTEMP`, `COLD`, `WARMUP`, `SENSOR`, `FLAME`, `BUMP`, or a verdict gone stale) | Feed hold with the cut airflow on (a `WARMUP` holds with the fans idle); the deceleration runs lit and the stop is dark. When the verdict clears, the job resumes on its own. If the grace closed the window during the pause, the button breathes white first and your press resumes the job. A press or `~` while the verdict still stands over a closed window is refused, and the job stays held: `laser fire blocked: a cooling gate is closed - the job stays held`. A `SENSOR`, `FLAME`, or `BUMP` that still stood when the window closed needs your **Acknowledge** on the control panel once it clears: the job stays held until then, and after it the button breathes white and your press resumes the job. A press or `~` before the Acknowledge is refused the same way: `laser fire blocked: a fault waits for its Acknowledge on the control panel - the job stays held`. If the cooling service is not answering, a resume over a closed window ends the job with alarm 3. |
+| Cooling verdict, pause tier (`OVERTEMP`, `COLD`, `WARMUP`, `SENSOR`, `FLAME`, `BUMP`, or a verdict gone stale) | Feed hold with the cut airflow on (a `WARMUP` holds with the fans idle); the deceleration runs lit and the stop is dark. When the verdict clears, the job resumes on its own. A job you paused yourself (`!` or the button) stays paused: send `~` or press again once the verdict clears. If the grace closed the window during the pause, the button breathes white first and your press resumes the job. A press or `~` while the verdict still stands is refused, and the job stays held where it stopped: `laser fire blocked: a cooling gate is closed - the job stays held`. It does not keep the window open either. A `SENSOR`, `FLAME`, or `BUMP` that still stood when the window closed needs your **Acknowledge** on the control panel once it clears: the job stays held until then, and after it the button breathes white and your press resumes the job. A press or `~` before the Acknowledge is refused the same way: `laser fire blocked: a fault waits for its Acknowledge on the control panel - the job stays held`. If the cooling service is not answering, a resume over a closed window ends the job with alarm 3. |
 | Cooling verdict, fail tier (`FIRE`, `CRASH`, `AIRFLOW`, `CRITICAL`) | The job ends with alarm 3 and the laser locked; nothing resumes it, and the button flashes red. A held job whose window has closed ends the same way when you resume it under one of these. Resolve the verdict, press **Acknowledge** on the control panel, `$X`, start again ([Cooling and fans](cooling-and-fans.md)). |
 | A move past the bed, after `$H` | Alarm 2 before any motion for a program move, error 15 for a jog: after a home the bed is the limit ([Homing](homing.md)). |
 | Controller crash or hang | The daemon stops motion and relocks the latch, then restarts the controller. |
 
 The controller clamps any feed faster than its limits: travels run up to
-200 mm/s (`$110`/`$111` = 12000 mm/min).
+200 mm/s (`$110`/`$111` = 12000 mm/min). You cannot raise the rates
+(`$110`-`$112`) above their defaults, or lower the accelerations
+(`$120`-`$122`) below half of theirs: 350, 295 and 25 mm/s². The
+controller refuses such a value with `error:52` and says the limit. If
+the setting's number is written another way, such as `$0120=`, the
+controller answers `ok` and holds the value at the limit.
 
 ## The crumb tray: M103
 

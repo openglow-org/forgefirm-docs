@@ -82,7 +82,8 @@ and `POST /settings?key=value&...` ([The control panel](control-panel.md)).
 The laser keys apply at the next job. The lens keys on the Machine tab's
 Lens card (the park height, the focus at the hall reference, and the free
 travel each way) apply at the next controller start or home. Grbl `$` settings (rates,
-accelerations, laser mode) are set through your sender in the usual way; the
+accelerations, laser mode) are set through your sender in the usual way,
+the rates no higher and the accelerations no lower than their bounds; the
 defaults are baked in from the factory machine's own measured values, and
 the X and Y steps per millimeter (`$100`, `$101`) follow `xy_microsteps`
 rather than a typed value; a few more are held the same way, so a typed

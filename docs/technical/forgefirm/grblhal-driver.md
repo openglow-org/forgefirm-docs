@@ -88,6 +88,20 @@ lowers the tick with `GFSINK_RATE`. These are pinned the same way:
 | `$673` | 0 (no coolant on-delay) | `M8` and `M9` drive the fan profile here ([The cooling engine](cooling-engine.md#what-the-fans-do-and-when)), so a delay serves nothing. A hold's resume would wait it out in the hold, after the laser is restored and before the cycle starts, and a grace that ran out in that wait would close the window under the resume, which would then run on dark |
 | `$44`-`$46` | the core's defaults (`$44=4`, `$45=3`, `$46=0`) | the core keeps an axis homed only while a homing cycle names it, so a typed `$44` would drop the Z homed bit that the lens hold rests on; the driver's `$H` never runs them ([Homing handover](#homing-handover)) |
 
+**The rates and accelerations are bounded.** `$110`-`$112` are held at
+most at the board's values (12000, 12000 and 300 mm/min) and `$120`-`$122`
+at least at half of theirs (350, 295 and 25 mm/s²). A `$` write past a
+bound is refused before it is stored, with `error:52` and a line that
+names the bound (`$120 takes 350 mm/s^2 or more`); a value that reaches
+the settings another way (stored by an earlier firmware, written by a
+`G65 P1` line, or by a `$` line that writes the setting's number another
+way, such as `$0120=` or `$120.0=`, which the core stores as `$120` and
+answers `ok`) is held at the bound at the controller's start and on
+every settings write, in RAM as the pins above. A stop lasts the speed
+over the acceleration, and the cooling pause's first deceleration runs
+lit ([The cooling client](#the-cooling-client)), so the bounds hold the
+longest such stop to Y's at its floor, 200 mm/s over 295 mm/s², 0.68 s.
+
 **Startup lines** (`$N0`, `$N1`) take modal-state words only: the plane
 (`G17`-`G19`), the units (`G20`, `G21`), the work coordinate system
 (`G54`-`G59.3`), the distance modes (`G90`, `G91`, `G91.1`) and the feed
@@ -473,8 +487,18 @@ It closes, relocking the latch, when any of these happens:
   starts its cycle with no wait after the laser is restored (`$673` is
   pinned to 0).
   Only a cycle, or a laser the core left on in a job parked in Door, keeps
-  the window open. No job parks in Tool Change: `$341` is pinned so that
-  `M6` is ignored;
+  the window open, and only while the cooling verdict allows fire. While
+  the verdict blocks fire the grace counts whatever the machine does: a
+  `~` or a press inside the verdict's hold is refused, the job held where
+  it stopped (`laser fire blocked: a cooling gate is closed - the job
+  stays held`), and a cycle that runs under the verdict all the same (a
+  job's next cut, held as it starts) does not start the grace over. So
+  the grace of a verdict's hold counts from the verdict, and a verdict
+  that clears after it finds the window closed, whatever was sent during
+  the hold. At the grace's end the close waits for the kernel to be idle,
+  in 0.5 s steps, so a verdict that clears in that wait still finds the
+  window open. No job parks in Tool Change: `$341` is pinned so that `M6`
+  is ignored;
 - the cooling verdict's fail tier (`FIRE`, `CRASH`, `AIRFLOW`, `CRITICAL`):
   the latch locks, the job is reset the way `^X` resets it, and `ALARM:3`
   says why ([The cooling client](#the-cooling-client));
@@ -776,7 +800,9 @@ The operator's table of what each stop does is on
 - **The cooling verdict** has two tiers ([The cooling client](#the-cooling-client)):
   the pause tier is a feed hold, resumed when the verdict clears, with no
   press while the window is still open; the fail tier ends the job with
-  `ALARM:3`.
+  `ALARM:3`, and so does a pause tier whose hold the core does not take
+  (the core refuses `M53 P0`, feed hold disabled, in laser mode, so the
+  hold not taken is a backstop).
 - **Late step events.** A producer that falls behind real time (starved of
   CPU) has its late events clamped forward onto later bytes, and the clamp
   is counted. Unarmed the move completes, and the clamp is a warning in the
@@ -869,15 +895,44 @@ two channels ([The cooling engine](cooling-engine.md) owns both formats):
     - Every other `fire_ok=false` verdict, and a stale one, is the pause
       tier. The job is held under the open window: the first deceleration
       runs lit and the fire gate masks from the stop on, a resume under the
-      standing verdict (the button, `~`, a sender) moves dark and is held
-      again within the next poll with the sender told why (under
-      `button_reserved` the resume is refused outright, the job held:
-      [The armed window](#the-armed-window)), and the clean
-      verdict's `resume_ok` resumes the hold the driver took, with no new
-      press while the window is open. The grace counts down through the
-      hold, so once it has closed the window the resume re-arms first: the
+      standing verdict (the button, `~`) is refused at the resume gate, the
+      job held where it stopped, in the gate's words (under
+      `button_reserved` in its own:
+      [The armed window](#the-armed-window)); a job that leaves the hold
+      under the verdict by another way is held again within the next poll
+      with the sender told why; and the clean
+      verdict's `resume_ok` resumes the hold the driver took once the head
+      has stopped (a verdict that clears during the deceleration is
+      resumed at the stop: the core takes no cycle start before it), with
+      no new press while the window is open. The grace counts from the verdict
+      on, through the hold, so once it
+      has closed the window the resume re-arms first: the
       button breathes white, and the press resumes the job
-      ([The armed window](#the-armed-window)). The pause tier never writes
+      ([The armed window](#the-armed-window)). The lit deceleration
+      belongs to a cut the verdict met in progress: a cycle the driver has
+      seen run under a verdict that allowed fire. A cut that starts under
+      the verdict (the job sat at Idle with `M3` on, in a dwell or
+      between two lines, or in the sender's own hold, when the verdict
+      turned) is held with the gate closed, and its first move is dark.
+      The lit deceleration is
+      bounded. It ends when the head has stopped, when the core did not
+      take the hold, or after the longest stop the settings allow (the
+      largest of the axes' maximum rate over acceleration, `$110`-`$112`
+      over `$120`-`$122`, plus 0.5 s: 0.84 s at the defaults), whichever
+      comes first. The rates and accelerations are bounded
+      ([The XY scale](#the-xy-scale)), so the longest stop is Y's at its
+      floor, 200 mm/s over 295 mm/s², 0.68 s, and the bound 1.18 s; the
+      bound's own cap, 60 s plus the margin, holds a value no settings
+      dispatch has seen. Feed hold cannot be turned off: in laser mode the
+      core answers `M53 P0` with error 20, and, as after any error, the
+      job's later lines with the same error until a `$` line or an empty
+      line; the job runs on from there with feed hold on. A hold the core
+      does not take all the same stops the job:
+      the driver, which sees two of its requests in a row executed with
+      the job still in its cycle, closes the fire gate and resets the job
+      the way `^X` resets it (`ALARM:3`), and says
+      `cooling hold: the hold was not taken - job stopped`.
+      The pause tier never writes
       the latch: a lock sets the hardware button latch, which only a press
       clears, so a lock belongs to the fail tier alone. A `SENSOR`,
       `FLAME`, or `BUMP` still standing when the window closes leaves a
@@ -907,7 +962,8 @@ two channels ([The cooling engine](cooling-engine.md) owns both formats):
       resume instead: the arm's refusal (above), `ALARM:3`, and the reset.
 - **The fire gate.** The stream engine masks the FIRE bit on every tick with
   a gate the laser module publishes: the window, and the verdict's
-  `fire_ok`, held open through the pause tier's first deceleration. A gate
+  `fire_ok`, held open through the pause tier's first deceleration and no
+  longer than its bound. A gate
   that falls clears the fire state in flight and every queued fire-on, so no
   fire in flight survives a closed window beyond the bytes already in the
   kernel's queue, and fire returns only when the core asserts it again.
