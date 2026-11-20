@@ -383,7 +383,10 @@ buffered at once, not how long a job may be (below).
       the verdict computed for the idle session before its arm, which
       would read clean while the fans were still at their idle duty. On
       the bench reference, with the coolant in range, that wait for the
-      fans took about 5 s (one sample). A fault that comes to wait for its
+      fans took about 5 s (one sample). A service cancel ends the wait at
+      its next pass (the passes are 0.5 s apart), ahead of a verdict that
+      clears in the same pass, so a print canceled there is never told
+      `print:resumed`. A fault that comes to wait for its
       Acknowledge during the wait cancels the print at once, the log saying
       `cooling hold a fault waits for its Acknowledge on the control panel - relocking the laser`
       ([The operator's attention](cooling-engine.md#the-operators-attention)).
@@ -409,15 +412,17 @@ buffered at once, not how long a job may be (below).
       latch, disarms, and cancels. The
       warm-up is taken in 100 ms slices, and the lid, the interlock loop,
       a service cancel, and the verdict are sampled between them. The run
-      starts only on a press taken since the last unlock and a verdict
-      that permits fire and carries the acknowledgment; inside the run the
-      gate is `fire_ok` alone. Before the run the client reads
-      `cnc/button_latch`: set, the press did not reach the laser, so the
-      run does not start dark: the latch is locked again and the press
-      asked for again, the verdict waited out first as at every arm (twice
-      at most), and the warm-up held again after it, and a latch still set
-      after that, or one that cannot be read, cancels the print with the
-      latch locked.
+      starts only on a press taken since the last unlock, a verdict
+      that permits fire and carries the acknowledgment, and the lid and the
+      interlock loop closed, read as levels and as the openings counted
+      since the press (with no warm-up, nothing else reads them between
+      the press and the run); inside the run the gate is `fire_ok` alone.
+      Before the run the client reads `cnc/button_latch`: set, the press
+      did not reach the laser, so the run does not start dark: the latch
+      is locked again and the press asked for again, the verdict waited
+      out first as at every arm (twice at most), and the warm-up held
+      again after it, and a latch still set after that, or one that
+      cannot be read, cancels the print with the latch locked.
     - **The verdict as read.** An age outside 0 to 2 s (a stamp that is no
       number included) is no verdict, and a `fire_ok`, `hold`, `resume_ok`,
       or `armed` that is no JSON boolean reads as its fail-safe value.
@@ -482,9 +487,32 @@ buffered at once, not how long a job may be (below).
       where it needs more than was retraced, one more backward run, dark
       like the first, for the shortfall and the overlap, makes the room,
       and the lead is sized again on the window it leaves. There is never
-      a third. Past 4 GiB of
-      payload the engine's 32-bit byte counter is unwrapped against the
-      feeder's own count of what it wrote. A last update later
+      a third. A backward run that ends short of its waypoint (a stop
+      another writer made under it, such as an init script's stop) is a
+      failed retrace, the button pause's and a hold's alike: the print is
+      canceled there, with the latch locked, no unlock, no resume and no
+      park after it. A backward run whose end cannot be read fails the same
+      way, with no unlock and no resume (a park may follow it), and with
+      the play position unread before it none is asked for and the print
+      is canceled. A stop that ends a backward run at or past its waypoint,
+      as a whole run ends, is not seen: one that lands within a stop's
+      length before the waypoint or on the deceleration past it (about
+      140 ms of each backward run at the 10 kHz print tick and the
+      kernel's default ramp, about 300 ms at 28160 Hz), on the pause's or
+      the hold's own stop ramp (about 90 ms and 230 ms), or in the idle
+      gaps between that stop, the backward runs and the unlock (10 to 20 ms
+      each). Nor is one that lands while the print plays, up to one stop
+      ramp before the pause or the hold is taken (about 90 ms and 230 ms
+      more): its deceleration still plays, the client takes the pause as
+      usual, and its own stop changes nothing. In all, about 350 ms around
+      a pause at 10 kHz and about 0.8 s at 28160 Hz. The client then
+      unlocks as at any pause, which releases the script's lock, and the
+      next press resumes the print with the laser on, its lead sized on the
+      ground the run really covered, so with no gap in the cut. These spans
+      are computed from the ramp rule
+      ([`resume`](pulse-feeder-contract.md#resume)), not measured. Past
+      4 GiB of payload the engine's 32-bit byte counter is unwrapped
+      against the feeder's own count of what it wrote. A last update later
       than one whole interval relights in the last ramp interval: 96 % of
       speed at the kernel's default ramp; at the ramps the GRBL controller
       leaves (250000 and 500000 Hz/s), 92 % at 28160 Hz, and 59 to 84 % at
@@ -558,8 +586,14 @@ buffered at once, not how long a job may be (below).
       and a live-fed run that ends with bytes still in the feeder's hands is
       canceled, never completed: the service is never told a print
       completed that did not.
-- Post-action cleanup always locks the laser latch and drops the
-  pulse-device registration, including when an action crashes.
+- An exception inside a run (a switch read, a position read or a lamp
+  write that fails) locks the latch and then writes the stop before it
+  goes on, so the program does not play on through the unwind. On every
+  way out of a job, the cancel paths and an exception included, the latch
+  is locked and the armed session closed before the feeder's stop (a join
+  of up to 5 s), the park and the cool-down. Post-action cleanup always
+  locks the laser latch and drops the pulse-device registration, including
+  when an action crashes.
 - A job larger than the ring runs anyway: the client holds the compressed
   body in memory, fills the ring before the button is asked for, and tops it
   up as it drains, so the ring is a window onto the job rather than the

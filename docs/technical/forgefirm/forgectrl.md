@@ -1112,21 +1112,26 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   `pkill`, and the controller stays up. A program playing at that instant
   is stopped, which ends its job: a GRBL job as a stream fault
   (`ALARM:17`, [Faults](grblhal-driver.md#faults)), a cloud print
-  canceled. A job that is not playing then (waiting for its button press,
-  in a hold or a dwell, a paused print) is not ended: a stop does nothing
+  canceled, but for the stops in a cloud pause named below. A job that is
+  not playing then (waiting for its button press, in a hold or a dwell, a
+  paused print) is not ended: a stop does nothing
   at an idle kernel, the latch lock stands, and the job goes on at its
   next run with the laser off, until its controller next unlocks the
   latch itself (the GRBL controller at a re-arm after a hold past the
   window's grace, the cloud client at its next pause or at the end of a
   cooling hold that locked the latch) or the job ends; a cloud print held
   for its feed, or on a cooling hold that did not lock the latch, goes on
-  that way by itself when the hold clears. Two programs that a cloud print
-  plays are not ended either. A park stopped short ends as a park. The
-  backward run of a button pause, stopped short, is taken for the pause's
-  whole retrace: the client then unlocks the latch as at any pause, which
-  releases the script's lock, the print waits paused, and the next press
-  resumes it with the laser on, possibly with a gap in the cut at the
-  pause point.
+  that way by itself when the hold clears. A park stopped short ends as a
+  park. A backward run (a button pause's or a hold's) stopped short of its
+  waypoint is a failed retrace: the cloud client cancels the print there,
+  with no unlock, no resume and no park after it, so the script's lock
+  stands. A stop that lands on the pause's or the hold's own stop ramp,
+  late enough in a backward run that the run still ends at or past its
+  waypoint, in the idle gaps between them and the unlock, or that lands
+  just before the pause or the hold, its ramp still playing, is not seen:
+  the client unlocks as at any pause, which releases the script's lock,
+  and the next press resumes the print with the laser on
+  ([How a job runs](cloud-mode.md#how-a-job-runs) has those windows).
   With no forgectrl running, or one that does not answer, cannot
   be asked (the token unreadable) or answers 500, the script then sends
   its `pkill`: no signal from it comes without the pair before it. A
