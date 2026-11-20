@@ -169,7 +169,7 @@ under an `S` above zero that it sent since, ends it with alarm 3 and
 | Your sender disconnects mid-job | A laser job is held where the cut stopped and the window closes. The next sender finds it in Hold: `~` sets the button breathing and a press resumes it, or `^X` ends it. A motion-only job continues to its end. |
 | Jog cancel (`0x85`) | Controlled stop, jog abandoned, position kept. |
 | Safety door (`0x84`) | Nothing: the controller ignores the byte. The machine's door is the lid, and opening it is what stops a job (below). |
-| Soft reset (`^X`) | The laser locks and the machine slows to a stop. The position stays true. The machine is in Alarm: `$X` clears it. If the console says that the position cannot be read back, home before you trust the coordinates ([Homing](homing.md)). |
+| Soft reset (`^X`) | The laser locks and the machine slows to a stop. The position stays true; after a job the machine is in Alarm and `$X` clears it. If the console says that the position cannot be read back, the machine is in alarm 17: send `^X` again, then `$X`, and home before you trust the coordinates ([Homing](homing.md)). |
 | Press the button mid-job | Pause; press again to resume (below). |
 | Open the lid or the interlock loop | The job is **canceled**, not paused (below). |
 | Ring runs dry (underrun) | Motion stops instantly. Under a playing stream it is a fault, armed or not: alarm, latch relocked, position invalidated; re-home before trusting coordinates. Outside the armed window, an underrun as motion starts raises no alarm and the job goes on, but the position is invalidated all the same: re-home before trusting coordinates ([Homing](homing.md)). |

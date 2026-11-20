@@ -346,7 +346,10 @@ Write `streaming=1` before a live-fed run. End-of-data mid-run then lands in
 the `underrun` state (position no longer trusted; re-home) instead of
 "idle", and new runs are refused until acknowledged via `stop`. Write
 `streaming=0` after enqueueing the final bytes of a job so its terminal
-end-of-data counts as completion.
+end-of-data counts as completion. A feeder that starts a new stream while
+the kernel may still play the previous one's tail writes the 1 only after
+the new stream's first bytes are in the ring: written before them, it turns
+the previous stream's normal end into an underrun.
 
 ### Pacing and backpressure
 
@@ -355,7 +358,10 @@ reserved as a backtrack gap). Do not poll `free` for pacing: every read
 costs two channel-0 SDMA transactions. Pace by wall clock
 (`enqueued_target = elapsed * step_freq + queue_depth`) and treat -ENOMEM as
 "back off". Keep the queue depth **bounded** (50 to 200 ms) so feed and
-power overrides take effect promptly. The ring (default 32 MiB, the
+power overrides take effect promptly. A stream that starts behind bytes the
+kernel still holds preloads only what the queue is short of
+(`depth - (enqueued - processed)`), or each such start adds a depth and a
+stop has all of it to play through. The ring (default 32 MiB, the
 `ring_mb` module parameter) holds many minutes of stream, so depth is a
 latency choice, not a capacity one. A feeder that produces under a lock
 writes with the lock released: a write that blocks must never hold the step

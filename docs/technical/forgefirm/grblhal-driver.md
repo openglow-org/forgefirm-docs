@@ -188,11 +188,36 @@ and its window closes ([The armed window](#the-armed-window)).
 playing it, one queue depth behind.** The machine keeps moving for about one
 depth after the status says Idle.
 
-The tail is flat, not cumulative: chaining jogs does not grow it. Measured
+The tail is flat, not cumulative: chaining moves does not grow it, however
+they are spaced. A stream that starts while the kernel still plays the last
+one's tail reads what the kernel still holds (the bytes the driver has
+written to the ring less the bytes the kernel has processed, from
+[`position`](kernel-module.md#position))
+and preloads only what the queue is short of one depth, with at least one
+pad byte; a stream that starts at an idle kernel preloads the whole depth.
+So a feed hold, a soft reset or a lid hold has about one depth to play
+through, with one exception: a stream whose count read fails preloads the
+whole depth behind whatever the kernel holds (the driver logs it at every
+level), and the queue is deeper by that tail until the kernel next idles.
+The count is in bytes, and a power byte costs no tick, so a tail with power
+bytes in it leaves the queue that many ticks short of a depth: short by up
+to half a depth (a power byte always has a tick byte behind it), 100 ms at
+the default, plus what the kernel plays between the read and the ship
+(about a millisecond). Each preload is logged at debug level (what the
+kernel held, the pads shipped). Measured
 against `cnc/state` across four chained 50 mm jogs, it read 171, 175, 177 and
 176 ms. A `cnc/stop` issued at Idle discards whatever is still queued, and the
 position counters stay true to what was actually played, so nothing is lost
-except the rest of the move.
+except the rest of the move. A soft reset at Idle does that itself
+([Faults](#faults)).
+
+The shipper writes the live flag (`cnc/streaming`) once bytes of a stream
+that has more to ship are in the ring and the flag is not set, and before
+it asks for a run. Until then the kernel's end of data is the last
+stream's own, a normal end: a tail that runs out just before the new bytes
+land leaves an idle kernel, and the new bytes start a run of their own. A
+stream that has failed, been reset or handed over, or that has nothing
+more to ship, gets no flag.
 
 Anything that must keep position waits for `cnc/state` to read idle before it
 stops the controller. forgectrl's own idle test reads that attribute, and the
@@ -689,7 +714,29 @@ The operator's table of what each stop does is on
   ([The lens (Z)](#the-lens-z)). The machine must be re-homed before its
   coordinates are trusted. A reset that lands right after a move, a jog
   or a starve has ended, before the core takes the cycle complete, gets
-  the same stop and read-back. A termination signal during motion is
+  the same stop and read-back. So does a reset at Idle while the kernel
+  still plays the last stream's tail, or while the shipper still holds the
+  last of it or has yet to start its run: the unshipped bytes drop, the
+  kernel ramps down, the ring is cleared, and the steps that never played
+  come off the core's count. The shipper asks for no run behind that
+  reset's stop; a run request already made is ahead of the stop, which
+  ends the run it started. A kernel state the reset cannot read is taken
+  as playing, and gets the same. The core was at rest then and does not
+  count its position lost, so a tail whose steps cannot be read back (the
+  counters, or a state that stays unreadable for the second the reset
+  waits) is a stream fault: the sender is told that the position cannot
+  be read back, and `ALARM:17` follows with the reference dropped. A
+  kernel that reads `underrun` or `fault` at a reset, under a stream the
+  driver still owns there (live, or ended and not yet finished by the
+  shipper), is a stream fault too, raised by the reset: the kernel stopped
+  under bytes the core counted and its counters are not trusted, so
+  nothing is read back, the sender is told that the position cannot be
+  read back, and `ALARM:17` follows with the reference dropped. A reset's
+  clear waits for the ramp's end and a kernel state that reads; one that
+  has waited past a second holds whatever a new job would move, so the
+  job is a stream fault (`ALARM:17`) before a byte of it is shipped, at
+  each start until the clear runs.
+  A termination signal during motion is
   treated the same way: the latch relocked, the kernel's ramp, then the
   exit.
 - **Underrun** stops motion instantly. An underrun while the kernel plays a
@@ -697,8 +744,10 @@ The operator's table of what each stop does is on
   position invalidated, so the machine must be re-homed before its
   coordinates are trusted ([Homing](homing.md)). The one sanctioned retry
   is for an underrun the driver meets at a run start outside an armed
-  window: the kernel ran out of the previous stream's tail just before the
-  new bytes landed. The driver acknowledges it, drops the anchor, asks for
+  window: an underrun that nothing has acknowledged since the last stream.
+  (The previous stream's tail running out just before the new bytes land
+  is not one: the live flag is not yet written then, and that end is a
+  normal end.) The driver acknowledges it, drops the anchor, asks for
   the run again, and takes the answer to that request as the answer.
   Armed, that case fails safe too. An empty ring at the retry's answer, or
   at the stream's first run request, means that the new bytes are gone
@@ -762,16 +811,20 @@ The operator's table of what each stop does is on
   at every motion start, and one that does not take is a stream fault
   (`ALARM:17`) before a step plays. A failed current write is
   logged once per episode; the lens's refuses nothing.
-- **A kernel state that cannot be read** is never "still playing". The
-  relock after a job waits for the kernel to idle, a state that stays
-  unreadable is relocked after 2 s, and a run is refused rather than
-  started against a state the driver cannot read.
-- **A soft reset that races a run start.** A soft reset that lands while
-  the stream's run start is in the kernel stops the kernel, which refuses
-  that start at its commit
+- **A kernel state that cannot be read** is never taken for a kernel at
+  rest. The relock after a job waits for the kernel to idle, a state that
+  stays unreadable is relocked after 2 s, a run is refused rather than
+  started against a state the driver cannot read, and a soft reset takes
+  it as playing (the soft-reset bullet above).
+- **A stop another writer makes during a run start.** A stop that the
+  cooling engine or forgectrl writes while the stream's run start is in
+  the kernel makes the kernel refuse that start at its commit
   ([Pulse feeder contract](pulse-feeder-contract.md#run)). The stream
   takes the refusal for a stream fault and raises `ALARM:17`
-  (`run refused (state=idle)`) right after the reset.
+  (`run refused (state=idle)`). A soft reset's own stop never lands
+  there: the driver writes it and its run request under one lock, so a
+  request already made is ahead of the stop, which ends the run it
+  started, and none is made behind it.
 - **A controller crash or hang** is caught by forgectrl: it stops motion,
   relocks the latch, and restarts the controller ([forgectrl](forgectrl.md)).
 

@@ -36,7 +36,7 @@ test levers.
 
 | Piece | Role |
 |---|---|
-| `gfcloud.py` (`/usr/sbin`) | Full cloud-mode controller daemon. Spawned and supervised by forgectrl when `controller_mode = cloud` (the init script defers to the supervisor and remains a manual stop only); the pulse device arrives as a broker-inherited fd (`GF_PULSE_FD`) that is never closed, so job boundaries and mode switches do not cycle the 40 V rail. SIGTERM stops the service loop, tells a running action to stop and waits for it (no park on the way down), safes the hardware, and exits; the supervisor's stop gives it 5 s, then its SIGKILL ends whatever of that is left, the safing pair already written before the SIGTERM. If the WebSocket thread itself dies, the service loop ends the same way and the process exits; the supervisor starts it again. |
+| `gfcloud.py` (`/usr/sbin`) | Full cloud-mode controller daemon. Spawned and supervised by forgectrl when `controller_mode = cloud` (the init script defers to the supervisor and remains a manual stop only); the pulse device arrives as a broker-inherited fd (`GF_PULSE_FD`) that is never closed, so job boundaries and mode switches do not cycle the 40 V rail. SIGTERM's handler stops the kernel, locks the latch and tells the running action that the process is going down, before it does anything else; then the service loop stops, waits up to 3 s for the action, and safes the hardware. An action told so starts no run, no park, no cool-down, no backward run, no resume and no latch unlock; a run or a park already written does not start, and one already running is stopped. The exit itself is not bounded here: the switch thread's join and the service library's flush and socket join come after, and forgectrl kills a client still alive 5 s after its SIGTERM, the safing pair already written before the SIGTERM. If the WebSocket thread itself dies, the service loop ends the same way and the process exits; the supervisor starts it again. |
 | `gfhome.py` (`/usr/sbin`) | One-shot service-driven homing, invoked for `$H` when `homing_mode = gfcloud`. Its session, what completes it, and how it ends, SIGTERM included, are on [Homing](homing.md#camera-referenced-homing-in-grbl-mode). |
 | `ffmachine.py` (site-packages) | Shared hardware-machine glue: identity overrides from the shared config, and the forgectrl-routed capture machine both clients use. |
 | `gfutilities` | Protocol and service layer: auth, WebSocket client, action dispatch, settings report, pulse-file handling ([Glowforge-Utilities](https://github.com/openglow-org/Glowforge-Utilities)). |
@@ -163,8 +163,10 @@ the job ends however it ends, and when the holding verdict changes to one
 with another fault or none. A fault left set stays on the machine's record
 at the service, so at every start the client resets every fault in that
 map: a client stopped mid-hold, as the fail tiers stop it, cannot reset its
-own. `FIRE` and `CRASH` stop the controller at once, so the client reports
-them only if its next pass comes first. The verdict wait before the button
+own. In a run, `FIRE` and `CRASH` are not a hold: the engine stops the kernel
+and ends the client, and a client pass that reads one of them first ends
+the print there (the fault sent, with no `print:paused` and no
+`print:resumed`; [How a job runs](#how-a-job-runs)). The verdict wait before the button
 is asked for reports the same way: a hold there that has a fault sends it and
 `print:paused`, and `print:resumed` follows when the print goes on (a print
 the wait cancels gets none); a hold there with no fault sends neither. The app's PAUSED asks for a press, and a
@@ -331,6 +333,38 @@ buffered at once, not how long a job may be (below).
       set, the press did not reach the laser (it landed while the latch was
       locked), so the print waits for a new press; unreadable ends the job.
       Motions and hunts are not armed and are not held.
+    - **`FIRE` and `CRASH` end the print where it stands.** The engine has
+      written its own stop and latch lock and is ending the client. A pass
+      that reads either verdict locks the latch, writes a stop of its own,
+      waits out the ramp, and ends the print canceled, whatever the kernel
+      reads on that pass (a stop's ramp still reads `running`) and
+      whatever the print is doing (running, paused on the button, held on
+      a verdict): no backward run, no resume, and no park.
+    - **The last look before motion or an unlock.** A pass reads the
+      shutdown, the cancel and the verdict once, at its top; a pause or a
+      hold then stops, waits for the ramp, retraces and unlocks in one
+      piece. The client looks again just before a run start (for a park,
+      at the shutdown alone), each backward run, each resume and
+      each latch unlock inside a run: with the process going down, the
+      action canceled, or the verdict `FIRE` or `CRASH`, it writes none of
+      them and the run ends, with the latch locked. Every pass reads the
+      shutdown, so a run of an action accepted after the stop signal
+      stops on it too. What that look cannot see is a stop that lands
+      between it and the write, or a verdict the engine has not published
+      yet: a print resumed by a press in the moment between the engine's
+      stop and its verdict runs forward until the pass that reads the
+      verdict once it is published (a running print's passes are 0.1 s
+      apart at the most), then the stop's ramp. It runs dark twice over:
+      the resume plays its laser-off lead first, and the engine's own
+      latch hold stands from the write after its stop.
+    - **No park after a stop the client did not make.** A run that ends on
+      a `FIRE` or `CRASH` verdict, idle short of its program (the engine's
+      or the supervisor's stop), in an underrun, or with the kernel not
+      idle, is followed by no park and no
+      `print:return_to_home:succeeded`; the service hunts for the head
+      again. A park is not started with the kernel in any state but idle
+      (a stop is written, which acknowledges an underrun), and a park that
+      a stop from outside cuts short reports no success.
     - **The cooling verdict before the press.** Two conditions refuse to
       arm at all, before the armed session opens and with no press asked
       for: no verdict (an absent engine,
@@ -387,13 +421,32 @@ buffered at once, not how long a job may be (below).
     - **The verdict as read.** An age outside 0 to 2 s (a stamp that is no
       number included) is no verdict, and a `fire_ok`, `hold`, `resume_ok`,
       or `armed` that is no JSON boolean reads as its fail-safe value.
-    - The kernel leaves the run on its own (a fault, a disable): the job
-      ends canceled, never completed, and a park that faults reports no
+    - The kernel leaves the run on its own (a fault, a disable, an underrun
+      a backward run met), cannot be read, or has not ended a stop within
+      the 10 s the client waits for it: the job ends canceled, never
+      completed, with its cool-down and its idle configuration. The client
+      writes a stop again (it acknowledges an underrun and is refused in a
+      fault), no park follows, and a park that faults reports no
       success; the service re-hunts rather than dead-reckon from a position
-      the head never reached. The failsafe cleanup after every action runs
+      the head never reached. A kernel state that cannot be read is its own
+      state (`UNKNOWN`), never taken for a kernel that has stopped. The
+      failsafe cleanup after every action runs
       each of its steps (stop, latch, feeder, idle report) whatever the ones
       before it did: a stop the kernel refuses in a fault never skips the
-      latch relock.
+      latch relock. After an action that raised past its run configuration,
+      the cleanup also rests X and Y at their hold currents (the header's
+      `XShc` and `YShc`, or 33 and 5 where it carries none), after the stop
+      and the latch lock and a wait of up to 1 s for the kernel to idle.
+      They are written with the kernel idle, in a fault, in an underrun or
+      disabled; a kernel still running then, or one whose state cannot be
+      read, keeps its run currents.
+    - A feeder thread that outlives its stop's join (5 s; 1 s in a
+      shutdown) is kept, and no park runs while it is held. The next job
+      stops it again and does not start while it still lives. While it
+      lives, every action that moves the machine (prints, motions and
+      hunts) is canceled at its start after about 10 s of waiting (two
+      joins of 5 s), with no reason shown in the app and an error line in
+      the log, until the client restarts.
     - A hunt ignores the lid (lens travel plus the service's XY hunt
       pattern).
     - **The button pauses and resumes a print**: press, then controlled
