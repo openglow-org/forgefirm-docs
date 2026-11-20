@@ -311,7 +311,7 @@ consent do not change shape as each one lands.
 | `job_time.run` | Not being frozen while a job is armed | yes, as a limit the host applies | required |
 | `ui` | A page of its own, a card on the panel's Extensions tab, in a sandboxed frame ([A package's own page](#a-packages-own-page)) | yes | |
 | `ui.background` | Its page kept running while the panel shows another tab, from the moment the panel opens. Asked for with `ui` only ([A package's own page](#a-packages-own-page)) | yes | required |
-| `net.outbound:<host>:<port>` | One named destination: a lowercase DNS name, an IPv4 address in its canonical dotted form, or an IPv6 address in brackets. Never the machine itself. An IPv4 address carried inside an IPv6 one is judged as that IPv4 address, the machine's own included, in these forms: mapped, compatible, translated (`::ffff:0:0/96`), the NAT64 prefix `64:ff9b::/96`, 6to4 (`2002::/16`), and an ISATAP interface identifier (`..:0:5efe:a.b.c.d`, `..:200:5efe:a.b.c.d`); a 6to4 address with an ISATAP interface identifier carries two, and is judged by each. In the local-use NAT64 prefix `64:ff9b:1::/48`, the machine is looked for at each of the four places a translator may keep an address. A name given here is refused when it answers an address in a private network (10/8, 172.16/12, 192.168/16, 169.254/16, 100.64/10, fc00::/7, fe80::/10, 64:ff9b:1::/48), on a subnet of one of the machine's own addresses, or in an IPv6 prefix the machine's routes hold as on-link: a host there is named by its address. A name the operator types for a package (`net.outbound.operator`) may lead there, because the operator chose that host. A name also opens port 53 to the machine's resolvers, which carry whatever names a package asks them for ([the extension host](#the-extension-host)) | yes, as a rule the host installs | |
+| `net.outbound:<host>:<port>` | One named destination: a lowercase DNS name, an IPv4 address in its canonical dotted form, or an IPv6 address in brackets. Never the machine itself. An IPv4 address carried inside an IPv6 one is judged as that IPv4 address, the machine's own included, in these forms: mapped, compatible, translated (`::ffff:0:0/96`), the NAT64 prefix `64:ff9b::/96`, 6to4 (`2002::/16`), and an ISATAP interface identifier (`..:0:5efe:a.b.c.d`, `..:200:5efe:a.b.c.d`); a 6to4 address with an ISATAP interface identifier carries two, and is judged by each. In the local-use NAT64 prefix `64:ff9b:1::/48`, the machine is looked for at each of the four places a translator may keep an address. A name given here is refused when it answers an address in a private network (10/8, 172.16/12, 192.168/16, 169.254/16, 100.64/10, fc00::/7, fe80::/10, 64:ff9b:1::/48), on a subnet of one of the machine's own addresses, or in an IPv6 prefix the machine's routes hold as on-link: a host there is named by its address. On an IPv6 network that gives each host a /128 address and announces no on-link prefix, the machine holds nothing that says which prefix is its network, so a name that answers a neighbor's global address there is taken; private, unique local and link-local addresses are refused. A name the operator types for a package (`net.outbound.operator`) may lead there, because the operator chose that host. A name also opens port 53 to the machine's resolvers, which carry whatever names a package asks them for ([the extension host](#the-extension-host)) | yes, as a rule the host installs | |
 | `net.outbound.operator` | The destinations the operator names for it, and no others ([The operator's destinations](#the-operators-destinations)) | yes, as a rule the host installs | |
 | `net.listen:<port>` | One listening port, 1024 to 65535, never one of the firmware's, and one package per port. It answers callers and is no way out ([the deny rules](image-and-bsp.md#the-extension-sandbox)). A browser that holds the panel's session sends that session's cookie to every port of the machine's address, this one included | yes, as a rule the host installs | required |
 | `storage:<MiB>` | How much its data directory may hold, 1 to 256 MiB, and at most one file or directory per 4 KiB of it. Every service has a data directory; this says how large it may grow ([The storage quota](#the-storage-quota)) | yes, as a limit the host enforces | |
@@ -473,7 +473,7 @@ seconds, with a count of what was dropped.
 | A service that ends | is started again after a backoff that doubles from 1 s to 30 s; a start that fails for the package's own reason (its files, its manifest, its exec, whatever the exec's error: a shortage of the machine's at that moment counts too) counts as an end |
 | A start whose names are being looked up | is put off a second and tried again from the answer: each name is looked up on a thread of its own, so the host's turn never waits on a resolver, and nothing is counted, no backoff grows, and the stagger is not spent. An answer, addresses or a refusal, is used for 30 s and then asked again. A name whose lookup is under way is not asked again while it holds its place; one under way for 60 s gives its place to another name when no other is free, and its answer is not used. At most 32 names are answered or being looked up at once, and at most 32 lookups are inside the resolver, the ones given up included. A resolver that holds every lookup can keep all 32 for the life of the host: from then on no name is looked up, and a package with a DNS destination is not ready (counted against nobody) until a lookup returns or the host restarts; running services keep their rules |
 | A start the machine is not ready for | (a state that does not read, the deny rules missing or a chain that does not load, the cgroup tree, a root mount that is not shared, a full `/data`, a process the host cannot fork or put in its group, a kernel without the landlock it needs, a step of the machine's in the new process before its program runs (its session, its mount namespace and `/dev`, its scheduler and I/O classes, its limits and descriptors, landlock's ruleset and any rule of it the kernel will not take, its account, `no_new_privs`, landlock's restriction, the seccomp filter; and the package's own directories when one will not open or be entered for want of memory, descriptors or the disk), a manifest's name that answers a private or local address, a name the resolver has not answered 5 s after that name's own lookup began, a name asked past the 32 the host answers or looks up at once) counts against nobody: the service waits the same backoff and is started again, and its status says why |
-| Healthy | after 60 s of running, counted only on the install the service was started from: the backoff starts over, and the package's previous version is removed, while the record is still that install's and still names it. A command that holds the extension root (an install, a removal) puts the removal off to a later turn |
+| Healthy | after 60 s of running, counted only on the install the service was started from: the backoff starts over, and the package's previous version is removed, while the record is still that install's and still names it. The removal comes after the turn's judgment, and only in a turn whose armed window reads closed: a window open or that cannot be read, extensions off, and the host's last turn as it stops put it off to the first turn after. A command that holds the extension root (an install, a removal) puts it off to a later turn too |
 | Quarantine | at the fifth end inside 10 minutes without reaching healthy; remembered in `state.json` until the operator lifts it; a quarantine the host could not write (a full `/data`, or a command holding the extension root), whatever set it, stays in force in the host and is written as soon as it can be, unless the operator lifts it first with an enable or a new install; a destination the operator names lifts nothing. A host that stops before the write lands keeps the unwritten quarantine under its run directory (`/run/forgefirm/ext/aside/`) until the write lands or the operator lifts it, and takes it up as it starts again from that one read of the state, or at the first turn `state.json` reads if it could not be read at the start; a record for a service that is already running is dropped, not taken up, so the service stays aside across a restart of the host; a reboot forgets it, and the service then runs until its cause sets it aside again |
 | A service that should not run | (disabled, removed, quarantined, the wrong controller mode, extensions off, or a manifest that cannot be read, which is said with the reason and the way out: remove the package and install it again) is stopped: its group is killed and removed, and its chain and map element are taken out of the rule table |
 | A service whose install (a new version, or the same one removed and installed again), or whose operator's destinations, changed | is stopped and started again with them, outside an armed window; that is not an end that counts toward quarantine |
@@ -487,20 +487,77 @@ on at 3 percent of the core. The freeze follows the `armed` field of
 37.5 s window, the service's group read frozen 0.4 s after the field turned
 on and thawed 0.6 s after it turned off.
 
-The field turns true once the fans are up
-([The cooling engine](cooling-engine.md)). In cloud mode the latch is
-unlocked and the press is asked for only after that, so the freeze has the
-time the operator takes to press. In GRBL mode the press may be taken while
-the fans are still coming up, and the window then opens as the field turns
-true: the job's first fire can come before the host's next turn has frozen
-the services. The freeze is as late as that turn is. The host's one thread
-does everything in turn, so forgectrl's answers, a service stopped earlier
-in the same turn (its group is waited for up to 5 s, and each `nft` run up
-to 20 s), and the file work of the turn before (a start's check of the
-package's files, a predecessor's removal, the measurement of the data
-directories every 10 s) all come ahead of it. Until it is frozen a service
-runs as it does outside a window: in the idle class, inside its group's
-limits, with what its capabilities give it.
+The field is the controller's report of its window, true while a report
+under 5 s old says so: the GRBL controller reports the window as its arm
+begins, before the button lights, and the cloud client as its armed
+session opens, before it waits for the cooling verdict. Beside it,
+`window` names the open window: the time its opening was reported, in
+milliseconds on the machine's monotonic clock, so each window has its own.
+A window that closes and opens again, or whose reports go stale for more
+than 5 s and then resume, is a new window. The freeze is as
+late as the host's next turn is. The host's one thread does everything in
+turn, so forgectrl's answers, a service stopped earlier in the same turn
+(its group is waited for up to 5 s, and each `nft` run up to 20 s), and the
+file work of the turn before (a start's check of the package's files, the
+measurement of the data directories every 10 s, and a predecessor's
+removal, which only a turn whose window reads closed takes up) all come
+ahead of it. Until it is frozen a service runs as it does outside a window:
+in the idle class, inside its group's limits, with what its capabilities
+give it.
+
+A window's first fire waits for the cooling engine's acknowledgment in
+both controller modes, and the engine gives it only on two words, read
+once a second while a window is reported
+([The cooling engine](cooling-engine.md)):
+
+- **The host's.** Its status file names this window as the one it has
+  frozen or held every service for, with no turn since that could start
+  or thaw one; or it says `quiet`: no service runs and none is waiting to
+  start. A turn starts a service only once the file it has written says
+  it is not quiet, so a quiet file never stands while a service starts. A
+  turn that read the window closed can still be starting or thawing a
+  service when the window is reported; its file names no window, and the
+  acknowledgment waits for the next turn, which reads the window and
+  freezes what that turn started. No file at all (no host has run since
+  the machine started), and a file whose host is gone (the wrapper killed
+  its groups with it), say nothing against the window. A file with no
+  `quiet` was written by a host older than the cooling engine: it keeps
+  the window waiting, whether that host runs or not, and the reason says
+  the host is older.
+- **The kernel's.** Every package's group under `/sys/fs/cgroup/ffx` reads
+  still: frozen, held to the job's 3 percent, or empty. A group, or the
+  directory of groups, that does not read keeps the acknowledgment
+  waiting.
+
+So the first fire does not depend on that turn being prompt, but for the
+one GRBL case below; the job waits, dark, for as long as the turn takes,
+and the cooling verdict's reason names what it waits for: the GRBL
+controller passes the reason on to the sender as a message, the panel
+shows it, and forgectrl logs it. A host that has not frozen
+its services for the window keeps the job dark: a slow or busy one until
+its turn comes, a stopped one (whose file names no new window) for as
+long as it stays stopped. The GRBL controller refuses the job at the end
+of its wait for the acknowledgment (the fan grace plus 5 s from the press,
+`ALARM:3`, "the cooling service did not take the job"), and the cloud
+client waits with the latch locked and the button unlit up to its hold
+limit (`cloud_hold_max_s`, 30 minutes by default) and then cancels the
+print. A host that ends has its groups killed by its wrapper at once, and
+a job still waiting then goes on (unless another process has taken the
+dead host's pid, which waits for the new host's word); the wrapper starts
+the host again 5 s later.
+
+The GRBL case: the GRBL controller reads the verdict file every 0.5 s and
+answers the press from what it last read. A window that closes and an arm
+or re-arm that opens the next (an `M5` then an `M3`; the disarm grace
+ending at rest then a new job, or in a hold then its resume; a sender
+change then the new sender's job), with a release and a new
+press of the button, all within about 0.5 s of the close's report, can
+open the new window on what the controller read for the last one. If a
+host turn thawed the packages in that gap, they run under fire, unfrozen,
+until the host's next turn freezes them: about 1 s plus 0.3 s a service,
+longer by a stop, the file work or a predecessor's removal in that turn.
+A package has no way to the latch or to FIRE. Cloud mode has no such
+case: the cloud client reads the verdict file at each ask.
 
 A service that does not freeze is not left running. The host waits 300 ms
 for the kernel's `frozen` flag and asks again at its next turn; after three
@@ -554,7 +611,12 @@ anything.
 **The status file** `/run/forgefirm/ext/status.json` is rewritten when it
 changes: `pid` (the host that wrote it; the file outlives a host that was
 killed, and a pid that is not a running host marks it as a dead one's),
-`enabled`, `off_reason`, `armed` (null when it cannot be read),
+`enabled`, `off_reason`, `armed` (null when it cannot be read), `window`
+(the armed window the host has frozen or held every service for, 0 for
+none: a turn that read the window open names it, one that read it closed
+names none, one that could not read it keeps what was named), `quiet`
+(true when no service runs and none is waiting to start, or none runs
+with extensions off: the host starts nothing while its file says so),
 `not_ready`, `events` (`connected`, and `wanted`: the running services
 that hold the `events` capability), and per service `id`, `state`
 (`stopped`, `running`, `waiting`, `quarantined`), `account`, `pid`,

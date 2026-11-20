@@ -248,8 +248,26 @@ a job).
   cooling service did not take the job"), which is what a fan that cannot
   reach its floor looks like. The cloud client waits for the same
   acknowledgment before it unlocks the latch and asks for the press
-  ([Cloud mode](cloud-mode.md#how-a-job-runs)). The acknowledgment is the
-  window's own. It is dropped when a run session opens, when the armed
+  ([Cloud mode](cloud-mode.md#how-a-job-runs)). The acknowledgment also
+  waits for the extension packages: the extension host's status file must
+  name this window as the one it has paused every service for, or say it
+  runs none and starts none (no file, or one of a host of this firmware
+  whose host is gone, says nothing against it; a file with no `quiet`, an
+  older host's, keeps it waiting),
+  and every package's group under `/sys/fs/cgroup/ffx` must read still in
+  the kernel (frozen, held to 3 percent of the core, or empty); a group or
+  a file that does not read keeps it waiting. While the packages keep it
+  waiting and no other verdict stands, the reason says so (`PACKAGES:`
+  and what it waits for), and the log names it too
+  ([The extension host](extensions.md#the-extension-host)). The
+  acknowledgment is the window's own. A report that closes the window or
+  opens a new one takes it off the verdict file before the report is
+  answered, and so does a `GET /cool/status` that shows the window closed
+  (a report gone stale); a tick computes it only for the window still
+  reported; and a window that closes and opens again between two ticks is
+  a new window, judged afresh. `GET /cool/status` names the open window in
+  `window` (the time its opening was reported, in milliseconds on the
+  monotonic clock). It is dropped when a run session opens, when the armed
   window opens, and when a warm-up, or a session that opened undecided,
   turns into the run, so the run's own fans are judged before it: the tick
   that releases a warm-up permits fire and does not acknowledge. A warm-up
