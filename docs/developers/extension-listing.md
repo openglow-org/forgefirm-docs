@@ -79,7 +79,12 @@ package:
   ([A repository for your package](extensions.md#a-repository-for-your-package)).
   Otherwise `ffx index record` writes it from the signed archive, after it
   checks the signature against your key and judges the package as
-  `ffx lint` does:
+  `ffx lint` does. It reads the archive as a machine does, through its
+  entries in order from the first byte, and refuses one whose central
+  directory, which zip tools read, names anything else or names an entry
+  twice, one with an entry that does not decompress, and one with any
+  extra field but the extended timestamp and Info-ZIP's uid/gid, the
+  fields fwup writes:
 
     ```sh
     tools/ffx index record mypackage-0.1.0.ffx \
@@ -105,12 +110,14 @@ The catalog's check runs on every pull request:
 - A new record. The archive is fetched once from its address, verified
   against the package's key, and judged as `ffx lint` judges it, and it
   must give the same record. The record's `core` range can be narrower
-  than the manifest's, never wider.
+  than the manifest's, never wider. The extension host of every supported
+  firmware release must also read the record's package out of the archive,
+  signed with the record's key, as it reads an upload (`forgeext inspect`).
 - A changed record. Only its `core` range changes, and only to a narrower
   one.
 - The index built from the catalog, kept by the extension host of every
   firmware release still supported. The `hosts` file names their
-  `forgeext` revisions.
+  `forgeext` revisions, each a full commit ID.
 
 The check runs as the pull request has it. Thus OpenGlow's review covers
 every change to the tools, the workflow, `hosts`, and `keys/`, and a pull
@@ -148,7 +155,7 @@ catalog builds the same index, byte for byte, and `ffx index build`
 prints the SHA-256 of its `index.json`.
 
 ```sh
-tools/ffx index build . --version 2026.923.1 --key forgefirm-ext.priv --out index-1.ffi
+tools/ffx index build . --version 2026.923.1 --key forgefirm-index.priv --out index-1.ffi
 ```
 
 The index's version is `YYYY.MDD.N` (the month times 100 plus the day, unpadded: `2026.928.1`), and it
@@ -161,19 +168,26 @@ publish job (`tools/publish.py`) waits until the check job and the
 firmware job have passed, and then does these steps:
 
 1. It builds the index of the tree. When its `index.json` is the one that
-   the latest release carries, it publishes nothing. The release notes
-   carry that SHA-256, and the job reads them through the releases API,
-   which counts no download.
+   the latest release carries, signed with the key in
+   `keys/forgefirm-index.pub`, it publishes nothing. The release notes
+   carry that SHA-256 and the signing key's id (the key id forgeext gives
+   a key), and the job reads them through the releases API, which counts
+   no download. A latest release whose notes name another key, or no key,
+   is published again, so a change of the index key reaches the latest
+   release on the next push to `main`.
 2. It takes the next version, `YYYY.MDD.N` of the day in UTC, which must
    be above the latest release's.
-3. It signs the index with the OpenGlow extension key. The key is the
-   secret `FORGEFIRM_EXT_KEY` of the repository's `extension-signing`
-   environment, whose deployment branches are `main` alone, so no pull
-   request and no other branch receives it. The job writes the key to a
-   file that only it can read, and removes it when it ends.
+3. It signs the index with the OpenGlow index key. The key is the secret
+   `FORGEFIRM_INDEX_KEY` of the repository's `index-signing` environment,
+   whose deployment branches are `main` alone, so no pull request and no
+   other branch receives it. The job writes the key to a file that only it
+   can read, and removes it when it ends. The index key signs the index
+   and nothing else; the extension key, which signs OpenGlow's own
+   packages in their own repositories, is not in this repository.
 4. The extension host of every revision in `hosts` keeps the signed index
-   under `keys/forgefirm-ext.pub`, the key every machine trusts. This
-   proves that the secret is that key.
+   under `keys/forgefirm-index.pub`, the index key every machine trusts.
+   This proves that the secret is that key. A host that takes no index key
+   cannot keep the index, and the job publishes nothing.
 5. It publishes the index as the `index-1.ffi` asset of a new release,
    tagged `v<version>` and marked latest. Machines fetch it from the latest
    release.

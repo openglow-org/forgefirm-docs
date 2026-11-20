@@ -64,7 +64,7 @@ and the install are refused while a job runs.
 ## The catalog
 
 The catalog is OpenGlow's list of packages, signed with the OpenGlow
-extension key. **Fetch the catalog** on the Extension packages card asks
+index key, a key that signs the catalog and nothing else. **Fetch the catalog** on the Extension packages card asks
 GitHub for it, that once: the machine never fetches it on its own. It
 lists each package with who wrote it, what it says it does, and what it
 asks to be allowed, and marks the ones this machine has installed.

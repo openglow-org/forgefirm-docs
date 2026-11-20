@@ -99,7 +99,13 @@ command that prepares the root, once nothing holds its lock and it is
 
 The image's `/etc/forgefirm/keys/ext/forgefirm-ext.pub` is the key the
 catalog publishes as `keys/forgefirm-ext.pub`, and forgefirm's
-`catalog-ci` and the catalog's own check compare the two files.
+`catalog-ci` and the catalog's own check compare the two files. The
+[signed index](#the-signed-index) has a key of its own, the OpenGlow index
+key (`/etc/forgefirm/keys/ext/forgefirm-index.pub`, published as
+`keys/forgefirm-index.pub`, which the catalog's check compares with the
+image's): it signs no package, and the extension key signs no index, so
+the repositories that sign OpenGlow's packages never hold what signs the
+catalog.
 
 - The ids `org.openglow` and `org.forgefirm`, and every id under them,
   belong to the official tier: an archive that claims one and is not signed with the OpenGlow
@@ -114,8 +120,9 @@ catalog publishes as `keys/forgefirm-ext.pub`, and forgefirm's
 
 The catalog the panel shows is one file, `index-1.ffi`: an archive of the
 package container's own form whose `meta-product` is
-`ForgeFIRM extension index`, signed with the OpenGlow extension key and by
-nothing else, holding one file, `index.json`, of at most 1 MiB. Its
+`ForgeFIRM extension index`, signed with the OpenGlow index key and by
+nothing else (an index signed with the extension key is refused), holding
+one file, `index.json`, of at most 1 MiB. Its
 `meta-version` is the index's own version, `YYYY.MDD.N`: the month times
 100 plus the day, unpadded (`2026.928.1`). No owner key and
 no endorsed key speaks for an index, and the product gate holds both ways:

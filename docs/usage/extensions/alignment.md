@@ -97,8 +97,10 @@ is in use**, since the head can move when you are not pressing anything.
 If the tool itself stops while it is in use (for example, you turn the
 package off), the head does not move. The panel then shows a notice that
 names the package. Check where the laser is before you start a job. If the
-tool starts again within two minutes, it finishes the use: the head moves
-back and the notice goes away.
+tool starts again within two minutes, without a restart of the machine in
+between, and the machine is still idle and homed, it finishes the use: the
+head moves back and the notice goes away. Otherwise the head stays where it
+is, and the tool says so.
 
 The jogs and the tool's own moves never fire the laser. The tool's own
 moves run at 10 mm/s.

@@ -396,7 +396,9 @@ tools/ffx logs --machine 192.0.2.10 --id org.example.mypackage --follow
 
 `install` logs in as the machine's owner over HTTPS. The machine's
 certificate is its own, so the first connection shows its fingerprint to
-compare with the one on the panel's System tab, and remembers it. Then it
+compare with the one on the panel's System tab, and remembers it. Every
+connection after that, the login's included, is checked against the
+remembered fingerprint before anything is sent over it. Then it
 shows what the machine says the package is, and installs with what its
 tier takes: nothing more for Official, the typed phrase for Community, and
 the button held for Unverified. A grant is given only when it is named
@@ -411,7 +413,7 @@ release. OpenGlow's own packages are examples:
 
 | Repository | Shows |
 |---|---|
-| [`forgefirm-extension-alignment`](https://github.com/openglow-org/forgefirm-extension-alignment) | The smallest: a page, and nothing that runs on the machine |
+| [`forgefirm-extension-alignment`](https://github.com/openglow-org/forgefirm-extension-alignment) | A page and a Python service built on the SDK's `lib/ffx.py`, with a test for each (the page's in headless Chrome) |
 | [`forgefirm-extension-automation`](https://github.com/openglow-org/forgefirm-extension-automation) | A native service built for the machine, and its page, with unit tests and a test under the real extension host |
 
 `ffx new` makes a repository like them. It holds:
@@ -426,7 +428,9 @@ release. OpenGlow's own packages are examples:
 
 Add the package's own tests to its `Makefile` and name them in the
 workflow's inputs. The call `ffx new` writes for a native service asks for
-the cross compiler; the automation package's call also runs its tests:
+the cross compiler; the automation package's call also runs its tests, and
+pins forgeext to one commit (`<commit>` below stands for its 40 hex digits;
+`ffx new` writes `@main` and no `forgeext-ref`):
 
 ```yaml
 name: package
@@ -437,12 +441,13 @@ on:
   pull_request:
 
 permissions:
-  contents: write
+  contents: write    # the release
 
 jobs:
   package:
-    uses: openglow-org/forgeext/.github/workflows/package.yml@main
+    uses: openglow-org/forgeext/.github/workflows/package.yml@<commit>
     with:
+      forgeext-ref: <commit>
       apt: gcc-arm-linux-gnueabihf
       test: make test
       host-test: make host && python3 -B tests/automation_test.py
@@ -458,7 +463,12 @@ jobs:
 | `apt` | none | Ubuntu packages the build needs, such as a cross compiler |
 | `public-key` | `key.pub` | The public half of the signing key |
 | `environment` | `extension-signing` | The environment whose secret signs a release |
-| `forgeext-ref` | `main` | The forgeext revision whose kit judges and packs the package |
+| `forgeext-ref` | `main` | The forgeext revision whose kit judges, packs, and signs the package |
+
+Your workflow must grant `contents: write`, the one permission the signing
+job asks for. GitHub starts no run of a workflow that calls the shared one
+with less: every push and pull request then fails at once, the build and the
+tests included.
 
 On every push and pull request, the workflow runs the package's own tests,
 runs `stage`, lints the result as the machine judges it
@@ -468,16 +478,31 @@ under the real extension host.
 On a push to `main`, when the manifest names a version that has no release
 yet, the workflow does these steps:
 
-1. It stages the package again, and lints it.
-2. It signs the package with `EXTENSION_SIGNING_KEY`, the secret of the
-   repository's `extension-signing` environment: the private half of your
-   key, as `ffx keygen` wrote it. `ffx pack` checks the signature against
-   `key.pub` before the step ends, so a secret that is not that key
-   publishes nothing.
+1. A job that holds no secret stages the package again, lints it, and
+   hands the staged files to the next job, each with its mode.
+2. A second job, in the repository's `extension-signing` environment,
+   signs them with `EXTENSION_SIGNING_KEY`, that environment's secret: the
+   private half of your key, as `ffx keygen` wrote it. It runs none of the
+   package's own commands, and two actions: forgeext's kit (the kit at
+   `forgeext-ref`, which it fetches with `git`, fwup 1.16.0 checked by its
+   SHA-256, `gh`, and Python) and GitHub's `actions/download-artifact`,
+   pinned by its commit, which fetches the staged files. It takes from the
+   repository only the public key that `public-key` names, through `gh`. It
+   refuses the staged files unless they come as one regular file, a tar
+   that holds only regular files and directories. `ffx pack` checks the
+   signature against that public key before the step ends, so a secret that
+   is not that key publishes nothing.
 3. It writes the package's catalog record with `ffx index record`, for the
    address the release gives the archive.
 4. It publishes `<id>-<version>.ffx` and the record, `<version>.json`, as
    release `v<version>`.
+
+A separate signing job keeps the key from the package's build. It does not
+make the package any safer: what the package's own `stage` lays out is
+what gets signed. To have the signing job run only code you chose, pin the
+workflow and `forgeext-ref` to one forgeext commit (`package.yml@<commit>`
+and `forgeext-ref: <commit>`), as OpenGlow's own packages do, and move the
+pin when you take a newer kit.
 
 A version that has a release publishes nothing again: a change ships under
 a new version in the manifest. Give the environment one deployment branch,
