@@ -47,7 +47,13 @@ default 32 MiB; power of two, must fit the cnc reserved-memory pool).
 
 Interface to the pulse-stream ring buffer. **Exclusive-open:** a second open
 fails with EBUSY, so one process holds one fd and routes every write and
-seek through it.
+seek through it. An fsync is refused with EINVAL, and so is a read on a
+descriptor opened for reading (a write-only one, as forgectrl holds,
+answers a read with EBADF). Once root
+unbinds a driver the stepper driver depends on (the 40 V regulator's),
+which removes the stepper driver under the open fd, every write, lock and
+seek on that fd answers ENODEV, and its close only lets go of the driver
+data ([Kernel module](kernel-module.md#probe-bind-and-remove)).
 
 | Seek to | Effect |
 |---|---|

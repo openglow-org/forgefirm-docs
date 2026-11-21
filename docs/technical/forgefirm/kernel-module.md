@@ -62,24 +62,51 @@ No driver of the module can be unbound through its own sysfs files. All
 four (`glowforge_cnc`, `glowforge_pic`, `glowforge_head`,
 `glowforge_thermal`) set `suppress_bind_attrs`, so sysfs gives them no
 `unbind`, and the open pulse device holds the module loaded: the data of a
-driver outlives every open file and every attribute access, except on one
-route. Root can still unbind a driver that one of them depends on, such as
-the 40 V regulator's, and the driver core can then unbind the dependent
-driver through the device link between them. Its data is then freed while
-a file of it may still be open: a later write, lock or close of the pulse
-device reads freed memory: it answers ENODEV while that memory is
-untouched and can oops (on the shipped kernel, a panic) once it is reused.
-That is root acting on the machine outside ForgeFIRM. At the module's unload, the stepper
-driver's remove frees its fault interrupts and stops their tasklet before
-it stops the engine or releases a GPIO or the SDMA channel, so a fault edge
-cannot stop the engine through hardware already released. The remove then
-powers the steppers off in every state, a stepper fault included: the 40 V
-rail off, then the shutdown pin set. The next load starts "disabled" with
+driver outlives every open file and every attribute access. Root can still
+unbind a driver that one of them depends on, such as the 40 V regulator's,
+and the driver core then runs the stepper driver's remove through the
+device link between them, with the pulse device possibly still open. That
+is root acting on the machine outside ForgeFIRM.
+
+The stepper driver's remove, at the module's unload or on that route,
+first stops the engine and parks the outputs as the reboot stop does, in
+one hold of the driver's lock: the EPIT stopped, FIRE high impedance,
+LASER_ON_HEAD and the charge pump low, the laser latch reset asserted, the
+drivers in reset, and the driver marked shut down, so an enable or a run
+start still in flight is refused at its commit. A run started by hand with
+the latch unlocked by hand, or a job lit when root unbinds the regulator,
+is dark from that point. The remove then removes the pulse device and
+marks its driver data gone once no operation on an open file is in flight:
+from then on every operation on a file still open (a write, a lock, a
+seek) answers ENODEV and touches no hardware, a new open finds no device,
+and the file's final close
+does nothing but give back the file's hold on the data. The data is freed
+at the later of the remove and that close. The remove frees its fault
+interrupts and stops their tasklet before it releases a GPIO or the SDMA
+channel, so a fault edge cannot stop the engine through hardware already
+released. It then powers the steppers off in every state, a stepper fault
+included: the 40 V rail off, then the shutdown pin set. The next load starts "disabled" with
 the drivers in reset, and an [`enable`](#enable) powers the rail up again.
 So an unload and a load of the module is a rail cycle over whatever state
 the machine is in. It takes root with the pulse device closed (forgectrl
 stopped); nothing in the shipped firmware unloads the module, and the bench
 drills that do are named on [Bench](../../developers/bench.md).
+
+`/sys/module/glowforge/version` reads the version the image built the
+module from: the recipe pin's `PV` and the first 12 characters of its
+`SRCREV` (for example `0.0.11+gd3e8af670950`). A build outside the image
+reads `dev`.
+
+A build of the module made with `GF_FAULT_INJECT=1` on its `make` line, and
+only such a build, adds a write-only `cnc/inject_fault`, for drills of the
+stepper fault path. Writing a stepper
+fault line's number (0 to 2) takes that line's falling edge as the fault
+interrupt takes one whose line reads asserted: the fault is latched and the
+driver goes to "fault" from any other state, stopping a run if one plays;
+an [`enable`](#enable) recovers it, since the line itself reads clear. A line that `ignored_faults` masks is refused (EPERM),
+as a masked line's edge is ignored, and a number past 2 is refused
+(EINVAL). The line is named in the log before its edge is taken. No
+release or dev image is built with it.
 
 ### Fail-safe behavior
 
@@ -418,7 +445,7 @@ services daemon, cloud mode) are on
     |---tec_on:              (RW) Enable/Disable Thermo-electric cooler (on held for a lease)
     |---water_pump_on:       (RW) Enable/Disable water pump
 
-/dev/glowforge:              (RW) Load/Clear program, reset positions
+/dev/glowforge:              (WO) Load/Clear program, reset positions
 
 /sys/class/leds/button_led_X  <- Big Button LED interfaces
     |---pulse_off:           (RW) Off time in milliseconds
@@ -793,7 +820,7 @@ Current axis position and program size and position.
 | 08-11 | Z position in steps |
 | 12-15 | Program bytes processed (a 32-bit SDMA counter: wraps modulo 4 GiB under a long live stream) |
 | 16-19 | Program size in bytes (a 64-bit host tally, saturates at 4 GiB under a long live stream) |
-| 20-31 | Reserved |
+| 20-31 | Reserved: read as zero |
 
 Under a live feed the two byte counters diverge past 4 GiB (one wraps, one
 saturates). A controller that compares them for progress must track the wrap
