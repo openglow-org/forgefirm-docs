@@ -154,24 +154,38 @@ quiet.
 **The quiet hold.** A listening to the head accelerometer wants the machine
 quiet, because a running fan or pump is in the reading. The setup's
 Lens travel check takes the engine's quiet hold for its listening:
-the air assist, exhaust, intake and purge fans off whatever the phase says,
-the pump still running (the finder was proven that way). The bench tools
+the air assist, exhaust, intake and purge fans off, the pump still running
+(the finder was proven that way). The bench tools
 take the same hold through `POST /cool/quiet?on=1`, and with `pump=1` the
 coolant pump and the TEC go off as well, so the machine is silent: the one
 pump-off state, and a dry one, since the engine applies it only at idle, where
 the laser stays latched. Release with `on=0`;
 `GET /cool/status` shows the hold as `quiet_hold`. The hold is taken only
-from an idle machine with no diagnostic running; never while a run session
-is open, a warm-up and a run included (409, "a run session is open"), nor
-while over-temp's cooling airflow stands (409, "the coolant is over its
-temperature limit and the fans are cooling it: try again once it has
-cooled"); and `pump=1` only while the engine's own phase is idle (409, "the
-cooling engine is not idle: the pump stays on", in a smoke clear or a
-cooldown). The terms are checked and the hold set in one step, and a run
+from an idle machine, in the engine's idle phase, with no diagnostic
+owning the hardware (from the diagnostic's start, before its first tick).
+So it never stands over a run session's duties (`AIRFLOW`'s and a `FIRE`'s
+among them), a job's smoke clear, its thermal cooldown, or over-temp's
+cooling airflow. It is refused while a run session is open, a
+warm-up and a run included (409, "a run session is open"), while over-temp's
+cooling airflow stands (409, "the coolant is over its temperature limit and
+the fans are cooling it: try again once it has cooled"), and in a smoke
+clear, a cooldown or a diagnostic, with or without `pump=1` (409, "the
+cooling engine is not idle (a job's smoke clear, its cooldown, or a
+diagnostic): the fans stay on"). The Lens travel check takes the hold on the
+same terms. Refused for any of the three, the finder listens to nothing and
+the check ends in an error that names the refusal and asks for the check
+again once the engine is idle; it writes no window, so the window already
+stored stands. The check's own stop of the controller can make that tail:
+a session the controller held open (a GRBL job's `M8` left on) ends at
+the engine's next tick after the stop, which forgets the controller's
+report, and its smoke clear (15 s by
+default, `cool_cooldown_s`, after a session that had an armed window) and
+any thermal cooldown (up to `cool_cooldown_max_s`, 300 s by default,
+longer while the kernel still plays) follow. The terms are checked and the hold set in one step, and a run
 session's opening is published before the engine opens it: a hold set
 before that is released with the session's edge, fans and pump, before the
 tick that opens the session ends, and one asked for after it is refused, so
-no hold the bench tools take stands in a run session. A request sets the
+no quiet hold stands in a run session. A request sets the
 hold and the engine's next tick, within a second, writes its posture, so
 the hold's writes never race the engine's own. The engine keeps the pump
 off only in its idle phase with no over-temp gate standing, and judges the
@@ -271,7 +285,12 @@ a job).
   window opens, and when a warm-up, or a session that opened undecided,
   turns into the run, so the run's own fans are judged before it: the tick
   that releases a warm-up permits fire and does not acknowledge. A warm-up
-  judges no fan, and logs no acknowledgment. Once given, it is withdrawn
+  judges no fan, and logs no acknowledgment: with no gated fan in it, the
+  verdict carries `armed=true` through the warm-up proper with the fans
+  idle, and `WARMUP` blocks fire meanwhile, so a GRBL arm that reads it is
+  refused where the window would open (`fire_ok` is read again there) and
+  the cloud client, which waits for `fire_ok` and `armed` together, keeps
+  waiting. Once given, it is withdrawn
   only after three ticks in a row with a judged fan under its floor (the
   gate's own count), in the spin-up grace too, so one low tach reading does
   not take it. It is the precondition of a window's first fire (the GRBL
@@ -298,7 +317,13 @@ a job).
   ticks of every three therefore never trips the gate, and never raises
   `FANS` either: a window's acknowledgment is withdrawn only by three low
   readings in a row.
-- **A trip is a fault, not a pause.** The verdict goes `AIRFLOW`,
+- **A trip is a fault, not a pause.** In the tick it trips, the engine
+  stops motion and locks the laser latch before anything else
+  ([The engine's latch hold](#the-engines-latch-hold)); the controller is
+  not stopped and started again: it takes the verdict on its own terms
+  (the GRBL controller ends the job, the cloud client holds the print with
+  no resume).
+  The verdict goes `AIRFLOW`,
   `fire_ok=false`, `hold=true`, and there is no `resume_ok` for the rest of
   that run session: a fan that has stopped moving air is not a condition to
   cut through. The fans stay at run duty (a stalled extraction fan needs
@@ -453,9 +478,9 @@ never corrected the shift.
 | `OVERTEMP` | Hold; at idle and in the thermal cooldown the cooling airflow for as long as it stands, in a run or smoke clear the run duties; released below the resume gate. |
 | `COLD` | The coolant under `cool_temp_min`: fire blocked, hold; back a degree above it. |
 | `WARMUP` | A session opened under `cool_temp_start`: held with the loop heater on and the fans idle until the gate is reached, then run. A session that opens with no upstream reading is `WARMUP` too, undecided: held, the heater off, the armed window not acknowledged, until a reading decides it ([Low temperature](#low-temperature-the-floor-and-the-warm-up-hold)). |
-| `CRITICAL` | The coolant at or over the critical line in a run session: fire blocked, hold, no resume this job. |
-| `SENSOR` | A coolant sensor with no reading (a read that fails, or a count that is no temperature: 0, 1023 or more, or one that converts under 0 °C, judged on the count before the corrections; [Sensors](../machine/sensors.md#coolant-temperature-picwater_temp_1-picwater_temp_2)) on two ticks in a row, or on two ticks with one good tick between (a sensor that drops out every other tick), or on the sixth tolerated tick within 60 s (a sensor that drops out at a lasting rate): fire blocked, hold, heater off; released after three or four ticks in a row with both sensors reading (four after a pair, three after no reading, a reading, no reading). A single tick with no reading is otherwise tolerated, and logged at most once a minute with the count of the minute's tolerated ticks. The other coolant gates keep their state while the engine is blind; a warm-up gets its heater back. A lid IR channel unreadable for two ticks in the fire watch's phases is `SENSOR` too, released once all four read ([The fire watch](#the-fire-watch)). |
-| `AIRFLOW` | A fan under its floor: fire blocked, hold, no resume this job. |
+| `CRITICAL` | The coolant at or over the critical line in a run session: motion stopped and latch locked at the trip, fire blocked, hold, no resume this job; the controller is not stopped and started again. |
+| `SENSOR` | A coolant sensor with no reading (a dropout: a read that fails, or a count that is no temperature: 0, 1023 or more, or one that converts under 0 °C, judged on the count before the corrections; [Sensors](../machine/sensors.md#coolant-temperature-picwater_temp_1-picwater_temp_2)) on two ticks in a row, or on two ticks with one good tick between (a sensor that drops out every other tick), or on the sixth tolerated tick within 60 s (a sensor that drops out at a lasting rate), and a reading over 70 °C on the count's own conversion or after the corrections, a short, in its own tick, whatever the gates are set to ([Low temperature](#low-temperature-the-floor-and-the-warm-up-hold)): fire blocked, hold, heater off; a short in a run session (over 70 °C, or a count of 0) is its fail tier: motion stopped and latch locked in that tick, the controller stopped and started again (the home is dropped), `SENSOR` standing until the job has ended; released after three or four ticks in a row with both sensors reading (four after a pair or a short, three after no reading, a reading, no reading). A single tick of a dropout is otherwise tolerated, and logged at most once a minute with the count of the minute's tolerated ticks. The other coolant gates keep their state while the engine is blind; a warm-up gets its heater back. A lid IR channel unreadable for two ticks in the fire watch's phases is `SENSOR` too, released once all four read ([The fire watch](#the-fire-watch)). |
+| `AIRFLOW` | A fan under its floor: motion stopped and latch locked at the trip, fire blocked, hold, no resume this job; the controller is not stopped and started again. |
 | `FANS` | A window that owes its fans has lost its acknowledgment: a judged fan under its floor for three ticks, grace or not, or a window open before the engine started whose fans have not read their floors ([Airflow gates](#airflow-gates-a-fan-that-is-not-moving-the-air)): fire blocked, hold; released once every judged fan has read its floor for three ticks in a row. The reason names the fan. `AIRFLOW`, `CRITICAL`, and `SENSOR` name themselves over it, with their own words, so a fail tier or a failure that waits for the operator is never hidden under it; the ceiling's `OVERTEMP` under it names itself again once it goes. |
 | `FLAME` | The fire watch's pause tier: hold, fire blocked; released when the reading clears. |
 | `FIRE` | The fire watch's fail tier: motion stopped, latch locked, the controller stopped and started again (the home is dropped), hold through the session's smoke and thermal phases. It ends when the engine is back at idle, or when a run session opens; `ACK` stands after it. |
@@ -468,8 +493,9 @@ never corrected the shift.
 
 ### The engine's latch hold
 
-Where the engine locks the laser latch itself (the `FIRE` and `CRASH`
-fail tiers, a silent controller, and emission sensed with no armed window)
+Where the engine locks the laser latch itself (the `FIRE`, `CRASH`,
+`AIRFLOW` and `CRITICAL` fail tiers and `SENSOR`'s on a short in a run, in the tick each rises and before its
+words, a silent controller, and emission sensed with no armed window)
 it locks through its own holder, `cnc/laser_latch_cooling`. The kernel's
 rules for the two holders are on
 [Kernel module](kernel-module.md#laser_latch): the engine's lock locks the
@@ -484,7 +510,11 @@ The engine holds while a reason it locked for stands:
 
 - `FIRE`, until the alarm ends with its session (the `ACK` that follows
   blocks fire through the verdict);
-- `CRASH`, until the run session ends;
+- `CRASH`, `AIRFLOW` and `CRITICAL`, until the run session ends (the
+  `ACK` that follows blocks fire through the verdict);
+- a short's `SENSOR`, until the job has ended (the controller reports
+  idle with no window, or the supervisor's stop begins), past the
+  session's end (the `ACK` follows);
 - a silent controller, until a report is fresh again;
 - emission with no armed window, until the witness reads no emission.
 
@@ -879,8 +909,10 @@ The engine uses the factory's coolant windows:
   configured gap.
 - **Critical line 38 °C** (`cool_temp_critical_c`): a second tier above the
   ceiling, and a different kind. At or over it during a run session the
-  verdict goes `CRITICAL`, fire is blocked, the job holds, and there is no
-  resume for the rest of that session, because a loop that ran through the
+  verdict goes `CRITICAL`: the engine stops motion and locks the laser latch
+  first ([The engine's latch hold](#the-engines-latch-hold)), fire is
+  blocked, the job holds, and there is no resume for the rest of that
+  session, because a loop that ran through the
   pause tier and kept climbing is not a condition to cut through. The fault
   ends with the session; the ceiling's pause keeps holding while the loop is
   hot, and the next session judges the line afresh. A cloud job's header
@@ -919,15 +951,55 @@ Two gates sit below the operating window:
   the gate, the warm-up proper; at it or over, the run with the fans'
   spin-up grace. A reading that never comes is `SENSOR` after its two ticks.
 
-- **The cold side takes no reading over 70 °C.** A short reads a few counts
-  over 0, hundreds of degrees ([Sensors](../machine/sensors.md#coolant-temperature-picwater_temp_1-picwater_temp_2)).
-  With the ceiling and the critical line at their off ends nothing else
-  judges such a reading, so an upstream reading over 70 °C, the critical
-  line's highest setting, holds the floor shut (`COLD`, fire blocked; it
-  clears on a reading under 70 °C and over the floor's release), leaves a
-  warm-up's decision waiting, and drives no TEC. With the ceiling on, it is
-  also `OVERTEMP`, which forces the cooling airflow at idle for as long as it
-  reads so.
+- **A reading over 70 °C is no reading.** A short reads a few counts over
+  0, hundreds of degrees ([Sensors](../machine/sensors.md#coolant-temperature-picwater_temp_1-picwater_temp_2)).
+  With the floor, the ceiling and the critical line at their off ends no
+  gate would judge such a reading, so a coolant reading over 70 °C, the
+  critical line's highest setting, on the count's own conversion or after
+  the corrections (the air-assist offset and `cool_temp_offset_c`), is no
+  reading on either sensor, whatever the gates are set to. It is a short,
+  not a dropout, so no tick of it is tolerated: it is `SENSOR` in its own
+  tick (fire blocked, hold, heater off), on a single frame too.
+  In a run session it is `SENSOR`'s fail tier, and so is a count of 0 on
+  either sensor (the shorted thermistor itself; at idle, in a warm-up and
+  in a job's tail a count of 0 is a dropout like any count that is no
+  temperature). In that tick the engine stops motion and locks the laser
+  latch before anything else ([The engine's latch hold](#the-engines-latch-hold)),
+  and then, as at `FIRE` and `CRASH`, asks the supervisor to stop the
+  controller the deliberate way and start it again at once. The job ends
+  on every path, whatever the controller would have done with the
+  verdict, and none is left to resume:
+
+  - GRBL: the sender's connection to the controller ends and the new
+    controller starts with no home. A job whose stream was playing can
+    show an alarm first: most likely `ALARM:3`, the controller's own stop
+    as the supervisor's signal reaches it while the kernel still ramps
+    down, or `ALARM:17` if the stopped kernel reaches it first; neither
+    order is proven, and either way the job has ended, dark. Home again
+    before the next job.
+  - Cloud: the client is stopped and started again; a print it was
+    running or holding is canceled by its stop handling, which tells the
+    Glowforge app no cause (`SENSOR` has no fault of the app's), and one
+    it found stopped short is canceled at once.
+
+  The fail tier and the engine's latch hold stand, past the session's
+  end, until the job has ended: until the controller reports idle with
+  no armed window, or no controller remains, which the supervisor's stop
+  brings about as it begins (the engine releases them at its next tick,
+  while the old controller may take up to 5 s to exit; the supervisor
+  locks the controller's own latch holder at that stop, and `SENSOR`
+  keeps fire blocked until the sensors read again). A silence, readings
+  that come back, a window that runs out of its grace, the panel's
+  Acknowledge or a re-arm before then change nothing.
+
+  The `ACK` follows the job's end. In a warm-up, at idle and in a job's
+  tail it is the plain `SENSOR`, released after four ticks in a row with
+  both sensors reading: the button flashes red while it stands, and once
+  it clears it leaves a notice; the Acknowledge is asked for only when a
+  window closed or a session ended while it stood
+  ([The operator's attention](#the-operators-attention)). The gates keep
+  their state while it lasts, so it forces no cooling airflow, a warm-up's
+  decision waits, and no TEC is driven on it.
 
   **The release judges a one-minute rolling minimum of the upstream reading,
   not the instant one.** With the pump running, a slug of the heater's output
@@ -975,8 +1047,8 @@ the fans run (the run, smoke-clear, and thermal phases, or the over-temp
 cooling airflow), because the cooler's heat sink sits in their airflow. Off
 at idle, off in the warm-up hold, off while a quiet hold holds the fans off,
 off within a degree of the coolant floor, and off with no upstream reading
-or one over 70 °C (a shorted sensor would otherwise chill a loop the floor
-cannot see).
+(one over 70 °C is none: a shorted sensor would otherwise chill a loop no
+gate can see).
 Turning off is immediate; turning on waits a 30 s dwell after the last
 switch so sensor noise cannot chatter the part. The engine writes the TEC on
 every tick; the kernel holds it on only for its lease, the heater's
@@ -1381,8 +1453,10 @@ plus rename) at ~1 Hz and on every verdict change:
   of its stream by the window and `fire_ok`; the cloud client as its
   laser-off pause and retraced resume, bounded by `cloud_hold_max_s`); the
   verdict file is an input they must survive losing. The fail tiers do not
-  wait for it: their kernel writes land first, and the controller is stopped
-  and started again by the supervisor. The channel is not fast enough for
+  wait for it: their kernel writes land first. On `FIRE`, `CRASH` and a short's `SENSOR` the
+  supervisor then stops the controller and starts it again; on `AIRFLOW`
+  and `CRITICAL` the controller takes the verdict on its own terms. The
+  channel is not fast enough for
   anything safety-critical. The hardware AND-gate is the safety boundary;
   this is equipment protection.
 - `fire_ok` additionally requires a fresh job-state report: an armed window

@@ -141,9 +141,9 @@ overheating loop. The banner says so.
 | Idle | Pump on, purge air on, fans at idle, heater off (or at the flow watch's few percent, if you turned it on), TEC off. |
 | Job starts (or the laser arms) | Cut airflow. |
 | Upstream coolant above 33 °C | `OVERTEMP`: hold + forced cooling; released under 31 °C. |
-| Upstream coolant at or over 38 °C during a job | `CRITICAL`: fire blocked, hold, no resume this job (a resume under it is held again within a second; reset the job); the ceiling's hold stands until the loop is under 31 °C. |
+| Upstream coolant at or over 38 °C during a job | `CRITICAL`: motion stopped and the laser locked at once, fire blocked, hold, no resume this job (a resume under it is held again within a second; reset the job); the ceiling's hold stands until the loop is under 31 °C. |
 | Coolant under `cool_temp_min` | `COLD`: fire blocked, hold; released a degree above the floor. |
-| Upstream coolant reading over 70 °C | `COLD` as well: a reading that high is a shorted sensor, not the loop ([Low temperature](../technical/forgefirm/cooling-engine.md#low-temperature-the-floor-and-the-warm-up-hold)). |
+| A coolant reading over 70 °C, or a count of 0 while a job cuts | `SENSOR` at once, however the coolant gates are set; while a job cuts (past its warm-up), motion stopped, the laser locked and the motion controller restarted at once, and the job never resumes: a reading that high is a shorted sensor, not the loop ([Low temperature](../technical/forgefirm/cooling-engine.md#low-temperature-the-floor-and-the-warm-up-hold)). |
 | A session opened under `cool_temp_start` | `WARMUP`: hold with the loop heater on and the fans idle until the gate is reached, then the run starts. After 30 minutes the heater goes off and the hold stays. |
 | A session opened with no upstream coolant reading | `WARMUP`: hold, heater off, until the sensor reads; then the warm-up or the run, as the reading decides. |
 | A coolant sensor with no reading for two seconds in a row, every other second, or six times in a minute | `SENSOR`: fire blocked, hold, heater off; released once both sensors have read for a few seconds in a row. The other coolant gates keep their state meanwhile. |
@@ -153,7 +153,7 @@ overheating loop. The banner says so.
 | Head accelerometer over an alert threshold | `BUMP`: hold, fire blocked; released after five quiet polls. |
 | Head accelerometer over the abort threshold | `CRASH`: motion stopped, laser locked, the controller stopped and started again, hold for the rest of the run session. |
 | A fan under its floor inside the spin-up grace | Nothing yet: the gate reads `grace`, and a job that waits for its fans does not fire. Once its fans have read their floors, a fan under its floor for three seconds holds it (`FANS`): fire blocked, hold, until every fan has read its floor for three seconds again. |
-| A fan under its floor for three seconds after the grace | `AIRFLOW`: fire blocked, hold, no resume this job (a resume under it is held again within a second; reset the job); fans held at run duty; the next job starts the gates fresh. |
+| A fan under its floor for three seconds after the grace | `AIRFLOW`: motion stopped and the laser locked at once, fire blocked, hold, no resume this job (a resume under it is held again within a second; reset the job); fans held at run duty; the next job starts the gates fresh. |
 | Purge-air current absent at run duty | `AIRFLOW`, the same way. |
 | A gate setting at its off end (ceiling 60 °C, a fan floor 0) | No verdict from that gate; a run-start log line, `gates_off` in `/status`, and a standing panel banner. |
 | `FIRE`, `CRASH`, `FLAME`, `BUMP`, `AIRFLOW`, `CRITICAL`, or `SENSOR` stands | The button flashes red and a banner on the control panel says why. |
@@ -172,9 +172,14 @@ verdict gone stale) holds the job where it is. When the verdict clears, the job
 resumes by itself, unless the pause lasted long enough to disarm the laser:
 then the button breathes white, and your press resumes the job
 ([GRBL mode](grbl-mode.md#arming-the-button-press-is-part-of-every-job)).
-A fail-tier verdict (`FIRE`, `CRASH`, `AIRFLOW`, `CRITICAL`) ends the job
-with alarm 3 and the laser locked, and the next job waits for your
-**Acknowledge**
+A fail-tier verdict (`FIRE`, `CRASH`, `AIRFLOW`, `CRITICAL`) stops the
+motion and locks the laser at once. `FIRE` and `CRASH` also restart the
+motion controller: home again before the next job. `AIRFLOW` and
+`CRITICAL` end the job with alarm 3 or alarm 17; after alarm 17, home
+again. A shorted coolant sensor while a job cuts, past its warm-up (`SENSOR`, "a short"), stops
+the motion, locks the laser and restarts the motion controller, as `FIRE`
+and `CRASH` do: the job ends, and you home again before the next job.
+The next job waits for your **Acknowledge**
 ([GRBL mode](grbl-mode.md#pausing-stopping-and-faults)). In cloud mode the
 same tiers pause the print or cancel it, and the Glowforge app says why a
 print is held where it has words for it. When a pause clears, the button

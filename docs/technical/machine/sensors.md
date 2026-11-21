@@ -37,7 +37,9 @@ The constants are the factory's own, not a curve fit, which is why they are
 exact.
 
 Some readings are not taken as temperatures. Every rule below is judged on
-the raw count, or on the raw count's own conversion, before any correction:
+the raw count, or on the raw count's own conversion, before any correction
+(the cooling engine's upper bound, after the list, is judged after the corrections
+as well):
 
 - **A count of 0.** By the circuit, a shorted thermistor holds the divider
   node at ground, and the gain stage reads 0 when its output reaches its
@@ -59,9 +61,7 @@ the raw count, or on the raw count's own conversion, before any correction:
   from 1 to 123 converts over 100 °C, 30 °C past the critical line's highest
   setting. The client drives no fans, so the bound takes no cooling away.
 
-forgectrl has no upper bound on the converted value: a real over-temperature
-must stay a temperature, so the run ceiling holds it and forces the cooling
-fans. It judges the rules above as the client does, before the air-assist
+forgectrl judges the rules above as the client does, before the air-assist
 correction and `cool_temp_offset_c`: the 0 and the 1023-and-over checks on the
 raw count, and the 0 °C bound on the raw count's own conversion, so that every
 raw count of 0 and every raw count from 983 up is no reading. The corrections
@@ -75,11 +75,18 @@ reference's shift), up to 5.0 °C after the full 60, and up to 10.0 °C with
 a `cool_temp_offset_c` of +5 as well, is no reading, and a job there holds
 as `SENSOR`. The shipped warm-up gate (16 °C) keeps a loop that cold out of
 a run: the warm-up holds the fans at idle, where the air assist adds no
-shift. An upstream reading above
-70 °C (count 245 and under), the critical line's highest setting, is no
-reading for the cold side: it holds the floor shut, a warm-up's decision waits
-for a reading under it, and it drives no TEC
+shift. The cooling engine's upper bound is 70 °C, the critical line's highest setting (its
+off end): a reading over it on either sensor, on the raw count's own
+conversion (count 245 and under) or after the corrections, is no reading,
+whatever the gates are set to: a near-short is `SENSOR` in its own tick,
+with no tick of it tolerated as a dropout is, and in a job's run it ends
+the job (`SENSOR`'s fail tier), as a count of 0 does there (at idle, in a
+warm-up and in a job's tail a count of 0 stays a dropout). With the floor, the ceiling and the critical line
+all off it still blocks fire
 ([the cooling engine](../forgefirm/cooling-engine.md#low-temperature-the-floor-and-the-warm-up-hold)).
+A real over-temperature stays a temperature through every gate: the ceiling
+(under 60 °C while it is on) and the critical line (under 70 °C while it
+is on) are crossed below the bound.
 What an unplugged or shorted sensor reads on the machine is not measured on
 the bench reference.
 

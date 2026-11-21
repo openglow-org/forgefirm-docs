@@ -882,10 +882,19 @@ outside an armed window drop part of it: X and Y's when X or Y owed the
 step, the lens's when the lens did. A controller restart drops it too: the
 anchor belongs to the controller that wrote it, and a respawn starts
 unreferenced. forgectrl restarts the controller after a crash or hang and
-after the two fail-tier verdicts that end the controller, `FIRE` and
-`CRASH` ([The cooling engine](cooling-engine.md#what-the-verdicts-do)). The other fail-tier
-verdicts, `AIRFLOW` and `CRITICAL`, end the job through the driver alone:
-the reset reads the position back, and the home stays.
+after the fail-tier verdicts that end the controller, `FIRE`, `CRASH`
+and a coolant short's `SENSOR` in a run ([The cooling engine](cooling-engine.md#what-the-verdicts-do)). The other fail-tier
+verdicts, `AIRFLOW` and `CRITICAL`, do not restart the controller: the
+cooling engine stops the kernel and locks the latch itself in the tick the
+verdict rises, and the driver ends the job on whichever it meets first:
+the verdict, read every 500 ms, whose fail tier resets the job
+(`ALARM:3`; the reset reads the position back, and the home stays), or,
+while the stream plays, the kernel no longer running once the stop's ramp
+has ended, read every 10 ms: a stop by another writer, the stream fault
+([Faults](#faults)), `ALARM:17`, and the home is dropped. A trip while the
+head moves can meet either, depending on the ramp's length against the
+time left to the next verdict read; with no stream playing only the
+verdict is met.
 
 ## The cooling client
 
@@ -911,7 +920,11 @@ two channels ([The cooling engine](cooling-engine.md) owns both formats):
   verdict has two tiers, keyed on its name:
     - `FIRE`, `CRASH`, `AIRFLOW`, and `CRITICAL` are the fail tier. The
       window closes, the latch locks, the job is reset the way `^X` resets
-      it, and `ALARM:3` is raised. Nothing resumes it.
+      it, and `ALARM:3` is raised. Nothing resumes it. The engine has
+      stopped the kernel and locked the latch itself in the tick the
+      verdict rose: a stop that caught the stream playing can reach the
+      driver first, as the stream fault (`ALARM:17`, the home dropped;
+      [Faults](#faults)).
     - Every other `fire_ok=false` verdict, and a stale one, is the pause
       tier. The job is held under the open window: the first deceleration
       runs lit and the fire gate masks from the stop on, a resume under the

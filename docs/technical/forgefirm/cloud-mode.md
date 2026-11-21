@@ -166,7 +166,15 @@ map: a client stopped mid-hold, as the fail tiers stop it, cannot reset its
 own. In a run, `FIRE` and `CRASH` are not a hold: the engine stops the kernel
 and ends the client, and a client pass that reads one of them first ends
 the print there (the fault sent, with no `print:paused` and no
-`print:resumed`; [How a job runs](#how-a-job-runs)). The verdict wait before the button
+`print:resumed`; [How a job runs](#how-a-job-runs)). On `AIRFLOW` and
+`CRITICAL` the engine stops the kernel and locks the latch as well, and
+leaves the client running, which meets one of two things first. A pass
+that reads the verdict while the stop's ramp still plays takes it as a
+hold: its own stop, the backward run (dark under the engine's latch hold),
+and a hold that no resume follows, so the print stays held until the
+hold's bound (`cloud_hold_max_s`) cancels it. A pass that finds the kernel
+already at rest short of the program's end takes the run as stopped from
+outside and cancels the print there, with no retrace and no park. The verdict wait before the button
 is asked for reports the same way: a hold there that has a fault sends it and
 `print:paused`, and `print:resumed` follows when the print goes on (a print
 the wait cancels gets none); a hold there with no fault sends neither. The app's PAUSED asks for a press, and a

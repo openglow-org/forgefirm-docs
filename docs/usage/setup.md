@@ -167,7 +167,10 @@ and the record keeps the values before and after.
    reach, or a slip), the check writes a reduced travel that clears the
    stops on any head, says so in its result, and asks you to open an issue
    at github.com/openglow-org/forgefirm or post on community.openglow.org so
-   the head can be looked at. About three minutes. However the check ends,
+   the head can be looked at. Run right after a job, while the fans are
+   still clearing the smoke or cooling the machine, the check cannot turn
+   the fans off: it stops with an error, changes nothing, and asks you to
+   run it again once the machine is idle. About three minutes. However the check ends,
    the lens goes back to its reference
    ([forgectrl](../technical/forgefirm/forgectrl.md#the-setup-burns-and-the-lens)).
    The lens and its travel are on
