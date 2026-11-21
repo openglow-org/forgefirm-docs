@@ -300,14 +300,25 @@ every two seconds.
 
 Cloud homing is camera-based, in the same way: the service takes a lid image,
 moves the head, takes another, and computes where it is. The lens hunt
-references Z against the hall sensor. Hunts are not lid-gated.
+references Z against the hall sensor: down until the sensor lets go, then up
+until it trips, in full steps, each leg bounded alike on every head: the
+whole travel ForgeFIRM takes (36 half-steps) plus 14 half-steps, 25 full
+steps, whatever the setup's lens travel check found. A leg down from the
+top stop crosses at most the head's stop-to-stop travel, since the sensor
+lets go above the bottom stop, and a rotor that starts against a stop can
+lose up to two full steps: about 21 full steps on the bench reference's
+38-half-step travel. The 25 cover any head up to a 44-half-step travel. A dead
+sensor ends the reference at that bound, the hunt failed and the lens
+driver rested. What
+a hunt's stream may play, and when the lid gates it, is on [Cloud
+mode](cloud-mode.md).
 
 - **Connecting zeroes the machine's counters** at the head's current
   position. GRBL-mode coordinates do not survive a switch to cloud mode and
   back: re-home after switching.
 - **The connect-time hunt.** A process's first settings report carries the
   machine's values, and the service answers it with its connect-time hunt: a
-  Z home, the service's XY hunt pattern, and the home offset. A report in the
+  Z home, the service's hunt stream, and the home offset. A report in the
   reconnect form (no values) makes the service keep the head position it
   already has instead, which is what the factory client does on every
   reconnect within a session. `gfcloud.py --no-hunt` starts that way on
@@ -342,7 +353,11 @@ A lens that cannot reach its edge behind the motion probe is a **hard
 fault**, not a fallback: the lens motor is wedged, the carriage is jammed,
 or the hall sensor is dead, and a machine whose focal height would be a
 guess does not get to run. The supervisor holds every controller down and
-the panel names the reason.
+the panel names the reason. The sweep's legs have the cloud lens
+reference's bound ([Homing in cloud mode](#homing-in-cloud-mode)): a leg
+that cannot reach its transition fails at 25 full steps, about 4.5 s at
+the 180 ms step cadence, and a whole sweep takes at most 50 steps, about
+9 s.
 
 ## Running unhomed
 

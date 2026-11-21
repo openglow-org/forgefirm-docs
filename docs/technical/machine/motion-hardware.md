@@ -27,7 +27,7 @@ The laser PWM carrier (39.98 kHz, 7-bit duty) is on [The laser](laser.md).
 from captured factory pulse streams rather than chosen: acceleration about
 700 mm/s² on X and 590 on Y under firmware 2.6.0 (2018-era firmware used about
 1000), travel moves peaking at 202 mm/s of vector speed (about 8 in/s) at the
-28160 Hz travel tick, prints and hunts at a 10 kHz tick, a cut feed of
+28160 Hz travel tick, hunts and most prints at a 10 kHz tick, a cut feed of
 145 mm/s in the sample print, and a Z cadence of 61 to 115 ms per half-step,
 about 5.7 mm/s at most.
 
@@ -79,7 +79,10 @@ one half-step at a time, calls contact on the first quiet strong step,
 backs off two, and proves by the count back to the edge that nothing
 slipped (`lens_stop_below_steps`, `lens_stop_above_steps`; 14 below and 20
 above on the bench reference). Nothing in ForgeFIRM drives the lens onto a
-stop on a user's machine; when the stops cannot be found on a head, every
+stop on a user's machine, except a lens reference with a dead hall sensor,
+which can step the lens into a stop before it stops at its bound
+([Homing](../forgefirm/homing.md#homing-in-cloud-mode)); when the stops
+cannot be found on a head, every
 move keeps a fallback window, ten half-steps below the edge to twelve
 above, that clears both stops on any head whose edge sits within six
 half-steps of the bench reference's, and the user is told. See
@@ -142,7 +145,10 @@ complementary from one Y step and direction pair. The drivers expose:
 - Drive current set through the PIC: `x_step_current` and `y_step_current`
   are 10-bit DAC values (0 to 1023, 0 = minimum). The two axes' DAC scales
   differ by design; the factory runs X at 135 (33 at hold) and Y at 22 (5 at
-  hold), and ForgeFIRM writes the same.
+  hold). The GRBL controller writes the same values. In cloud mode the
+  client writes the hold values at its start, and each job's header gives
+  its run and hold values, which the client takes only when they are these
+  ([Cloud mode](../forgefirm/cloud-mode.md#what-is-different-about-the-motion-path)).
 - Fault lines from the drivers: bit 0 = X, bit 1 = Y1, bit 2 = Y2
   (`faults`); each can be masked (`ignored_faults`). A fault latches the
   kernel in its `fault` state, where every move is refused until an

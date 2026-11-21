@@ -235,13 +235,21 @@ writes into the ring, and plays:
 
 1. The service issues a print action with a URL for the motion data.
 2. The client downloads it and validates the header before a byte reaches
-   the ring.
-3. The header's own parameters are applied: the machine tick (10 kHz for
-   prints and hunts), the acceleration ramp, the Z step mode (`ZSmd`, 0 is
-   full-step: the service's focus is a count of full steps up from its
-   zero, 4 full steps below the hall edge), and the per-job fan duties,
-   which are passed to the
-   cooling engine as the run profile.
+   the ring. The machine tick (`STfr`) and the X and Y motor currents
+   (`XSrc`, `XShc`, `YSrc`, `YShc`) must fall in the band every captured
+   factory header falls in: a tick of 10000 to 28160 Hz, and the currents
+   X 135 (33 at hold) and Y 22 (5 at hold), the GRBL controller's own. A
+   value outside its band refuses the job, of any kind, and a print must
+   carry all four currents.
+3. The header's own parameters are applied: the machine tick (captured
+   prints run at 10 kHz or 28160 Hz, hunts at 10 kHz), the motor currents,
+   the Z step mode (`ZSmd`, 0 is full-step: the service's focus is a count
+   of full steps up from its zero, 4 full steps below the hall edge), and
+   the per-job fan duties, which are passed to the cooling engine as the
+   run profile. No header carries a stop ramp: the client writes the
+   kernel's default, 125000 Hz/s, at its start, with a 10 kHz tick and the
+   X and Y hold currents, so nothing the GRBL controller left (its tick,
+   its ramp, its currents) reaches a cloud job.
 4. The lens is unlocked for the motion (`cnc/motor_lock` bit 3 clear) and
    its driver is set to the drive current (`head/z_current` 0); both go
    back at idle. With the idle lock left in place the service's focus
@@ -302,7 +310,9 @@ buffered at once, not how long a job may be (below).
       wait, a crash): a print longer than the ring parks its feeder on a
       full ring with the rest of the print in hand, and one left alive
       would refill the ring behind the clear. The park refuses to run with
-      a feeder alive.
+      a feeder alive. Its program is counted in ticks, and it runs at a
+      10 kHz tick whatever the print's (about 31 mm/s at cruise); a tick
+      the kernel refuses parks nothing and reports no success.
     - The lid or interlock opens during the pre-print button wait: latch
       relocked, job canceled; a press with the lid open never arms.
     - **The cooling verdict during a print**, per the engine's contract
@@ -461,8 +471,22 @@ buffered at once, not how long a job may be (below).
       hunts) is canceled at its start after about 10 s of waiting (two
       joins of 5 s), with no reason shown in the app and an error line in
       the log, until the client restarts.
-    - A hunt ignores the lid (lens travel plus the service's XY hunt
-      pattern).
+    - A hunt passes the start check (the kernel idle, a coolant reading)
+      before the lens moves, and then references the lens on the hall
+      sensor (a sweep bounded alike on every head,
+      [Homing](homing.md#homing-in-cloud-mode)), plays the service's hunt
+      stream, and steps the configured home offset (`MOTION.Z_HOME_OFFSET`,
+      0 by default) in half-steps. Every captured hunt stream steps the
+      lens alone, about 2.7 mm down, with no X or Y step and no FIRE byte;
+      a stream that moves the lens alone ignores the lid, as the factory's
+      hunts do.
+      The whole stream is read before a byte of it reaches the ring: a FIRE
+      byte anywhere in it refuses the hunt, and X or Y steps in it gate it
+      on the lid and the interlock loop as a motion is gated, refused with
+      the enclosure open and stopped when it opens. No lens move follows a
+      hunt that was refused or canceled, and a cancel or a shutdown ends the
+      lens reference or the home offset at its next step (the hunt stream's
+      own lens steps at the run's next pass and its stop).
     - **The button pauses and resumes a print**: press, then controlled
       stop, then `cloud_pause_backtrack_ticks` (default 2000) ticks backward
       with the laser off, `print:paused`; press again, then forward with the
@@ -522,9 +546,8 @@ buffered at once, not how long a job may be (below).
       4 GiB of payload the engine's 32-bit byte counter is unwrapped
       against the feeder's own count of what it wrote. A last update later
       than one whole interval relights in the last ramp interval: 96 % of
-      speed at the kernel's default ramp; at the ramps the GRBL controller
-      leaves (250000 and 500000 Hz/s), 92 % at 28160 Hz, and 59 to 84 % at
-      10 kHz where the minimum sets the lead. The beam never comes back on
+      speed at the kernel's default ramp, the one a cloud job runs at (the
+      client writes it at its start). The beam never comes back on
       past where a lead of everything the first backward run retraced would
       end. A pause in a print's first moments therefore retraces a little
       and leads a little; one whose history is shorter than the lead, whose
@@ -542,9 +565,9 @@ buffered at once, not how long a job may be (below).
       a live feed's history: `max_backtrack` is the gap less the
       deceleration tail, so by the kernel's arithmetic a live-fed print's
       pause cancels the print above about 49.7 kHz at the default
-      `ramp_rate` (68.7 kHz at 250000 Hz/s, 95.6 kHz at 500000 Hz/s), for a
-      lead with no power bytes; power bytes in the lead lower it. The
-      captured factory jobs run at 10 kHz and 28160 Hz. The latch is
+      `ramp_rate`, for a lead with no power bytes; power bytes in the lead
+      lower it. No cloud job reaches that tick: the header band ends at
+      28160 Hz. The latch is
       locked for the stop and the backward run and unlocked again once the
       retrace is over and the kernel idle, so FIRE stays high-impedance
       through both; the lock spends the press that paused the print, and
@@ -689,9 +712,8 @@ unplugged sensor reads at or near the rail (1023 is about -3.5 °C), and a
 loop under 0 °C is not fit to run either. A shorted sensor reads 0 or a few
 counts over it, which convert to hundreds of degrees (3 counts is about
 371 °C); 100 °C is 30 °C over the critical line's highest setting. The
-refusal's log line names the case and the raw count. A hunt references the
-lens before the check and steps its lens offset (`MOTION.Z_HOME_OFFSET`, 0
-by default) after it, whatever the sensor reads. The conversion is on
+refusal's log line names the case and the raw count. A hunt the check
+refuses moves nothing, the lens included. The conversion is on
 [Sensors](../machine/sensors.md#coolant-temperature-picwater_temp_1-picwater_temp_2).
 
 **The body is checked on its way to the ring.** A stream must carry a laser

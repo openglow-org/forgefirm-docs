@@ -87,9 +87,11 @@ The body may be gzip-compressed; a compressed body's uncompressed length is in
 the gzip ISIZE trailer. The header names the serial number the job is locked to
 (`MCsn`) and the pulse-data format (`PDfm`).
 
-The factory uses a 10 kHz machine tick for prints and hunts and 28160 Hz for
-travel moves. A print header carries its own step frequency (`STfr`), the
-acceleration ramp, and the fan duties for the job.
+A header carries the job's own machine tick (`STfr`), its X and Y motor
+currents, and its fan duties. In the captured headers hunts run at a 10 kHz
+tick, travel moves at 28160 Hz (one at 10 kHz), and prints at 10 kHz or
+28160 Hz (two of the three captured Plus prints); no header carries a stop
+ramp.
 
 ForgeFIRM's helpers for reading and generating the format are in
 `gfutilities` ([Cloud mode](../forgefirm/cloud-mode.md#the-gfutilities-library)).

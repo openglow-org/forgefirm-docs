@@ -110,12 +110,15 @@ it from behavior.
 ### The machine tick
 
 The step frequency (`step_freq`) ranges from 1000 to 200000 Hz, default 10000,
-and cannot change while a program runs. The factory firmware uses 10 kHz for
-prints and hunts and 28160 Hz for travel moves; GRBL mode runs at 28160 Hz
-times the microstep mode over 8 ([the grblHAL driver](../forgefirm/grblhal-driver.md#the-xy-scale)),
-and cloud mode takes the tick from each job's header. The stop ramp
-(`ramp_rate`, Hz per second of step frequency) follows the tick, so a
-controlled stop covers the same distance at every tick.
+and cannot change while a program runs. The factory's captured jobs run at
+10 kHz (hunts, most prints) and 28160 Hz (travel moves, some prints); GRBL
+mode runs at 28160 Hz times the microstep mode over 8 ([the grblHAL
+driver](../forgefirm/grblhal-driver.md#the-xy-scale)), and cloud mode takes
+the tick from each job's header and parks at 10 kHz. The stop ramp
+(`ramp_rate`, Hz per second of step frequency) is the GRBL controller's own
+in GRBL mode, where it follows the tick, so a controlled stop covers the
+same distance at every tick; in cloud mode it is the kernel's default,
+125000 Hz/s, which the cloud client writes at its start.
 
 ## The ring, and two ways to fill it
 

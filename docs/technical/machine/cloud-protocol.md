@@ -137,7 +137,7 @@ through a single dispatch table shared by `gfcloud` and `gfhome`:
 | action_type | Behavior |
 |---|---|
 | `settings` | Sends the on-demand ~600-key settings report. Machine IP, firmware/app version, and serial reach the service through this report (`MCip`, `MCov`, `MCdv`, `MCsn`); there is no separate status endpoint. |
-| `hunt` | Focus-lens homing (Z home + the service's hunt pattern + home offset). |
+| `hunt` | Focus-lens homing (Z home + the service's hunt stream + home offset); what a hunt stream may play is on [Cloud mode](../forgefirm/cloud-mode.md). |
 | `motion` | Downloads and runs the pulse file at `motion_url`. |
 | `print` | Full print lifecycle (gfcloud only; gfhome refuses prints). |
 | `lid_image` | Lid-camera capture + upload. |

@@ -1502,8 +1502,11 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   ([Homing](homing.md#the-lens-reference-at-every-start)). A sweep that runs
   out its bound is a hard fault, not a fallback, and gates the spawn exactly
   as a dead gantry does: a wedged lens motor, a jammed carriage, or a dead
-  sensor would leave every focal height a guess. The bound also keeps a dead
-  sensor from stepping the carriage onward into a stop.
+  sensor would leave every focal height a guess. The bound is the cloud
+  client's, the same on every head
+  ([Homing](homing.md#homing-in-cloud-mode)); a dead sensor can step the
+  lens into a stop within it. The setup checks' own lens reference keeps
+  its own bound.
 - **The reference lasts until a controller runs.** A controller moves the
   lens (a sender's Z, a camera home's park, a cloud session's own homing),
   so every controller exit drops the reference marker, and before the next
