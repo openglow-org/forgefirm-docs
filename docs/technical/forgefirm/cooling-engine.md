@@ -581,8 +581,21 @@ client locks the latch under any armed `fire_ok=false`. When the hold
 clears it unlocks the latch, sets the button breathing, and resumes the
 print on a press: the lock set the hardware button latch, which only a
 press taken with the lock released clears. A press during the hold
-changes nothing, and a hold that outlasts `cloud_hold_max_s` cancels the
-print ([Cloud mode](cloud-mode.md#how-a-job-runs)).
+changes nothing, a hold that outlasts `cloud_hold_max_s` cancels the
+print, and a cleared hold still waiting for its press at the armed
+window's grace is locked and disarmed, resumed by two presses
+([Cloud mode](cloud-mode.md#how-a-job-runs)).
+
+A hold holds a job that is already running. One that stands when a job
+reaches its first laser-on refuses the job in GRBL mode: the arm reads
+`fire_ok` false and ends the job with `ALARM:3` and "laser fire blocked:
+a cooling gate is closed", before the press is asked for or at the press
+(`arm_gates`, `arm_open`). The cloud client waits it out with the latch
+locked before it asks for the press, and cancels the print once the
+wait's bound has passed (`cloud_hold_max_s`; once the press has been
+asked for, the button's timeout plus that). A package that means to hold a job until something is
+ready raises its hold before the job starts, and the operator starts the
+job once it has cleared.
 
 ### The reserved button
 
@@ -1450,8 +1463,11 @@ plus rename) at ~1 Hz and on every verdict change:
 - **Enforcement of the pause tier stays in the controller.** The fire gate
   and hold/resume issuance run in-process in each controller (the GRBL
   controller as a feed hold and cycle start, with FIRE masked on every tick
-  of its stream by the window and `fire_ok`; the cloud client as its
-  laser-off pause and retraced resume, bounded by `cloud_hold_max_s`); the
+  of its stream by the window and `fire_ok`, held open through the first
+  deceleration of a pause tier while the verdict is fresh
+  ([The cooling client](grblhal-driver.md#the-cooling-client)); the cloud
+  client as its laser-off pause and retraced resume, bounded by
+  `cloud_hold_max_s`); the
   verdict file is an input they must survive losing. The fail tiers do not
   wait for it: their kernel writes land first. On `FIRE`, `CRASH` and a short's `SENSOR` the
   supervisor then stops the controller and starts it again; on `AIRFLOW`

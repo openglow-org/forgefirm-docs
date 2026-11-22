@@ -308,7 +308,7 @@ consent do not change shape as each one lands.
 |---|---|---|---|
 | `machine.read` | The machine's status, cooling status, and mode | yes | |
 | `events` | The machine's events | yes | |
-| `hold` | Holding a job until the package clears the hold (pause tier only) | yes | required |
+| `hold` | Holding a running job until the package clears the hold (pause tier only); a hold that stands when a job reaches its first laser-on refuses that job in GRBL mode ([An extension's hold](cooling-engine.md#an-extensions-hold)) | yes | required |
 | `settings.own` | The package's own settings, declared in its manifest ([A package's own settings](#a-packages-own-settings)) | yes | |
 | `camera.lid`, `camera.head` | That camera's frames, under the privacy gate: one frame, never while a job is armed, or the video on its page ([A package's camera](#a-packages-camera)) | yes | |
 | `motion.jog` | Dark jogs inside the jog bounds, and canceling one ([A package's jog](#a-packages-jog)) | yes | |

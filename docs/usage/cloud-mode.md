@@ -216,19 +216,28 @@ to the service as a failed action, so it resolves rather than hanging.
   The beam comes back on once the head is back up to speed, with a small
   margin, so a print paused in its first moments, before it has cut far
   enough for that, is canceled instead. Motions and hunts do not pause.
+- **A long pause locks the laser.** A print left paused longer than
+  `laser_disarm_s` (60 s by default) locks its laser and the button goes
+  dark. Press once to wake it: the button breathes again when the machine
+  is ready, and the next press resumes the print.
 - **The cooling engine can pause a print too.** A hold from it (coolant
   over the ceiling, for one) pauses
   the print the same way, laser off, and the button goes dark; pressing it
   meanwhile does nothing. When the hold clears, the button breathes white:
-  press it to carry on. A hold that
+  press it to carry on (after `laser_disarm_s`, the laser locks as in a
+  long pause). A hold that
   lasts longer than `cloud_hold_max_s` (30 minutes by default) cancels the
   print instead, before the press or during the print.
+- **A fan that fails, or coolant past its critical line, ends a running
+  print**, as a fire or a crash does: the print is canceled where it
+  stands. Before your press it holds the print instead, as any cooling
+  hold does.
 - **The app says why a print is held** where it has words for it: COOLING
-  DOWN for coolant over the ceiling, BUMPED for a bump or a crash,
-  OVERHEATED for a flame, a fire, or the critical coolant line, and AIR
-  ASSIST FAN for the air assist or an intake fan. An exhaust fan hold shows
-  no message, and any other hold shows as a plain pause; the control panel
-  has the real reason
+  DOWN for coolant over the ceiling, BUMPED for a bump, OVERHEATED for a
+  flame (and, before your press, for the critical coolant line), and AIR
+  ASSIST FAN for the air assist or an intake fan before your press. What
+  the app shows for a coolant sensor fault has not been read. Any other
+  hold shows as a plain pause; the control panel has the real reason
   ([Cloud mode internals](../technical/forgefirm/cloud-mode.md#scope-telemetry-is-excluded)).
 - **The button's light** breathes white while the print waits for your
   press and goes dark once you press. It is solid white while the head

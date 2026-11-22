@@ -97,7 +97,7 @@ press it. Its light tells you what the machine wants:
 | Breathing white | A job waits for your press. It goes dark once your press is taken. In cloud mode it breathes again whenever a press would carry a paused print on: after you paused it, and after a cooling pause has cleared. In GRBL mode it breathes again only when a resume needs a fresh press to arm the laser. |
 | Solid white | The machine is moving. |
 | Red, flashing slowly | Firing is blocked: look at the control panel, which says why. A fault that has cleared may still need your **Acknowledge** there ([The control panel](control-panel.md#the-page)). The red stands over every other light. |
-| Dark | Nothing asks for your press. A job you paused in GRBL mode is dark too, and a press resumes it. A print the cooling holds in cloud mode is dark until the hold clears. |
+| Dark | Nothing asks for your press. A job you paused in GRBL mode is dark too, and a press resumes it. A print the cooling holds in cloud mode is dark until the hold clears, and one left paused past `laser_disarm_s` is dark until a press wakes it ([Cloud mode](cloud-mode.md#pause-cancel-and-park)). |
 
 The setup has a few colors of its own: teal, amber, and green
 ([Setup](setup.md#what-the-button-says)). A warm-up, coolant that is too

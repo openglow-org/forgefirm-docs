@@ -155,7 +155,8 @@ the verdict just ahead of `print:paused`:
 | `FLAME`, `FIRE` | `lid_ir_1st_quartile_alert` | OVERHEATED |
 | `CRITICAL` | `interior_temp_alert` | OVERHEATED |
 | `AIRFLOW`, by the fan its reason names | `exhaust_fan_alert` (exhaust), `air_assist_alert` (air_assist), `intake_2_fan_alert` (intake_2), `intake_1_fan_alert` (intake); none for the purge air (purge) | AIR ASSIST FAN, or no message for the exhaust; PAUSED for the purge air, as with no fault |
-| Any other (`SENSOR`, `COLD`, `WARMUP`, `EXT`, `ACK`) | None | PAUSED |
+| `SENSOR` | `coolant_hardware_fault`, the factory's fault for the coolant hardware | Not read from the app |
+| Any other (`COLD`, `WARMUP`, `EXT`, `ACK`) | None | PAUSED |
 
 The client keeps one fault set at a time. It resets it with
 `fault:<name>:reset` as the hold ends (just ahead of `print:resumed`), as
@@ -163,18 +164,17 @@ the job ends however it ends, and when the holding verdict changes to one
 with another fault or none. A fault left set stays on the machine's record
 at the service, so at every start the client resets every fault in that
 map: a client stopped mid-hold, as the fail tiers stop it, cannot reset its
-own. In a run, `FIRE` and `CRASH` are not a hold: the engine stops the kernel
-and ends the client, and a client pass that reads one of them first ends
-the print there (the fault sent, with no `print:paused` and no
-`print:resumed`; [How a job runs](#how-a-job-runs)). On `AIRFLOW` and
-`CRITICAL` the engine stops the kernel and locks the latch as well, and
-leaves the client running, which meets one of two things first. A pass
-that reads the verdict while the stop's ramp still plays takes it as a
-hold: its own stop, the backward run (dark under the engine's latch hold),
-and a hold that no resume follows, so the print stays held until the
-hold's bound (`cloud_hold_max_s`) cancels it. A pass that finds the kernel
-already at rest short of the program's end takes the run as stopped from
-outside and cancels the print there, with no retrace and no park. The verdict wait before the button
+own. In a run, the fail tiers (`FIRE`, `CRASH`, `AIRFLOW`, `CRITICAL`)
+are not a hold: the engine stops the kernel and locks the latch itself,
+and on `FIRE` and `CRASH` ends the client too. A client pass that reads
+one of them first ends the print there (the fault sent, with no
+`print:paused` and no `print:resumed`; [How a job runs](#how-a-job-runs)).
+A pass that finds the kernel already at rest short of the program's end
+first takes the run as stopped from outside and cancels the print there,
+with no retrace and no park, and no fault sent. A coolant short in a run
+ends the client through the supervisor, as `FIRE` and `CRASH` do
+([Cooling engine](cooling-engine.md)); a pass that reads its `SENSOR`
+first takes it as a hold, with its fault. The verdict wait before the button
 is asked for reports the same way: a hold there that has a fault sends it and
 `print:paused`, and `print:resumed` follows when the print goes on (a print
 the wait cancels gets none); a hold there with no fault sends neither. The app's PAUSED asks for a press, and a
@@ -300,7 +300,9 @@ buffered at once, not how long a job may be (below).
   ones after it; the run loop takes the count before its level read.
     - The lid or interlock loop opens during a print or motion, or the
       service cancels it: controlled stop (`cnc/stop`, position kept), job
-      canceled; a print then parks (with the lid open, if it is) and
+      canceled, a print's latch locked before the stop (as on a feed that
+      fails), a second gate over the kernel's park of FIRE as the stop's
+      deceleration starts; a print then parks (with the lid open, if it is) and
       reports the cancel. The park first drops
       what the job left in the ring (the rest of an aborted print, or the
       whole print after a cancel at the button wait), the factory's
@@ -328,8 +330,9 @@ buffered at once, not how long a job may be (below).
       verdict is clean again (`resume_ok` with `fire_ok`, and the engine's
       `armed` acknowledgment), the client
       unlocks the latch, sets the button breathing, and the print waits
-      for a press the way a print paused on the button waits, with no
-      clock of its own. While the kernel refuses that unlock (the cooling
+      for a press the way a print paused on the button waits, for the
+      armed window's grace (`laser_disarm_s`) and then locked and disarmed
+      (the pause bullet below). While the kernel refuses that unlock (the cooling
       engine still holds its own lock) the print stays held with the
       button dark, the unlock is tried again, and the hold's bound
       still applies. The press resumes it with the laser lead and
@@ -351,20 +354,22 @@ buffered at once, not how long a job may be (below).
       set, the press did not reach the laser (it landed while the latch was
       locked), so the print waits for a new press; unreadable ends the job.
       Motions and hunts are not armed and are not held.
-    - **`FIRE` and `CRASH` end the print where it stands.** The engine has
-      written its own stop and latch lock and is ending the client. A pass
-      that reads either verdict locks the latch, writes a stop of its own,
-      waits out the ramp, and ends the print canceled, whatever the kernel
-      reads on that pass (a stop's ramp still reads `running`) and
-      whatever the print is doing (running, paused on the button, held on
-      a verdict): no backward run, no resume, and no park.
+    - **The fail tiers end the print where it stands.** On `FIRE`,
+      `CRASH`, `AIRFLOW` and `CRITICAL` the engine has written its own stop
+      and latch lock (and on `FIRE` and `CRASH` is ending the client). A
+      pass that reads one of them locks the latch, writes a stop of its
+      own, waits out the ramp, sends the fault, and ends the print
+      canceled, whatever the kernel reads on that pass (a stop's ramp
+      still reads `running`) and whatever the print is doing (running,
+      paused on the button, disarmed past the grace, held on a verdict): no
+      backward run, no resume, and no park.
     - **The last look before motion or an unlock.** A pass reads the
       shutdown, the cancel and the verdict once, at its top; a pause or a
       hold then stops, waits for the ramp, retraces and unlocks in one
       piece. The client looks again just before a run start (for a park,
       at the shutdown alone), each backward run, each resume and
       each latch unlock inside a run: with the process going down, the
-      action canceled, or the verdict `FIRE` or `CRASH`, it writes none of
+      action canceled, or a fail-tier verdict, it writes none of
       them and the run ends, with the latch locked. Every pass reads the
       shutdown, so a run of an action accepted after the stop signal
       stops on it too. What that look cannot see is a stop that lands
@@ -376,7 +381,7 @@ buffered at once, not how long a job may be (below).
       the resume plays its laser-off lead first, and the engine's own
       latch hold stands from the write after its stop.
     - **No park after a stop the client did not make.** A run that ends on
-      a `FIRE` or `CRASH` verdict, idle short of its program (the engine's
+      a fail-tier verdict, idle short of its program (the engine's
       or the supervisor's stop), in an underrun, or with the kernel not
       idle, is followed by no park and no
       `print:return_to_home:succeeded`; the service hunts for the head
@@ -549,7 +554,11 @@ buffered at once, not how long a job may be (below).
       speed at the kernel's default ramp, the one a cloud job runs at (the
       client writes it at its start). The beam never comes back on
       past where a lead of everything the first backward run retraced would
-      end. A pause in a print's first moments therefore retraces a little
+      end, but for one case: a pause that lands inside an earlier resume's
+      laser-off lead (a second press on the resume, or a hold that begins
+      there). The ground up to where that lead ends was cut before the
+      earlier pause, so the new resume keeps the beam off up to the same
+      point rather than cut it a second time. A pause in a print's first moments therefore retraces a little
       and leads a little; one whose history is shorter than the lead, whose
       backtrack is refused, on two reads of the history, whose resume
       window still needs more than was retraced after the extra backward
@@ -577,8 +586,18 @@ buffered at once, not how long a job may be (below).
       waits paused as under a verdict's lock: the button dark, a press
       resuming nothing, and the unlock tried again while the verdict is
       clean (`resume_ok` with `fire_ok`). The armed window
-      stays open through the pause (HV_ENABLE drops by itself when the
-      stream stops, and the resume lead covers its re-arm); lid, interlock,
+      stays open through the pause for its grace, the shared
+      `laser_disarm_s` (60 s by default, the GRBL controller's own;
+      HV_ENABLE drops by itself when the stream stops, and the resume lead
+      covers its re-arm). A print still paused at the grace's end, or
+      re-armed after a verdict's hold and still waiting for its press, is
+      locked and disarmed (the engine's session stays open on the run's
+      fans) and stays paused, the button dark. The first press after that,
+      taken under the lock, which the hardware ignores, resumes nothing:
+      it re-arms the session, and once the engine acknowledges the new
+      window with a verdict that permits fire (`armed` and `fire_ok`) the
+      latch is unlocked and the button breathes. The second press resumes
+      the print. The re-armed wait has the same grace. Lid, interlock,
       or a service cancel while paused cancel the job from where it stands.
       A cooling
       verdict that locks the latch under the pause puts the button out; a
@@ -599,10 +618,15 @@ buffered at once, not how long a job may be (below).
       times the chunk's drain time, so a healthy feeder waiting for room is
       never taken for a stalled one. The watchdog leaves a job held on the
       cooling verdict alone (the engine is idle there and cannot run the
-      ring dry) and starts over when that hold resumes. If the feed moves
+      ring dry) and starts over when that hold resumes. A print's latch is
+      locked before the stop, as the button pause locks it, a second gate
+      over the kernel's park of FIRE as the deceleration starts. If the feed moves
       again within a minute the job resumes
       over ground it already cut, seam hidden, `print:paused` and
-      `print:resumed` reporting it exactly as the button pause does; if it
+      `print:resumed` reporting it exactly as the button pause does; a
+      print resumes on a new press, as after a verdict's hold (the lock
+      spent the press: the latch is unlocked, the button breathes, and the
+      press resumes it); if it
       does not, the job is canceled rather than left stopped in the
       material. A feed that stalls repeatedly is canceled on its fourth
       stall rather than cut in pieces, and a full ring is never mistaken for

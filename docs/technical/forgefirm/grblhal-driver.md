@@ -926,8 +926,12 @@ two channels ([The cooling engine](cooling-engine.md) owns both formats):
       driver first, as the stream fault (`ALARM:17`, the home dropped;
       [Faults](#faults)).
     - Every other `fire_ok=false` verdict, and a stale one, is the pause
-      tier. The job is held under the open window: the first deceleration
-      runs lit and the fire gate masks from the stop on, a resume under the
+      tier. The job is held under the open window: under a fresh verdict
+      the first deceleration runs lit, in `M3` and `M4` alike, and the fire
+      gate masks from the stop on; under a stale verdict nothing vouches
+      for the airflow, so fire is stripped at once and the deceleration
+      runs dark (a lit deceleration under way when the verdict goes stale
+      goes dark there, and does not light again). A resume under the
       standing verdict (the button, `~`) is refused at the resume gate, the
       job held where it stopped, in the gate's words (under
       `button_reserved` in its own:
@@ -942,7 +946,7 @@ two channels ([The cooling engine](cooling-engine.md) owns both formats):
       has closed the window the resume re-arms first: the
       button breathes white, and the press resumes the job
       ([The armed window](#the-armed-window)). The lit deceleration
-      belongs to a cut the verdict met in progress: a cycle the driver has
+      belongs to a cut a fresh verdict met in progress: a cycle the driver has
       seen run under a verdict that allowed fire. A cut that starts under
       the verdict (the job sat at Idle with `M3` on, in a dwell or
       between two lines, or in the sender's own hold, when the verdict
@@ -995,8 +999,11 @@ two channels ([The cooling engine](cooling-engine.md) owns both formats):
       resume instead: the arm's refusal (above), `ALARM:3`, and the reset.
 - **The fire gate.** The stream engine masks the FIRE bit on every tick with
   a gate the laser module publishes: the window, and the verdict's
-  `fire_ok`, held open through the pause tier's first deceleration and no
-  longer than its bound. A gate
+  `fire_ok`, held open through the pause tier's first deceleration under a
+  fresh verdict and no longer than its bound. Every laser update the core
+  sends for a segment (each one under `M4`, whose power follows the speed)
+  passes the same verdict input, so the two spindle modes cut alike to the
+  stop. A gate
   that falls clears the fire state in flight and every queued fire-on, so no
   fire in flight survives a closed window beyond the bytes already in the
   kernel's queue, and fire returns only when the core asserts it again.
