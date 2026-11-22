@@ -47,18 +47,20 @@ that is not one whole JSON object, are no answer.
 
 A request is one line, and so is its reply. The port reads nothing more
 while a line it injected waits for its status, so replies keep the order of
-the requests.
+the requests. A reply goes to the client that asked: a client that hangs up
+while its line waits gets none, a client that connects meanwhile gets none
+of it, and a jog the gone client asked for is canceled as it starts.
 
 | Request | Reply | What it does |
 |---|---|---|
 | `state` | One JSON object | `state` (the Grbl state name), `sender` (a Grbl sender is connected), `port_jog` (the jog in progress is the port's), `released` (the X and Y motors are released), `mpos` (machine position, mm), `homed` (the homed-axes mask), `envelope_open` (the bed check's envelope is open), `mcode` (the M-code a job waits at, `{"seq", "code", "words"}`, or `null`), `sender_out` (senders from the network are kept out), `tray` (the crumb tray's mode, `in` or `out`) |
-| `jog <words>` | `ok`, `error:<n>`, or `busy:<why>` | Runs `$J=<words>`. `<words>` is held to the characters a jog needs (capital letters, digits, `.`, `-`, `+`, and spaces); anything else answers `error:invalid` |
+| `jog <words>` | `ok`, `error:<n>`, or `busy:<why>` | Runs `$J=<words>`. `<words>` is held to the characters a jog needs (capital letters, digits, `.`, `-`, `+`, and spaces); anything else answers `error:invalid`. Refused while the laser's armed window is open or an arm waits (`busy:armed`) |
 | `cancel` | `ok` | Cancels a port jog in progress. It does nothing to a sender's own jog |
-| `release` | `ok`, `error:<n>`, or `busy:<why>` | `$MD`: releases the X and Y motors |
+| `release` | `ok`, `error:<n>`, or `busy:<why>` | `$MD`: releases the X and Y motors. Like `energize` and `home`, it takes a jog's sender checks (`busy:sender`), and is refused while a job waits at a package's M-code (`busy:mcode`) |
 | `energize` | `ok`, `error:<n>`, or `busy:<why>` | `$ME`: energizes them |
 | `home` | `ok`, `error:<n>`, `error:mode`, or `busy:<why>` | `$H`, only while `homing_mode = manual`, where it moves nothing, or only the jog to the origin a manual home offset asks for, and answers once the head has stopped. Under every other method it answers `error:mode`: a homing session is a Grbl sender's to start |
-| `envelope open\|apply` | `ok`, `error:homed`, or `busy:state` | The Setup page's bed check: `open` sets X's and Y's far edges to the axis travel plus 30 mm, and `apply` sets them from `envelope_x_mm` and `envelope_y_mm` again, without a home ([Homing](homing.md#the-far-edges)). Both need X and Y homed (`error:homed`), and the machine Idle with no armed window (`busy:state`) |
-| `tray in\|out` | `ok`, `error:saved`, `error:invalid`, or `busy:<why>` | Runs `M103 P0` or `M103 P1`, the crumb tray's mode ([The grblHAL driver](grblhal-driver.md#the-crumb-tray)), which moves nothing, and answers once the Z frame has changed. Needs Idle (`busy:state`), and is refused while a job waits at a package's M-code (`busy:mcode`). `error:saved` means the mode could not be saved, and did not change |
+| `envelope open\|apply` | `ok`, `error:homed`, or `busy:state` | The Setup page's bed check: `open` sets X's and Y's far edges to the axis travel plus 30 mm, and `apply` sets them from `envelope_x_mm` and `envelope_y_mm` again, without a home ([Homing](homing.md#the-far-edges)). Both need X and Y homed (`error:homed`), and the machine Idle with no armed window (`busy:state`). `open` also takes a jog's sender checks (`busy:sender`) |
+| `tray in\|out` | `ok`, `error:saved`, `error:invalid`, or `busy:<why>` | Runs `M103 P0` or `M103 P1`, the crumb tray's mode ([The grblHAL driver](grblhal-driver.md#the-crumb-tray)), which moves nothing, and answers once the Z frame has changed. Needs Idle (`busy:state`), takes a jog's sender checks (`busy:sender`), and is refused while a job waits at a package's M-code (`busy:mcode`). `error:saved` means the mode could not be saved, and did not change |
 | `mcodes <list>` | `ok` or `error:invalid` | The M-codes packages answer now: `-` for none, or numbers from 160 to 179, each once, comma separated. A list with any other form leaves the table as it was ([A package's M-code](extensions.md#a-packages-m-code)) |
 | `mcode_result <seq> ok\|fail [<words>]` | `ok`, `error:stale`, or `error:invalid` | The answer to the M-code `state` names under `seq`. The words are printable, with no brackets, at most 96 bytes; they go to the Grbl sender in a `[MSG:]`. An answer under another `seq`, or a second one, is stale |
 | `sender out` | `ok`, `busy:state`, or `busy:sender` | Disconnects the Grbl sender and keeps every sender from the network out, only on an idle machine ([below](#keeping-the-sender-out)) |
@@ -72,8 +74,9 @@ controller was reset before the line's status came back. The `busy` reasons:
 |---|---|
 | `busy:released` | The X and Y motors are released. The core would refuse the jog as well (the release holds the alarm state); this reply says why |
 | `busy:state` | A jog needs Idle, or a port jog already in progress. `release`, `energize`, and `home` need Idle or Alarm; `tray` needs Idle |
-| `busy:sender` | The Grbl sender sent a line with something in it within the last 0.3 s, has such a line waiting, or is in the middle of one. For `sender out`: the sender is in the middle of a line, has one waiting or not yet answered, or sent one within the last 2 s |
-| `busy:mcode` | A job waits at an M-code a package answers: it is Idle there, and it is still the job. For a jog and for `tray` |
+| `busy:armed` | The laser's armed window is open, or an arm waits for the press or the cooling engine's acknowledgment: a job can sit at Idle there (a dwell, a stalled sender, the grace after its last move), and its next cut would start where a jog left the head. For a jog |
+| `busy:sender` | The Grbl sender sent a line with something in it within the last 0.3 s, has such a line waiting, is in the middle of one, or has one running (a dwell, a button wait, an M-code wait). For a jog, `release`, `energize`, `home`, `tray`, and `envelope open`. For `sender out`: the sender is in the middle of a line, has one waiting or not yet answered, or sent one within the last 2 s |
+| `busy:mcode` | A job waits at an M-code a package answers: it is Idle there, and it is still the job. For a jog, `release`, `energize`, `home`, and `tray` |
 
 Every port jog puts `[MSG:Panel jog]` on the Grbl sender's console, and
 `$MD`, `$ME`, and `$H` report there as they do when the client sends them.
@@ -209,11 +212,10 @@ daemon set to its one caller, and `senderout_test` the keep-out's claim.
 That the port ships dark under an open armed window is a host test:
 `ctlport_test.py`'s `test_port_dark`, against the null-sink controller in
 grblHAL-glowforge's CI. A lit cut leaves the window open with `M3 S500`
-modal. Then the port's jogs run: a short one, a long one and its cancel,
-four carrying injected words (`G1`, `S900 M3`, `M4`, `G2`), and one after a
-home. They ship steps and no FIRE tick, and the window stays open. The
-release, energize, home, and tray operations are requested in that same
-window and add no FIRE tick.
+modal. Then every port jog is refused with `busy:armed` and moves nothing: a
+short one, a long one, and four carrying injected words (`G1`, `S900 M3`,
+`M4`, `G2`). The release is refused, the tray operations run, and the home
+closes the window; the jog after it runs. None of it adds a FIRE tick.
 
 forgectrl's `tests/host_routes.sh` runs the jog, cancel, release, and
 energize routes against a stand-in for the port: each needs the token, a jog

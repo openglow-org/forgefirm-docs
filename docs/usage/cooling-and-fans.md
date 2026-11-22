@@ -170,9 +170,13 @@ overheating loop. The banner says so.
 In GRBL mode the verdicts fall into two tiers as you see them. A pause-tier
 hold (`OVERTEMP`, `COLD`, `WARMUP`, `SENSOR`, `FANS`, `FLAME`, `BUMP`, or a
 verdict gone stale) holds the job where it is. When the verdict clears, the job
-resumes by itself, unless the pause lasted long enough to disarm the laser:
-then the button breathes white, and your press resumes the job
+resumes by itself, unless you paused it from your sender (`!`) while it was held (it then
+waits for your `~` or press), or the pause lasted long enough to disarm the
+laser: then the button breathes white, and your press resumes the job
 ([GRBL mode](grbl-mode.md#arming-the-button-press-is-part-of-every-job)).
+A press of the button while the verdict holds the job is a resume, refused
+while the verdict stands; it pauses nothing, so the job still resumes by
+itself when the verdict clears, unless you sent `!` while it was held.
 A fail-tier verdict (`FIRE`, `CRASH`, `EMISSION`, `AIRFLOW`, `CRITICAL`) stops the
 motion and locks the laser at once. `FIRE`, `CRASH` and `EMISSION` also restart the
 motion controller: home again before the next job. `AIRFLOW` and

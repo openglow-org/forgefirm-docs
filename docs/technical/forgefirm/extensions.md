@@ -536,8 +536,8 @@ once a second while a window is reported
   directory of groups, that does not read keeps the acknowledgment
   waiting.
 
-So the first fire does not depend on that turn being prompt, but for the
-one GRBL case below; the job waits, dark, for as long as the turn takes,
+So the first fire does not depend on that turn being prompt: the job
+waits, dark, for as long as the turn takes,
 and the cooling verdict's reason names what it waits for: the GRBL
 controller passes the reason on to the sender as a message, the panel
 shows it, and forgectrl logs it. A host that has not frozen
@@ -553,18 +553,20 @@ a job still waiting then goes on (unless another process has taken the
 dead host's pid, which waits for the new host's word); the wrapper starts
 the host again 5 s later.
 
-The GRBL case: the GRBL controller reads the verdict file every 0.5 s and
-answers the press from what it last read. A window that closes and an arm
-or re-arm that opens the next (an `M5` then an `M3`; the disarm grace
-ending at rest then a new job, or in a hold then its resume; a sender
-change then the new sender's job), with a release and a new
-press of the button, all within about 0.5 s of the close's report, can
-open the new window on what the controller read for the last one. If a
-host turn thawed the packages in that gap, they run under fire, unfrozen,
-until the host's next turn freezes them: about 1 s plus 0.3 s a service,
-longer by a stop, the file work or a predecessor's removal in that turn.
-A package has no way to the latch or to FIRE. Cloud mode has no such
-case: the cloud client reads the verdict file at each ask.
+The acknowledgment is the window's own in both controllers. The GRBL
+controller reads the verdict file every 0.5 s; every change of the window
+it reports clears the acknowledgment it read, and it takes one again only
+from a read begun after forgectrl answered that window's report, which
+forgectrl answers only once the acknowledgment is off the file. So a
+window that opens soon after the last one closed (an `M5` then an `M3`,
+the disarm grace then a new job or a resume, a sender change then the new
+sender's job) waits for its own. The cloud client reads the verdict file
+at each ask.
+
+A GRBL controller whose reports go unanswered for 3 s with its window
+open holds its job and closes the window, before forgectrl's 5 s bound on
+the report's age lets the host read the window closed and thaw its
+packages.
 
 A service that does not freeze is not left running. The host waits 300 ms
 for the kernel's `frozen` flag and asks again at its next turn; after three
@@ -875,8 +877,8 @@ What does not fit is refused with a status and a sentence
 | `GET /v0/settings` | `settings.own` | `settings` (every declared key with its value) and `schema` |
 | `POST /v0/settings` | `settings.own` | A patch of settings, applied whole or not at all; the same answer |
 | `POST /v0/camera` | `camera.lid` or `camera.head`, for the one it asks for | The body `{"camera": "lid"\|"head", "resolution": "full"\|"half", "quality": 1-100, "lamp": 0-1023}` (the camera required, the rest optional, and no other key); **the answer is a JPEG**, not JSON |
-| `POST /v0/motion/jog` | `motion.jog` | The body `{"x":, "y":, "z":, "feed":}` in millimeters and mm/min, each a number and no other key, at least one axis moving; the machine's answer. The host names the package to the machine, so while it keeps the Grbl sender out its jog passes the lease it holds |
-| `POST /v0/motion/cancel` | `motion.jog` | Ends a jog; the machine's answer |
+| `POST /v0/motion/jog` | `motion.jog` | The body `{"x":, "y":, "z":, "feed":}` in millimeters and mm/min, each a number and no other key, at least one axis moving; the machine's answer. The host names the package to the machine, so while it keeps the Grbl sender out its jog passes the lease it holds. Refused (`409`) while the laser's armed window is open |
+| `POST /v0/motion/cancel` | `motion.jog` | Ends a jog this package started (another's is `409`); the machine's answer |
 | `POST /v0/motion/job` | `motion.job`, granted | The body `{"program": "<a file of its own data>", "lit_within_s":, "timeout_s":}`; the machine's answer |
 | `POST /v0/motion/job/abort` | `motion.job`, granted | Ends the running job |
 | `GET /v0/sender` | `sender.keep_out`, granted | `{"out": bool, "released": bool}`: whether this package keeps the Grbl sender out, and whether the operator let the sender back in while the package still claims it |

@@ -273,8 +273,8 @@ costs one bounded error, never a pinned thread.
 | `POST /controller/stop`, `POST /controller/start` | The manual emergency lever ([Mode supervision](#mode-supervision)) |
 | `GET /events` | The machine's events as server-sent events ([The event stream](#the-event-stream)). 503 with the reason when every stream is taken |
 | `GET /motion/state` | The GRBL controller's own state through [the controller port](controller-port.md): the Grbl state name, `sender`, `port_jog`, `released`, `mpos`, `homed`. 409 while no GRBL controller runs |
-| `POST /motion/jog?x=&y=&z=&feed=` | One relative jog in millimeters, with `feed` in mm/min (3000 when absent). Bounded per request, because the bound is what a client that vanishes leaves behind: X and Y 100 mm, Z 5 mm, feed 10 to 12000. It works with a Grbl sender connected and never displaces it; the sender goes first. 400 for a value that is not a number or is past a bound; 409 with the reason in words when the controller refuses (the sender is sending, a program runs, an alarm, the motors are released, the soft limits); 503 when the port does not answer |
-| `POST /motion/cancel` | Cancels the jog in progress, if it is the port's |
+| `POST /motion/jog?x=&y=&z=&feed=` | One relative jog in millimeters, with `feed` in mm/min (3000 when absent). Bounded per request, because the bound is what a client that vanishes leaves behind: X and Y 100 mm, Z 5 mm, feed 10 to 12000. It works with a Grbl sender connected and never displaces it; the sender goes first. 400 for a value that is not a number or is past a bound; 409 with the reason in words when the controller refuses (the sender is sending, a program runs, the laser's armed window is open or an arm waits, an alarm, the motors are released, the soft limits); 503 when the port does not answer. A package's jog (from the extension host, or from a package's page through the panel's bridge, which adds `page=<id>`) is refused here with 409 while the controller reports its armed window open |
+| `POST /motion/cancel` | Cancels the jog in progress, if it is the port's. The panel's own cancel ends any port jog; a package's (from the host, or from its page) ends only a jog that package started, and is 409 otherwise |
 | `POST /motion/release`, `POST /motion/energize` | The X and Y motor release and its end (`$MD`, `$ME`, [Homing](homing.md#the-motor-release)). The panel's own: these and the next route are outside the operation set a jog client can reach ([The controller port](controller-port.md#three-operation-sets)) |
 | `POST /motion/home` | A manual home (`$H`), accepted only while `homing_mode = manual`, where it moves nothing, or only the jog to the origin a manual home offset asks for. 409 under every other method: a homing session is a Grbl sender's to start |
 | `POST /motion/tray?tray=in\|out` | The crumb tray's mode (the port's `tray` op, [The grblHAL driver](grblhal-driver.md#the-crumb-tray)): moves nothing, 409 unless the controller is Idle. The panel's own, like the two above. `/status` reads the mode from the controller's marker as `lens.tray`, with `lens.tray_offset_mm`, and moves `lens.reach_min` and `reach_max` up by the offset on the lens step grid while the tray is out. A change of `tray_offset_mm` is refused (409) while the tray is out, and so is every setup card (`POST /wiz/<card>/start`) |
@@ -1140,31 +1140,34 @@ run still keeps the Grbl socket, the runner reads the controller's
 published state (`grbl.state`) for at most 1 s until it shows that stop:
 `Alarm` with alarm 3 (the soft reset of a machine in motion) and no sender
 connected. It keeps that document's sender generation, and the controller's
-process, read before the state. A run the controller answered no line of
+process, read before the state. The document also carries the driver's
+count of the alarm-3 raises it made itself (`alarm3_raised`: its emission
+witness, a refused arm), and the stop is marked only when that count is
+where it was as the run began: a raise of the driver's under the run, or
+inside the end's read, is not the runner's to clear. A run the controller answered no line of
 leaves no mark: its controller may have been in an alarm 3 that stood
 before the run, which a soft reset at rest keeps. A stop at rest raises no
-alarm of its own, and so leaves no mark of its own (an alarm 3 the driver
-raises inside that read is taken for it, below); after a lost connection the alarm comes
+alarm of its own, and so leaves no mark of its own; after a lost connection the alarm comes
 once the controller has read the reset connection's `^X`, so the document
 that shows it with no sender comes after that connection's drop. A home, a
 release or an energize this daemon sends through the controller port
 forgets the mark. The next program's `$X` goes out only when, once that
 program keeps the socket, the state still reads `Alarm` with alarm 3, the
-same sender generation and the same controller. After a clean run, a run the
+same sender generation, the same driver count and the same controller.
+After a clean run, a run the
 controller ended with its own alarm, its alarm lock (`error:9`) or its own
 reset, a connection it turned away, a run it answered no line of, a stop the
 controller did not show (at rest, another alarm, not seen within the
 second), another alarm since (a soft limit), a
 home, release or energize since, another sender's session since, a
-controller started since, or a state that cannot be read, no `$X` goes out,
-and an alarm that stands meets the program's first line. While an alarm
-stands, the driver's only raises of alarm 3 are its emission witness's (an
-emission it did not command, a witness gone blind), each of which relocks
-the latch: one of those raised while the runner's own alarm 3 stands, with
-no session between, reads the same in the state and is cleared with it, as
-is one raised under a run in the 40 ms tick in which the runner aborts it,
-before the runner has read it, and one raised inside the end's read (up to
-1 s) after a stop of the runner's at rest, which raised none of its own.
+controller started since, an alarm 3 the driver raised itself (under the
+run, inside the end's read, or while the runner's stands, up to the next
+program's check: its emission witness, which relocks the latch), or a state
+that cannot be read, no `$X` goes out, and an alarm that stands meets the
+program's first line. One raised between that check and the controller's
+execution of the `$X` (the socket and one poll of the controller,
+milliseconds) is cleared with it; the program then moves dark until a press
+arms it.
 Outside a package's claim the run's keep is refused on any alarmed
 machine (the controller port's `sender out` takes only an idle one), so a
 program with `unlock=1` is refused at its start there and its `$X` never goes

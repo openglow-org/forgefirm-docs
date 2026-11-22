@@ -193,8 +193,14 @@ ignores flow control is paced rather than spun on.
 power-up, so a sender that waits for the banner before it speaks does not sit
 on a running controller in silence. The transmit ring holds 2048 bytes, and a
 `$$` dump (about 750 bytes) queues whole. A sender that stops reading for a
-second is dropped, and a drop is a sender change: a running laser job holds
-and its window closes ([The armed window](#the-armed-window)).
+second is dropped, and a drop is a sender change ([The armed window](#the-armed-window)).
+A sender that goes, by its own hang-up, a drop or a displacement, takes what
+it had under way with it: a running cycle is held (a laser job's window
+closes too), the core is handed a cancel that clears a partial line the
+sender left in the core's line buffer and ends the sender's own jog (a port
+jog is the port client's), and the status of a line it was running when it
+went is not sent to the next sender, nor is that line's error held against
+the next sender's first line. The line's message lines still go out.
 
 **One sender at a time, and a sender at work keeps its session.** A second
 connection takes the session only from a sender that is idle: the core Idle,
@@ -446,8 +452,16 @@ wait (a lid opened and closed, a latch hold taken and released) refuses the
 arm there; and a `button_reserved` that appears during that wait refuses
 the arm at once. A soft
 reset, a lid or interlock open, a sender change (the consent belongs to the
-session that asked), or three unreadable switch reads in a row cancel the
-job instead. If nobody presses within `laser_button_timeout_s` (default
+session that asked), a feed hold (`!` or `0x82`: the arm takes it, and the
+job is refused, `feed hold during arm - job canceled`, `ALARM:3`; taken by
+the core, the hold would park the wait where its bounds do not run; a hold
+read in the wait's last moment refuses the job before the window opens, and
+one read inside the window's own report closes the window it found open and
+refuses the job the same way), or
+three unreadable switch reads in a row cancel the
+job instead, in the wait for the press and in the wait for the
+acknowledgment after it alike: the lid, the loop and an alarm are read
+through both. If nobody presses within `laser_button_timeout_s` (default
 300 s), the job ends in an alarm with the latch relocked. Check mode (`$C`)
 never arms: a dry run keeps the laser off. The coolant verdict is re-checked
 after the press, so a window can never open against a fault that appeared
@@ -464,7 +478,17 @@ verdict, and refuses the job if it does not arrive within its wait
 "The first fire waits for the fans"). A press that lands the instant the
 button starts breathing is the case this covers: it reaches the re-check before the
 engine has ticked, and without the wait the first fire goes out with the
-fans still at their idle duty. The window belongs to the sender that asked
+fans still at their idle duty. The acknowledgment is the window's own:
+every change of the window the controller reports clears it, and only a
+verdict read begun after the engine has answered that window's report gives
+it back (the engine takes the acknowledgment off its file before it answers
+a report that closes a window or opens one). So a window that opens soon
+after the last one closed waits for its own acknowledgment, never the one
+read for the last. A window whose reports the engine has answered none of
+for 3 s closes, the job held as at a sender change (`the cooling service has
+answered no report for 3 s - job held, laser disarmed; a resume re-arms`):
+the engine's own silence bound is 5 s, after which the extension host reads
+the window closed. The window belongs to the sender that asked
 for the press: a sender that changes during this wait cancels the job as a
 change during the button wait does (`sender changed during arm - job
 canceled`, `ALARM:3`, the reset), and the poll closes an open window whose
@@ -522,12 +546,24 @@ It closes, relocking the latch, when any of these happens:
 - the cooling verdict's fail tier (`FIRE`, `CRASH`, `EMISSION`, `AIRFLOW`, `CRITICAL`):
   the latch locks, the job is reset the way `^X` resets it, and `ALARM:3`
   says why ([The cooling client](#the-cooling-client));
-- on a home of either kind (the web-service home as it enters the homing
-  state; the manual home, which never leaves Idle, at the completion event
+- the lid or the interlock loop opening, in every state, the ones the
+  door is hidden from the core in included (`lid opened - the laser window
+  closed; the next fire asks for the button`): the lid sets the hardware
+  button latch, which only a press clears, so a window left open over it
+  would let the next job, or the rest of this one, run dark; an open loop
+  is the lockout engaged;
+- grblHAL's stop (`0x19`, a sender's Stop button), at the stop: the stop's
+  deceleration and the kernel's queue play dark, and the next job asks for
+  its own press;
+- the cooling engine answering no report of the controller's for 3 s (the
+  job held);
+- on a home of either kind (the web-service home before its session
+  starts; the manual home, which never leaves Idle, at the completion event
   every provider ends on), a stream fault, or a reset at rest: at once. A
-  soft reset during motion, and an alarm the core reports before the
-  driver's poll sees it, close the window after the core's alarm report
-  ([Faults](#faults)).
+  soft reset during motion shuts the fire gate and locks the latch the
+  moment it is asked for, and closes the window once the core has reported
+  its alarm; an alarm the core reports before the driver's poll sees it
+  closes the window after the core's alarm report ([Faults](#faults)).
 
 Nothing widens the window. A jog under an open window ships dark and does not
 restart the grace, and the pause tier of the verdict holds the job under the
@@ -615,9 +651,14 @@ next is the `lid_policy` setting:
   locked, lid open or not, exactly as the factory does. The return-home move
   always runs to completion. The next job re-arms with a fresh button press,
   which is also what clears the hardware button latch the lid set.
-- `hold`: the stock Grbl door hold. The job parks in the Door state; once
+- `hold`: the stock Grbl door hold. The job parks in the Door state, and
+  the opening closes its armed window (the lid set the button latch); once
   the door or loop closes the controller reports `Door:0`, and a cycle start
-  finishes the move with its position intact.
+  asks for the press (`press the button to resume the laser job`), re-arms,
+  and finishes the move with its position intact.
+
+A resume while the `cancel` policy cancels a job (from the cancel until its
+soft reset has landed) is dropped: the job is gone.
 
 During the arm wait (the button breathing), either opening cancels the job outright
 under both policies.
@@ -629,9 +670,10 @@ controller in Door. The signal is delivered the moment the core leaves
 those states, so a job started with the lid open parks (and cancels) on its
 first poll. Consequences:
 
-- **Idle lid cycles are ignored.** Opening the lid to load material, or
+- **Idle lid cycles park nothing.** Opening the lid to load material, or
   powering up with it open, does not leave the controller parked; senders
-  connect normally.
+  connect normally. A lid opened while an armed window is open (a job that
+  ended without `M2`, inside its grace) closes the window all the same.
 - **Jogs are not lid-gated.** A jog both starts and runs with the lid open;
   the beam is blocked in hardware regardless.
 - **Homing is lid-gated in practice**, even though the core does not see
@@ -661,7 +703,11 @@ The press and the acknowledgment are both taken from the poll, because a
 blocking wait cannot run in a held state. The switches are read through
 the whole re-arm, the wait for the acknowledgment included. A sender
 change or a button timeout ends the re-arm with the latch relocked and the
-job still held; under a standing pause-tier verdict, or a fault that waits
+job still held, and so does a feed hold (`!` or `0x82`) anywhere in the
+re-arm, before the press or after it (`feed hold - the resume is canceled;
+the job stays held`): the core, already in its hold, would take no second
+one, so the re-arm takes it, and no window opens and no cycle start
+follows; under a standing pause-tier verdict, or a fault that waits
 for its Acknowledge, the gate refuses and the job stays held
 ([The cooling client](#the-cooling-client)). So does a press while the
 verdict carries `button_reserved`, and on the machine a press that left
@@ -736,14 +782,27 @@ The operator's table of what each stop does is on
     acknowledged it ([Lid, interlock, and button](#lid-interlock-and-button)).
 - **A sender change while a job runs** holds the job and closes the window.
   The next sender finds the cut in Hold where it stopped and resumes it
-  through the same re-arm, or resets it.
+  through the same re-arm, or resets it. A job with no window open is held
+  the same way.
+- **grblHAL's stop** (`0x19`) ends the job with a planned deceleration. The
+  window closes and the latch relocks at the stop, so the deceleration and
+  the kernel's queue play dark, and the next job asks for its own press. A
+  stop while the machine waits for the press, or for the fans after it,
+  ends that arm: no press is taken and no window opens, with no alarm.
+- **A feed hold that comes with a resume.** In a held job, a feed hold
+  byte read while a cycle start is still pending (a `~` just before it in
+  the same read, the re-arm's start once the engine has acknowledged, the
+  cooling client's resume, the button's) withdraws the start: the core
+  would take the start and drop the hold that came with it. The hold wins,
+  and the job stays held.
 - **Jog cancel** is a controlled stop with the jog abandoned and the
   position kept.
-- **Soft reset** (`^X`) during motion takes effect once the core has
-  reported the alarm (`ALARM:3`), which holds 100 ms. Until then the
-  kernel plays its queue at the commanded rate, lit where the job is
-  lit. Then the driver relocks the latch, the kernel ramps the motion
-  down (`cnc/stop`), and the driver drops the bytes that it had not
+- **Soft reset** (`^X`) during motion: the moment the reset is asked
+  for, the driver shuts the stream's fire gate and relocks the latch, so
+  nothing the kernel plays from then on is lit. The rest takes effect once
+  the core has reported the alarm (`ALARM:3`), which holds 100 ms: until
+  then the kernel plays its queue at the commanded rate, dark. Then the
+  kernel ramps the motion down (`cnc/stop`), and the driver drops the bytes that it had not
   shipped. When the ramp has ended, the driver clears from the ring what
   the ramp did not reach, and reads the position back from the kernel's
   step counters ([`position`](kernel-module.md#position)). The steps
@@ -819,7 +878,15 @@ The operator's table of what each stop does is on
   has cleared ([The kernel module](kernel-module.md#enable)).
 - **The cooling verdict** has two tiers ([The cooling client](#the-cooling-client)):
   the pause tier is a feed hold, resumed when the verdict clears, with no
-  press while the window is still open; the fail tier ends the job with
+  press while the window is still open, unless the operator paused the
+  job while it held (a feed hold), or in the same moment it was asked for
+  (a feed hold, or the button's pause while the job still ran)
+  (`feed hold - the job stays held when the cooling verdict clears;
+  resume with ~`): that hold is the operator's, the client claims none for
+  the rest of that cycle, and the job waits for their `~` (a `!` the core
+  keeps as text, with `$39` at 0 inside a comment or a `$` line, is not a
+  pause);
+  the fail tier ends the job with
   `ALARM:3`, and so does a pause tier whose hold the core does not take
   (the core refuses `M53 P0`, feed hold disabled, in laser mode, so the
   hold not taken is a backstop).
@@ -912,6 +979,10 @@ two channels ([The cooling engine](cooling-engine.md) owns both formats):
   applies. It also publishes `grbl.state` and `grbl.settings` under
   `/run/forgefirm`, written atomically on change from the protocol thread;
   forgectrl echoes them in its status ([forgectrl](forgectrl.md)).
+  `grbl.state` carries `alarm3_raised`, the count of the alarm-3 raises the
+  driver made itself (a refused or canceled arm, the alarm owed after a
+  standstill reset, the emission witness), which forgectrl's job runner
+  reads to tell them from the alarm a soft reset in motion leaves.
 - **The verdict.** The driver reads the engine's published verdict file
   every 500 ms and enforces the cached flags on every poll. A missing or
   stale verdict (older than 2 s) reads as fire-blocked and held. The
@@ -942,7 +1013,14 @@ two channels ([The cooling engine](cooling-engine.md) owns both formats):
       under the verdict by another way is held again within the next poll
       with the sender told why; and the clean
       verdict's `resume_ok` resumes the hold the driver took once the head
-      has stopped (a verdict that clears during the deceleration is
+      has stopped, unless the operator paused the job inside it, or in the
+      cycle it was asked in (the sender's feed hold, or the button's pause
+      while the job still ran), which makes the hold theirs (`feed hold -
+      the job stays held when the cooling verdict clears; resume with ~`)
+      and leaves the client no claim for the rest of that cycle; a press of
+      the button inside the hold is a resume, which the gate refuses, and
+      changes nothing
+      (a verdict that clears during the deceleration is
       resumed at the stop: the core takes no cycle start before it), with
       no new press while the window is open. The grace counts from the verdict
       on, through the hold, so once it

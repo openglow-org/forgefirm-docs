@@ -155,7 +155,10 @@ stays connected and **goes first**: a line from it stops a jog in progress,
 and right after one a jog is refused. Its status polling does neither. A jog
 never fires the laser, whatever the sender last commanded.
 The controller refuses a jog during a program, in an alarm, while the motors
-are released, and past the soft limits once the machine is homed; the panel
+are released, past the soft limits once the machine is homed, and while the
+laser is armed (from a job's laser-on until its window closes: its end with
+`M2`, or its idle time, 60 s by default, after a job that did not end with
+`M2`); the panel
 shows the reason beside the pad for a few seconds. While the X and Y motors are released the Motion card says so in red
 ([Homing](homing.md#manual-homing)).
 
@@ -428,7 +431,8 @@ fires on that press. It asks you to hold the button only once the
 reservation is in force, 1 to 3 s after it opens; until then OK is off, and
 a job that waits for its press is named. A laser job that is running when
 you open the dialog is held while the dialog stands. When you close it, a
-job from your Grbl sender resumes by itself, lit; a print in cloud mode
+job from your Grbl sender resumes by itself, lit, unless you paused it from
+your sender while it was held; a print in cloud mode
 waits for a press of the button. A print in cloud mode in its warm-up or
 at its last look before it cuts is canceled while the dialog stands, and
 a job your Grbl sender starts meanwhile is refused and ends in alarm 3. A
