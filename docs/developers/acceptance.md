@@ -603,7 +603,10 @@ client that the tool starts for anything else comes up under the
 `/run/gfcloud-nohunt` marker. That includes the real client back after the
 emulator, a mode that the runner switches to or hands back, a
 controller that it restarts, and forgectrl's start at the end of a
-takeover in cloud mode. Its first
+takeover in cloud mode, but not a cloud client that follows a GRBL
+controller: forgectrl removes the marker before that spawn, so it hunts
+([Cloud mode](../technical/forgefirm/cloud-mode.md#starting-without-the-connect-time-hunt)).
+Its first
 settings report is the reconnect form, and the service keeps the head
 position it has instead of a homing. The hunt tests (`cloud.mode-switch`,
 `cloud.service-protocol`) get their hunt, and so does the one real print.

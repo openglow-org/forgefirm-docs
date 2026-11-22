@@ -219,8 +219,9 @@ whatever the clock read then (1970, or a date saved at an earlier
 shutdown), and `from` names it.
 
 **`fr` and `frc`.** The engine's arrival at any hold for a fault or a gate
-(every verdict but OK, WARMUP and EXT) arms the recorder, and so do the
-warnings that change no verdict: emission sensed with no armed window, a
+(every verdict but OK, WARMUP and EXT) arms the recorder, and so do
+emission sensed with no armed window (EMISSION, armed by its own event) and
+the warnings that change no verdict: an emission count that cannot be read, a
 controller silent while armed or running, the supply's power-good dropping in
 the armed window, a stepper driver fault, a throttled SoC, a thermal cooldown
 that timed out. `fr` carries `ev` (the dump's number), `at` (the event's
@@ -229,8 +230,8 @@ mono), `pre`, `post` and the event's words in `msg`; each `frc` carries `ev`,
 `heater_pwm`, `hv`, `lon`, `beam`, `ir1` to `ir4`, the four fan speeds,
 `purge_cur`, `soc`, `cpu`), `n`, `t0`, `t1` and `vals`, the samples one a
 second. At most six dumps are written in any hour for the alarm tier (the
-verdicts FIRE, CRASH, FLAME and CRITICAL, emission with no armed window, a
-power-good drop, a silent controller, a stepper driver fault) and six for
+verdicts FIRE, CRASH, FLAME and CRITICAL, emission with no armed window or
+an emission count that cannot be read, a power-good drop, a silent controller, a stepper driver fault) and six for
 the rest, so a warning that flaps never costs an alarm its dump; an event
 past its budget is counted and named in the next dump. A dump still inside
 its 30 s when the daemon stops is written before it stops, with the samples

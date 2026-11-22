@@ -519,7 +519,7 @@ It closes, relocking the latch, when any of these happens:
   in 0.5 s steps, so a verdict that clears in that wait still finds the
   window open. No job parks in Tool Change: `$341` is pinned so that `M6`
   is ignored;
-- the cooling verdict's fail tier (`FIRE`, `CRASH`, `AIRFLOW`, `CRITICAL`):
+- the cooling verdict's fail tier (`FIRE`, `CRASH`, `EMISSION`, `AIRFLOW`, `CRITICAL`):
   the latch locks, the job is reset the way `^X` resets it, and `ALARM:3`
   says why ([The cooling client](#the-cooling-client));
 - on a home of either kind (the web-service home as it enters the homing
@@ -838,7 +838,10 @@ The operator's table of what each stop does is on
   full step while every counter agrees.
   Inside an armed window it is a fault (`ALARM:17`): the burst the clamp
   compresses onto later bytes is energy where it was not commanded, so the
-  stream stops the kernel, the latch locks, and the anchor drops.
+  stream stops the kernel, the latch locks, and the anchor drops. Until the
+  producer runs again the shipper sets FIRE only on the slots the producer
+  has covered (its cursor, published after each of its steps): a slot past
+  it ships dark, since the head may have stopped there.
 - **Uncommanded emission.** Once a second the driver reads the emission
   sample count on the gated output (`cnc/laser_on_sampled`). Emission with
   the window closed for more than 3 s (the sample window's lag past a
@@ -882,8 +885,8 @@ outside an armed window drop part of it: X and Y's when X or Y owed the
 step, the lens's when the lens did. A controller restart drops it too: the
 anchor belongs to the controller that wrote it, and a respawn starts
 unreferenced. forgectrl restarts the controller after a crash or hang and
-after the fail-tier verdicts that end the controller, `FIRE`, `CRASH`
-and a coolant short's `SENSOR` in a run ([The cooling engine](cooling-engine.md#what-the-verdicts-do)). The other fail-tier
+after the fail-tier verdicts that end the controller, `FIRE`, `CRASH`,
+`EMISSION` and a coolant short's `SENSOR` in a run ([The cooling engine](cooling-engine.md#what-the-verdicts-do)). The other fail-tier
 verdicts, `AIRFLOW` and `CRITICAL`, do not restart the controller: the
 cooling engine stops the kernel and locks the latch itself in the tick the
 verdict rises, and the driver ends the job on whichever it meets first:
@@ -918,7 +921,7 @@ two channels ([The cooling engine](cooling-engine.md) owns both formats):
   window the per-tick fire gate and the per-segment laser update read
   `fire_ok` alone. Inside an open window the
   verdict has two tiers, keyed on its name:
-    - `FIRE`, `CRASH`, `AIRFLOW`, and `CRITICAL` are the fail tier. The
+    - `FIRE`, `CRASH`, `EMISSION`, `AIRFLOW`, and `CRITICAL` are the fail tier. The
       window closes, the latch locks, the job is reset the way `^X` resets
       it, and `ALARM:3` is raised. Nothing resumes it. The engine has
       stopped the kernel and locked the latch itself in the tick the

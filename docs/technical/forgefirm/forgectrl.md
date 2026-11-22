@@ -1290,26 +1290,28 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   `pkill`, and the controller stays up. A program playing at that instant
   is stopped, which ends its job: a GRBL job as a stream fault
   (`ALARM:17`, [Faults](grblhal-driver.md#faults)), a cloud print
-  canceled, but for the stops in a cloud pause named below. A job that is
+  canceled. A job that is
   not playing then (waiting for its button press, in a hold or a dwell, a
   paused print) is not ended: a stop does nothing
   at an idle kernel, the latch lock stands, and the job goes on at its
   next run with the laser off, until its controller next unlocks the
   latch itself (the GRBL controller at a re-arm after a hold past the
-  window's grace, the cloud client at its next pause or at the end of a
-  cooling hold that locked the latch) or the job ends; a cloud print held
-  for its feed, or on a cooling hold that did not lock the latch, goes on
-  that way by itself when the hold clears. A park stopped short ends as a
+  window's grace) or the job ends; a cloud print armed when the stop lands
+  (waiting for its press, in its warm-up, paused, or held for its feed or
+  on a cooling hold) is canceled at its next look instead, by the kernel's
+  count of stop requests ([How a job runs](cloud-mode.md#how-a-job-runs));
+  one waiting for its press or warming up is canceled before any unlock,
+  at the arm's look or at its run start.
+  A park stopped short ends as a
   park. A backward run (a button pause's or a hold's) stopped short of its
   waypoint is a failed retrace: the cloud client cancels the print there,
   with no unlock, no resume and no park after it, so the script's lock
-  stands. A stop that lands on the pause's or the hold's own stop ramp,
-  late enough in a backward run that the run still ends at or past its
-  waypoint, in the idle gaps between them and the unlock, or that lands
-  just before the pause or the hold, its ramp still playing, is not seen:
-  the client unlocks as at any pause, which releases the script's lock,
-  and the next press resumes the print with the laser on
-  ([How a job runs](cloud-mode.md#how-a-job-runs) has those windows).
+  stands. A stop that leaves a backward run whole (on the pause's or the
+  hold's own stop ramp, late in a backward run, in the idle gaps between
+  them and the unlock, or just before the pause or the hold, its ramp
+  still playing) is seen by the kernel's count of stop requests: the
+  client cancels the print the same way at its next look
+  ([How a job runs](cloud-mode.md#how-a-job-runs) has what is left).
   With no forgectrl running, or one that does not answer, cannot
   be asked (the token unreadable) or answers 500, the script then sends
   its `pkill`: no signal from it comes without the pair before it. A
@@ -1355,9 +1357,13 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   the latch relocked, the kernel's ramp, exit). Under the broker a child exit is
   not a final close of the pulse device, so these writes are the safing
   mechanism; both are harmless no-ops when the machine is already idle and
-  latched. The safing writes are tried three times, 10 ms apart, before a
-  failure is named, and the stop path repeats the pair once more after the
-  signal. Every reap then writes `cnc/streaming` 0 right after the pair,
+  latched. Each pair writes the latch lock first, which severs FIRE in
+  every state of the kernel, then the stop. The safing writes are tried
+  three times, 10 ms apart, before a failure is named, and the stop path
+  repeats the pair once more after the signal. A stop the kernel refuses
+  in its fault state (EPERM), where nothing plays and FIRE is parked
+  already, is no failure: it is said at the informational level and not
+  tried again. Every reap then writes `cnc/streaming` 0 right after the pair,
   never ahead of it, and so does the SIGKILL escalation after its own pair:
   the controller is gone and declares nothing again. The write takes down
   the live-feed declaration of a controller that died mid-stream, so the
@@ -1381,7 +1387,9 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   (1 s to a 30 s cap, reset after 60 s healthy). A respawn waits first for
   the GRBL controller's homing runner to be gone (a controller that dies
   during `$H` leaves it alive on the inherited fd; it is ended with SIGTERM,
-  then SIGKILL after 5 s) and for the kernel to play nothing. An idle or
+  then SIGKILL after 5 s, the safing pair before each signal and once more
+  after its end, so a homing move it queued stops whatever follows) and for
+  the kernel to play nothing. An idle or
   disabled kernel lets the respawn go ahead. A kernel that reads `underrun`
   is acknowledged at once with `cnc/stop`, logged at notice level, and the
   respawn goes ahead in the same pass once the stop is taken. A stop the
@@ -1465,7 +1473,9 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   a legacy script, or a homing runner a crashed daemon's controller left
   behind) stands by and
   **retakes supervision automatically once the kernel plays nothing**: it
-  stops the unmanaged controller, holds the pulse
+  stops the unmanaged controller by its signals (the safing pair before
+  them and after them; no init script is asked, since its stop would ask
+  forgectrl back), holds the pulse
   device, re-probes motion, and starts a supervised controller of the
   selected mode (a new process; the old one's inherited fd cannot be
   adopted). `POST /mode` remains the manual lever. An unmanaged
@@ -1592,8 +1602,8 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   every start. `POST /mode` to `cloud` is refused while the marker stands,
   because cloud homing moves the head. The probe and that switch are the
   only two things the daemon originates that energize X or Y.
-- **`FIRE`, `CRASH` and a coolant short end the controller.** On a lid IR fire signal or
-  a head crash signal the cooling engine, after its own kernel writes, asks
+- **`FIRE`, `CRASH`, `EMISSION` and a coolant short end the controller.** On a lid IR fire signal,
+  a head crash signal or laser emission with no armed window the cooling engine, after its own kernel writes, asks
   the supervisor to stop the controller the deliberate way (the safing pair
   before SIGTERM) and start it again at once
   ([Cooling engine](cooling-engine.md#the-fire-watch)). A coolant

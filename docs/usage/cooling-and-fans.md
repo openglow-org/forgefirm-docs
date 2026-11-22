@@ -152,12 +152,13 @@ overheating loop. The banner says so.
 | Lid IR over a critical threshold | `FIRE`: motion stopped, laser locked, the controller stopped and started again, hold through the smoke clear and the cooldown; then `ACK`, with jogs allowed. |
 | Head accelerometer over an alert threshold | `BUMP`: hold, fire blocked; released after five quiet polls. |
 | Head accelerometer over the abort threshold | `CRASH`: motion stopped, laser locked, the controller stopped and started again, hold for the rest of the run session. |
+| The laser emits with no job armed to fire | `EMISSION`: motion stopped, laser locked, the controller stopped and started again; then `ACK` once the emission stops. |
 | A fan under its floor inside the spin-up grace | Nothing yet: the gate reads `grace`, and a job that waits for its fans does not fire. Once its fans have read their floors, a fan under its floor for three seconds holds it (`FANS`): fire blocked, hold, until every fan has read its floor for three seconds again. |
 | A fan under its floor for three seconds after the grace | `AIRFLOW`: motion stopped and the laser locked at once, fire blocked, hold, no resume this job (a resume under it is held again within a second; reset the job); fans held at run duty; the next job starts the gates fresh. |
 | Purge-air current absent at run duty | `AIRFLOW`, the same way. |
 | A gate setting at its off end (ceiling 60 °C, a fan floor 0) | No verdict from that gate; a run-start log line, `gates_off` in `/status`, and a standing panel banner. |
-| `FIRE`, `CRASH`, `FLAME`, `BUMP`, `AIRFLOW`, `CRITICAL`, or `SENSOR` stands | The button flashes red and a banner on the control panel says why. |
-| The cause of `FIRE`, `CRASH`, `AIRFLOW`, or `CRITICAL` has gone, or one of the verdicts above still stood when its job ended and has since cleared | `ACK`: fire blocked, the button still red, until you press **Acknowledge** on the control panel or the machine restarts ([The button flashes red](troubleshooting.md#the-button-flashes-red)). |
+| `FIRE`, `CRASH`, `EMISSION`, `FLAME`, `BUMP`, `AIRFLOW`, `CRITICAL`, or `SENSOR` stands | The button flashes red and a banner on the control panel says why. |
+| The cause of `FIRE`, `CRASH`, `EMISSION`, `AIRFLOW`, or `CRITICAL` has gone, or one of the verdicts above still stood when its job ended and has since cleared | `ACK`: fire blocked, the button still red, until you press **Acknowledge** on the control panel or the machine restarts ([The button flashes red](troubleshooting.md#the-button-flashes-red)). |
 | One of those clears on its own | A notice on the control panel; it blocks nothing. |
 | Job ends | 15 s smoke clear at run duty, then reduced airflow until the loop is under the resume gate. |
 | Controller stops reporting | Fire blocked at once, stand-down through cooldown. |
@@ -172,8 +173,8 @@ verdict gone stale) holds the job where it is. When the verdict clears, the job
 resumes by itself, unless the pause lasted long enough to disarm the laser:
 then the button breathes white, and your press resumes the job
 ([GRBL mode](grbl-mode.md#arming-the-button-press-is-part-of-every-job)).
-A fail-tier verdict (`FIRE`, `CRASH`, `AIRFLOW`, `CRITICAL`) stops the
-motion and locks the laser at once. `FIRE` and `CRASH` also restart the
+A fail-tier verdict (`FIRE`, `CRASH`, `EMISSION`, `AIRFLOW`, `CRITICAL`) stops the
+motion and locks the laser at once. `FIRE`, `CRASH` and `EMISSION` also restart the
 motion controller: home again before the next job. `AIRFLOW` and
 `CRITICAL` end the job with alarm 3 or alarm 17; after alarm 17, home
 again. A shorted coolant sensor while a job cuts, past its warm-up (`SENSOR`, "a short"), stops

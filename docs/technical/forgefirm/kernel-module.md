@@ -380,6 +380,7 @@ services daemon, cloud mode) are on
     |---state:               (RO) Current operating state
     |---step_freq:           (RW) Step frequency
     |---stop:                (WO) Controlled stop of running program (decelerate to idle)
+    |---stop_requests:       (RO) Stop requests (stop, halt, disable, dead-man close) since module load
     |---streaming:           (RW) Live-feed mode: end-of-data mid-run is an underrun, not completion
     |---underruns:           (RO) Streaming underruns since module load
     |---x_decay:             (RW) Enable/Disable X-Axis decay
@@ -508,7 +509,7 @@ host-tested
 ## /sys/glowforge/cnc
 
 The run-control attributes `free`, `halt`, `max_backtrack`, `resume`, `run`,
-`stop`, `streaming`, and `underruns` are described on
+`stop`, `stop_requests`, `streaming`, and `underruns` are described on
 [Pulse feeder contract](pulse-feeder-contract.md#run-control-attributes).
 
 ### button_latch

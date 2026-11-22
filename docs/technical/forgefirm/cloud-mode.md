@@ -369,7 +369,8 @@ buffered at once, not how long a job may be (below).
       piece. The client looks again just before a run start (for a park,
       at the shutdown alone), each backward run, each resume and
       each latch unlock inside a run: with the process going down, the
-      action canceled, or a fail-tier verdict, it writes none of
+      action canceled, a fail-tier verdict, or a stop request it did not
+      make (below), it writes none of
       them and the run ends, with the latch locked. Every pass reads the
       shutdown, so a run of an action accepted after the stop signal
       stops on it too. What that look cannot see is a stop that lands
@@ -531,23 +532,33 @@ buffered at once, not how long a job may be (below).
       park after it. A backward run whose end cannot be read fails the same
       way, with no unlock and no resume (a park may follow it), and with
       the play position unread before it none is asked for and the print
-      is canceled. A stop that ends a backward run at or past its waypoint,
-      as a whole run ends, is not seen: one that lands within a stop's
-      length before the waypoint or on the deceleration past it (about
-      140 ms of each backward run at the 10 kHz print tick and the
-      kernel's default ramp, about 300 ms at 28160 Hz), on the pause's or
-      the hold's own stop ramp (about 90 ms and 230 ms), or in the idle
-      gaps between that stop, the backward runs and the unlock (10 to 20 ms
-      each). Nor is one that lands while the print plays, up to one stop
-      ramp before the pause or the hold is taken (about 90 ms and 230 ms
-      more): its deceleration still plays, the client takes the pause as
-      usual, and its own stop changes nothing. In all, about 350 ms around
-      a pause at 10 kHz and about 0.8 s at 28160 Hz. The client then
-      unlocks as at any pause, which releases the script's lock, and the
-      next press resumes the print with the laser on, its lead sized on the
-      ground the run really covered, so with no gap in the cut. These spans
-      are computed from the ramp rule
-      ([`resume`](pulse-feeder-contract.md#resume)), not measured. Past
+      is canceled. A stop that leaves a backward run whole is seen by the
+      kernel's count of stop requests
+      ([`stop_requests`](pulse-feeder-contract.md#stop_requests)): the
+      client reads it as the print's arm begins (a print makes no stop of
+      its own between the arm and its run), counts its own stops (it reads
+      the count after each, taking a move of one request as its own), and
+      reads it
+      at every look before an unlock, a backward run, a resume or the run
+      start. A request it did not make (an init script's stop, the cooling
+      engine's, the supervisor's), wherever it landed (within a stop's
+      length of a backward run's waypoint or on its deceleration, on the
+      pause's or the hold's own stop ramp, on the print's deceleration from
+      a stop that landed just before the pause was taken, in an idle gap),
+      cancels the print at that look, with no unlock, no motion and no
+      park, and the script's lock stands. A count that cannot be read
+      cancels it the same way, and at the arm the print does not arm. A
+      stop another writer makes in the arm's cooling hold, the button wait
+      or the warm-up is in the count too: the look before the arm's unlock
+      (at the cooling hold's end, and for the press asked again when the
+      writer's lock spent the press) or the run start's cancels the print,
+      with no unlock. A print past the grace re-arms on a press with the
+      count its arm took, so a stop in that pause cancels it at the re-arm's
+      unlock. What is left is a stop and its lock that both land between
+      the client's last read and the write after it. A count that moves by
+      more than the client's own one request across its stop write holds
+      another writer's request too, and is kept as moved: the next look
+      cancels. Past
       4 GiB of payload the engine's 32-bit byte counter is unwrapped
       against the feeder's own count of what it wrote. A last update later
       than one whole interval relights in the last ramp interval: 96 % of
@@ -919,7 +930,14 @@ tests do between tests that do not home; a fresh boot, the homing tests, and
 the one real print report the values and get the hunt, because a print placed
 on a stale head position can run the gantry into a rail. The offline service
 has no hunt to skip and the emulator keeps its hunt, so the marker is ignored
-under either.
+under either. A cloud client that follows a controller of another kind gets
+the hunt whatever asked for the marker: forgectrl records the kind of every
+controller it spawns (`/run/forgefirm/last-controller`, written before the
+fork), and removes the marker before a cloud spawn whose last controller was
+not a cloud client, no record (the first spawn since the boot) included. So a
+switch to cloud mode from GRBL always hunts, whichever way it comes: a mode
+switch, the cloud wizard's, a daemon start with cloud mode saved, a standby's
+takeover.
 
 The three markers share one rule: under `/run`, so a reboot never comes up
 with one; read by the client that starts, and taken down by it, so a marker
@@ -935,6 +953,32 @@ latch unlocked, as in GRBL mode
 ([The grblHAL driver](grblhal-driver.md#the-armed-window)), and forgectrl
 relocks the latch on every transition out of a running client
 ([forgectrl](forgectrl.md)).
+
+While a print is armed the cooling engine's emission witness takes its
+armed report as the window it tolerates, so the client runs a witness of
+its own over that span: once a second, while the kernel is not running and
+from 3 s after it was last seen running (the sample window's lag behind a
+lit run and its deceleration), it reads `cnc/laser_on_sampled`, and a count
+above 0 (energy no run commanded: in the arm's waits, the button wait, the
+warm-up, a pause or a hold) locks the latch, writes a stop and cancels the
+print, with no unlock, resume or park after it. Three reads in a row that
+fail are met the same way. The print disarms (the latch locked, the engine
+told) as soon as its run is over, before the step accounting's settle and
+the feeder's stop, so the engine's own witness watches from there.
+
+The reporter thread reports to the engine once a second on its own timer.
+While a print is armed that timer reports only with a fresh heartbeat (3 s)
+from the client's control loop: every loop that runs while armed (the arm's
+verdict wait, the button wait, the warm-up, the run loop, its wait for a
+stop's ramp) beats on every pass. A control loop that hangs therefore goes
+silent to the engine, whose hung-controller dead-man stops the kernel and
+locks the latch 5 s after the last report
+([The cooling engine](cooling-engine.md#job-state-reports)). The reports the
+action thread makes itself (the arm, the disarm, a mode change) are sent
+whatever the heartbeat. One report is on the wire at a time, built and sent
+in one piece, so the engine never takes an older armed state after a newer
+one. A report that fails is logged once per streak with its HTTP status
+(403 for a refused secret), and the recovery once.
 
 ## The gfutilities library
 

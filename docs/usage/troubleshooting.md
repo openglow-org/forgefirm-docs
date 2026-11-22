@@ -37,8 +37,8 @@ until the retry clears the fault.
 ## The button flashes red
 
 Firing is blocked by something you need to look at: a flame, a bump or a
-crash, a fan, a coolant sensor or a lid IR sensor, or the critical coolant
-line. The banner at
+crash, laser light with no job armed, a fan, a coolant sensor or a lid IR
+sensor, or the critical coolant line. The banner at
 the top of the control panel says what and since when
 ([The control panel](control-panel.md#the-page)). A failed motion check
 flashes the button red too, with no banner: the Status tab's Controller
@@ -80,7 +80,7 @@ its reference, and the controller starts; nothing else to do.
 | "laser off (M5): the armed window closed - the next M3 or M4 asks for the button" | The machine sat idle past `laser_disarm_s` with the laser still switched on by the last job | Nothing; the next job asks for the button. |
 | Alarm 3, "the laser window closed while the job waited - job stopped; start it again" | A job stood still for longer than `laser_disarm_s` (a sender that stopped sending, a long dwell), disarmed itself, and then tried to cut | `$X`, then start the job again. A job that must stand still that long needs a longer `laser_disarm_s` ([Settings](settings.md)). |
 | Alarm 3 or alarm 17 mid-job with a cooling message (`AIRFLOW`, `CRITICAL`) | The cooling engine's fail tier ended the job: motion stopped, laser locked, job reset | Resolve the verdict ([Cooling and fans](cooling-and-fans.md)), press **Acknowledge** on the control panel, `$X`, home again after alarm 17, start again. |
-| The job ends and the motion controller restarts, with a cooling message (`FIRE`, `CRASH`, or `SENSOR` with "a short") | The cooling engine's fail tier stopped the motion, locked the laser and restarted the controller | Resolve the verdict ([Cooling and fans](cooling-and-fans.md)), press **Acknowledge** on the control panel, home again, start again. |
+| The job ends and the motion controller restarts, with a cooling message (`FIRE`, `CRASH`, `EMISSION`, or `SENSOR` with "a short") | The cooling engine's fail tier stopped the motion, locked the laser and restarted the controller | Resolve the verdict ([Cooling and fans](cooling-and-fans.md)), press **Acknowledge** on the control panel, home again, start again. |
 | The job pauses with a cooling message and resumes by itself | A pause-tier verdict held the job under the armed window and cleared | Nothing; the resume needs no press. |
 | The job stays held after the cooling message clears, and the button flashes red | The cause still stood when the window closed, so it waits for your **Acknowledge** ([The button flashes red](#the-button-flashes-red)) | Press **Acknowledge** on the control panel; the button then breathes white and a press resumes the job. A press or `~` before that is refused, and the job stays held. |
 | Alarm 2 before a move, after `$H` | The move would leave the bed; the limits are on after a home | Fix the job's origin or size; `^X` then `$X` clears the alarm ([Homing](homing.md)). |

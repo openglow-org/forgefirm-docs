@@ -486,6 +486,7 @@ never corrected the shift.
 | `FIRE` | The fire watch's fail tier: motion stopped, latch locked, the controller stopped and started again (the home is dropped), hold through the session's smoke and thermal phases. It ends when the engine is back at idle, or when a run session opens; `ACK` stands after it. |
 | `BUMP` | The crash watch's pause tier: hold, fire blocked; released once the head sits quiet. |
 | `CRASH` | The crash watch's fail tier: motion stopped, latch locked, the controller stopped and started again (the home is dropped), hold for the rest of the run session. |
+| `EMISSION` | The emission witness's fail tier ([The fire watch](#the-fire-watch)): the laser's gated output counted with no armed window in the last 3 s. Motion stopped and latch locked on every tick it stands, the controller stopped and started again (the home is dropped), fire blocked, hold. It ends when the witness reads no emission; `ACK` stands after it. |
 | `EXT` | An extension package's hold stands ([An extension's hold](#an-extensions-hold)): fire blocked, hold; released at the tick after the hold clears. The reason names the package and carries its words. |
 | `QUIET` | The quiet hold stands ([The quiet hold](#what-the-fans-do-and-when)): fire blocked, hold only while an armed window is open, motion free; released with the hold. |
 | `BUTTON` | The machine's button is reserved for a prompt that is not the armed window's job ([The reserved button](#the-reserved-button)): fire blocked, the armed window not acknowledged, hold only while it is open, motion free; released at the tick after the reservation ends. The reason says whose prompt it is. |
@@ -494,15 +495,20 @@ never corrected the shift.
 ### The engine's latch hold
 
 Where the engine locks the laser latch itself (the `FIRE`, `CRASH`,
-`AIRFLOW` and `CRITICAL` fail tiers and `SENSOR`'s on a short in a run, in the tick each rises and before its
-words, a silent controller, and emission sensed with no armed window)
+`AIRFLOW` and `CRITICAL` fail tiers, `SENSOR`'s on a short in a run, and
+`EMISSION`, in the tick each rises and before its words, and again on every
+tick each stands; a silent controller;
+and an emission count that cannot be read, once per stretch)
 it locks through its own holder, `cnc/laser_latch_cooling`. The kernel's
 rules for the two holders are on
 [Kernel module](kernel-module.md#laser_latch): the engine's lock locks the
 controller's hold too, and while the engine holds, every controller unlock
 is refused, so no arm and no relight can undo it. The writes are
-`cnc/stop`, then `cnc/laser_latch_cooling=1`, then `cnc/laser_latch=1`.
-The last changes nothing where the kernel has the cooling holder and is the
+`cnc/stop`, then `cnc/laser_latch_cooling=1`, then `cnc/laser_latch=1`
+(for `EMISSION` and an unreadable emission count, the two latch writes come
+first and `cnc/stop` after them). A `cnc/stop` the kernel refuses in its fault
+state is said once, below the highest severity.
+`cnc/laser_latch=1` changes nothing where the kernel has the cooling holder and is the
 lock that lands on a module without it; it comes after the engine's own, so
 a controller unlock that falls between the two is refused.
 
@@ -516,9 +522,11 @@ The engine holds while a reason it locked for stands:
   idle with no window, or the supervisor's stop begins), past the
   session's end (the `ACK` follows);
 - a silent controller, until a report is fresh again;
-- emission with no armed window, until the witness reads no emission.
+- `EMISSION`, until the witness reads no emission (the `ACK` that follows
+  blocks fire through the verdict).
 
-It writes the release on every tick on which no reason stands, before that
+It writes the release on every tick on which no reason stands, a
+diagnostic's included, before that
 tick's verdict is published. The kernel also sets the cooling holder at
 every final close of the pulse device (both holders hold after one), which
 can come at any time: at a daemon restart, or later, when an unmanaged
@@ -813,7 +821,7 @@ starts the print.
 
 Some of what blocks firing is the machine's own to wait out: the warm-up, a
 cold or a hot loop, an extension's hold. The rest needs a person to look:
-`FIRE`, `CRASH`, `FLAME`, `BUMP`, `AIRFLOW`, `CRITICAL`, and `SENSOR`. While
+`FIRE`, `CRASH`, `EMISSION`, `FLAME`, `BUMP`, `AIRFLOW`, `CRITICAL`, and `SENSOR`. While
 one of these is the verdict, the engine flashes the machine's button red,
 1 s on and 1 s off, and the panel says why. Red always means firing is
 blocked. `WARMUP`, `COLD`, `OVERTEMP`, `EXT`, and an open lid never light
@@ -831,7 +839,7 @@ The rest of the button's language is on
 [forgectrl](forgectrl.md#the-buttons-light).
 
 **The acknowledgment.** A failure of the fail tier (`FIRE`, `CRASH`,
-`AIRFLOW`, `CRITICAL`), or any failure on that list still standing when an
+`EMISSION`, `AIRFLOW`, `CRITICAL`), or any failure on that list still standing when an
 armed window closes (the job ended or was canceled, or the GRBL
 controller's grace closed the window during the pause) or when the engine
 returns to idle (a watch that stands down at the session's end, such as a
@@ -1090,8 +1098,8 @@ The web panel's **Setup** tab runs the cooling tool,
 The operator procedure is on [Diagnostics](../../usage/diagnostics.md);
 this section is the method.
 
-The tool takes the hardware over: the active controller is suspended for
-the duration, the engine stands aside, and the controller is restored on
+The tool takes the hardware over: the active controller is stopped first,
+then the engine stands aside for the duration, and the controller is restored on
 every exit path (completion, error, or Abort). The laser stays latched
 throughout. Progress, both coolant temperatures, and a scrolling log stream
 to the page while it runs.
@@ -1106,7 +1114,11 @@ the heater off, the pump on, and the fans at the idle duties, or at the
 over-temp cooling airflow when a gate rose in the tick the take landed in. The engine does not write a diagnostic's heater for
 it: a diagnostic that wants heat writes its duty again inside the kernel's
 lease ([Kernel module](kernel-module.md#heater_pwm)), so one that hangs
-loses its heat with the lease. Nothing is sensed under a diagnostic, so
+loses its heat with the lease. Under a diagnostic the emission witness and
+the hung-controller dead-man still run, and the engine's latch hold is
+kept and released as on any tick; `EMISSION` takes the verdict's name
+while it stands, and waits for its acknowledgment (`ACK`) once the witness
+reads none. Nothing else is sensed under a diagnostic, so
 the operator's attention stands as the last tick left it: a failure that
 waits for its acknowledgment keeps its red flash, put back over whatever
 the diagnostic's side wrote, and its verdict name `ACK`; a cause that was
@@ -1119,12 +1131,28 @@ The engine runs the physical-evidence witnesses at its 1 Hz tick.
 
 - **Emission evidence.** `cnc/laser_on_sampled` counts the last ~1 s
   window's emitting samples on the gated output of the hardware AND-gate:
-  evidence, not a commanded state. Emission with no armed window in the
-  last 3 s (the sample window's lag past a disarm) gets the hung-controller
-  treatment (`cnc/stop` and the engine's latch lock, repeated while the
-  evidence persists, the hold released once the witness reads none;
-  [The engine's latch hold](#the-engines-latch-hold)). The GRBL controller runs the same check in-process once a
-  second and alarms on it ([The grblHAL driver](grblhal-driver.md#faults)).
+  evidence, not a commanded state. A count above 0 with no armed window in
+  the last 3 s (the sample window's lag past a disarm) is `EMISSION`, a
+  fail tier: the engine's latch lock first and then `cnc/stop` (the light is
+  live, and the latch is what cuts it), written again on every tick the
+  count stands (an armed report meanwhile clears nothing and stops none of
+  those writes; on a tick the count cannot be read, the latch lock alone),
+  then the words, then the controller stopped
+  and started again through the supervisor, once (under a diagnostic,
+  where the supervisor holds the controller down, that starts nothing; with
+  no controller running it ends any respawn backoff). Fire is blocked
+  while it stands, and once the witness reads no emission the operator's
+  acknowledgment carries it (`ACK`, the red flash;
+  [The operator's attention](#the-operators-attention)). A count that
+  cannot be read three ticks in a row is named once; with no armed window
+  in the last 3 s it gets the latch lock and `cnc/stop` once per stretch,
+  and inside an armed window it is only named. It neither raises nor ends
+  `EMISSION`. The witness, with the armed report's time it judges by, and
+  the hung-controller dead-man run on every tick, a diagnostic's included
+  ([Diagnostics](#diagnostics)). The GRBL controller runs the same check
+  in-process once a second and alarms on it
+  ([The grblHAL driver](grblhal-driver.md#faults)); the cloud client runs
+  its own while a print is armed ([Cloud mode](cloud-mode.md)).
 - **Laser supply power-good** is watched during an armed window: when fewer
   than half of the last second's samples read good, the engine warns once per
   session. On a healthy supply the line is good in every sample, so the
@@ -1388,7 +1416,10 @@ mode=idle|run|cooldown & armed=0|1 [& model=density|analog]
   minutes with no live feeder), is the **hung-controller dead-man**: the
   engine itself writes `cnc/stop` and its latch lock
   ([The engine's latch hold](#the-engines-latch-hold); the supervisor safes
-  controller *deaths*, this covers *hangs*), and exhaust and intake
+  controller *deaths*, this covers *hangs*: the GRBL controller reports from
+  its protocol loop, and the cloud client's reporter reports on its own
+  timer while a print is armed only on a fresh heartbeat from the client's
+  control loop, [Cloud mode](cloud-mode.md)), and exhaust and intake
   never drop below cooldown duty while the kernel still reports a run in
   progress. A `cnc/state` that cannot be read counts as `running` for 5 s,
   then as not running, logged once: a module that has gone plays nothing,
@@ -1439,16 +1470,16 @@ plus rename) at ~1 Hz and on every verdict change:
   (`FANS`), grace or not, and `AIRFLOW` follows past the grace.
 - `verdict` is one of `OK`, `OVERTEMP`, `COLD`,
   `WARMUP`, `CRITICAL`, `SENSOR`, `AIRFLOW`, `FANS`, `FLAME`, `FIRE`, `BUMP`, `CRASH`,
-  `EXT`, `QUIET`, `BUTTON`, `ACK` ([What the verdicts do](#what-the-verdicts-do)). `hold=true` asks the
+  `EMISSION`, `EXT`, `QUIET`, `BUTTON`, `ACK` ([What the verdicts do](#what-the-verdicts-do)). `hold=true` asks the
   active controller for a feed hold, and for it again if the job is
   resumed under it; `resume_ok=true` signals recovery (auto-resume is the
   controller's call). `OVERTEMP`, `COLD`, `WARMUP`,
-  `SENSOR`, `FANS`, `FLAME`, `BUMP`, and `EXT` are pause tiers. `CRITICAL`, `AIRFLOW`, `CRASH`, and
-  `FIRE` are the fail tier: they hold for the rest of the run session and
-  never offer a resume in it; `CRITICAL`, `AIRFLOW`, and `CRASH` end with
+  `SENSOR`, `FANS`, `FLAME`, `BUMP`, and `EXT` are pause tiers. `CRITICAL`, `AIRFLOW`, `CRASH`,
+  `EMISSION` and `FIRE` are the fail tier: they never offer a resume in the run session; `CRITICAL`, `AIRFLOW`, and `CRASH` end with
   the session (the ceiling's pause tier keeps holding while the loop is
   hot), `FIRE` holds through the session's tail and ends when the engine is
-  back at idle or a run session opens, with `ACK` after it. `ACK` blocks fire until the
+  back at idle or a run session opens, with `ACK` after it, and `EMISSION`
+  ends when the witness reads no emission, with `ACK` after it. `ACK` blocks fire until the
   operator acknowledges the failure behind it and holds only inside an
   armed window ([The operator's attention](#the-operators-attention)).
   `QUIET` and `BUTTON` block fire while the quiet hold or the reservation
@@ -1478,7 +1509,7 @@ plus rename) at ~1 Hz and on every verdict change:
   client as its laser-off pause and retraced resume, bounded by
   `cloud_hold_max_s`); the
   verdict file is an input they must survive losing. The fail tiers do not
-  wait for it: their kernel writes land first. On `FIRE`, `CRASH` and a short's `SENSOR` the
+  wait for it: their kernel writes land first. On `FIRE`, `CRASH`, `EMISSION` and a short's `SENSOR` the
   supervisor then stops the controller and starts it again; on `AIRFLOW`
   and `CRITICAL` the controller takes the verdict on its own terms. The
   channel is not fast enough for

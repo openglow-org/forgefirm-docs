@@ -299,6 +299,21 @@ Read, ASCII, count
 
 Number of streaming underruns (see `streaming`) since module load.
 
+### stop_requests
+
+Read, ASCII, count
+
+Number of stop requests since module load, wrapping at 2^32: every write
+of `stop`, `halt` or `disable` that the command takes as a request (its
+text accepted), and the dead-man close's halt, from any writer, in every
+state, whether the request stopped anything or was refused (a `stop` in
+`fault`). A run's own end, a backward run's, a fault and an underrun are
+not requests and do not move it. It is read under the same lock the
+requests are counted under. A writer that counts its own requests tells
+another writer's stop from them by it, at idle and under a ramp too, where a
+stop changes nothing and leaves no other trace: the cloud client reads it at
+a print's arm and before every unlock ([Cloud mode](cloud-mode.md)).
+
 ### free
 
 Read, ASCII, bytes
@@ -453,4 +468,10 @@ on its next 200 ms tick, and the HV watchdog disarms the chain. Cloud mode
 preloads a job that fits the ring, so that ring does not drain on a feeder
 stall (a job longer than the ring is live-fed past it, and can); that
 residual is covered by the cooling engine's hung-controller dead-man
-([forgectrl](forgectrl.md#watchdog-scope)).
+([forgectrl](forgectrl.md#watchdog-scope)): while a print is armed the cloud
+client's reports carry its control loop's heartbeat, so a loop that hangs
+goes silent ([Cloud mode](cloud-mode.md)). A feeder whose producer stalls
+while its shipper keeps shipping (the grblHAL driver's two threads) never
+lets the ring drain either: the shipper sets FIRE only on slots the
+producer has covered, so the stretch past the producer ships dark
+([The grblHAL driver](grblhal-driver.md)).

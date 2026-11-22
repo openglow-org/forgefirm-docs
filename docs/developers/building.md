@@ -424,7 +424,7 @@ that `TEST_HOOKS` in `src/main.c`
 names are test hooks, honored only in a host-test run
 (`FORGECTRL_HOST_TEST=1`). Each moves a machine path (the module's sysfs
 tree and the lens hunt's, the switch device, the pulse device, the run
-directory, the dev-image marker, the boot's data record, the LED class, the
+directory, the cloud client's no-hunt marker, the dev-image marker, the boot's data record, the LED class, the
 iio devices, the Grbl port the daemon's streamers dial, the CPU counters),
 changes what the daemon reads or how it moves (a switch word file in place
 of the switch device, the lens hunt's step cadence), or stands in for a
