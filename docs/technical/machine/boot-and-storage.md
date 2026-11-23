@@ -75,7 +75,7 @@ The hostname is what the control panel's header shows, whatever cloud identity
 override is set, and none of the three can be rotated: a fuse is burned once.
 That is why ForgeFIRM's log export masks all three by default
 ([Logging](../forgefirm/logging.md)) and why reading them back through the
-panel needs the physical button held as well as a login.
+panel needs a press of the physical button as well as a login.
 
 ## U-Boot and the saved environment
 

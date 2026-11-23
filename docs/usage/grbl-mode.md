@@ -114,7 +114,7 @@ The mechanism behind each step is on
 
 A press with the lid open does not arm the machine, and neither would the
 hardware latch clear on it. The machine reserves the button for a prompt
-that asks for it (a dialog that needs the button held, a package's check on
+that asks for it (a dialog that needs a press of the button, a package's check on
 the Setup page, a package that asks the machine for a press), and its own
 prompts ask only once the controller has read that: a press made for such a
 prompt arms nothing, and the job ends in alarm 3; a job that starts while

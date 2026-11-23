@@ -69,8 +69,8 @@ is on [Acceptance](../../developers/acceptance.md).
    `mmcdev`, `mmchwpart`, `mmcpart`, `mmcroot`, read back. There is no
    variable-by-variable fallback, in the installer or in `ffboot`.
 5. The automatic path (the release updater) requires ForgeFIRM's
-   signature. A manual upload may be unsigned, installed only with the
-   machine's button held.
+   signature. A manual upload may be unsigned, installed only with a
+   press of the machine's button made for it.
 6. The image must fit the 200 MiB slot; the build fails past the size gate
    rather than producing an unflashable release.
 7. Boot selection refuses targets that fail the content probe (no kernel,
@@ -83,8 +83,8 @@ is on [Acceptance](../../developers/acceptance.md).
    unverified slot.
 9. **The version.** A release download is the release's tag (the archive's
    `meta-version` equals it) and newer than the installed version; a
-   reinstall or an older release takes `downgrade=1`, and its install the
-   machine's button held. A manual upload that is not newer says so, and
+   reinstall or an older release takes `downgrade=1`, and its install a
+   press of the machine's button made for it. A manual upload that is not newer says so, and
    installs on the same terms. Versions are compared parsed
    (`v<major>.<minor>.<patch>[-suffix]`): a suffix marks a prerelease of
    its number, the development archives' `v<release>-dev-<stamp>` and
@@ -340,29 +340,32 @@ dialog's consent is to that archive.
 | `POST /update/check` | Check the latest release now; answers as `GET /update/release` |
 | `POST /update/dismiss?version=<tag>` | Dismiss the alert for that release (an empty version undoes it) |
 | `POST /update/download` | Download the `.fw` to `/data`, newer than the installed version unless `downgrade=1`; `probe=1` fetches the release's acceptance record instead, which is refused and discarded |
-| `POST /update/apply` | Verify and apply to the inactive slot, verify the written slot; `sha256=` names the archive, `downgrade=1` and `confirm_unsigned=1` take the button held |
+| `POST /update/apply` | Verify and apply to the inactive slot, verify the written slot; `sha256=` names the archive, `downgrade=1` and `confirm_unsigned=1` take the press made for that install (`consent=`) |
 | `POST /update/upload` | Streamed multipart upload to `/data`; the answer names the archive's version, whether it is `newer`, its signature and its SHA-256 |
 | `GET /update/status` | The background job's state |
 | `POST /restore/factory` | Factory restore from the archive (md5 checked); `source=cloud` answers 501 until it ships |
-| `POST /restore/factory-return?confirm=1` | The setup's factory-return exit (below); the button held; `slot=a\|b` names the slot on a card boot |
+| `POST /restore/factory-return?confirm=1` | The setup's factory-return exit (below); the press made for it (`consent=`); `slot=a\|b` names the slot on a card boot |
 | `POST /system/reboot` | Reboot, 1 s after the answer; refused while a job runs (invariant 2) |
 
 Every state-changing call is behind forgectrl's auth layer (a login
 session, the panel token, and origin checks); unsigned and downgrade
-installs and the factory return additionally require the physical button
-held, and are refused while a job could take that press
+installs and the factory return additionally require a press of the
+physical button made for their own dialog (`consent=<id>`: an install's
+for its file, slot, archive and what it skips, the factory return's for
+its slot), and are refused while a job could take that press
 ([forgectrl](forgectrl.md#http-api)). `POST /update/apply` answers in this
 order: the `slot` and `file` parameters (400), a `sha256` that is not one
 (400), the staged archive (404), then, for an unsigned or downgrade install
-(`confirm_unsigned=1`, `downgrade=1`), the job (409), the button (403), the
-reservation (409) and a `sha256` (400), then the slot guards (409: the
-booted root slot, the slot selected for the next boot, a slot that is not
-the factory geometry), then the job's start (409 while a job runs on the
-machine). The job refuses, in this order: an archive that is not the one
-`sha256` named, one fwup cannot read, a download not signed with the
-release key, an archive not signed with it without `confirm_unsigned=1`,
-the product gate, a download whose version is not its release's tag, and
-an archive not newer than the installed version without `downgrade=1`.
+(`confirm_unsigned=1`, `downgrade=1`), the job (409), a `sha256` (400) and
+the press (403 before it is made, 409 for a consent that is not this
+install's), then the slot guards (409: the booted root slot, the slot
+selected for the next boot, a slot that is not the factory geometry), then
+the job's start (409 while a job runs on the machine). The job refuses, in
+this order: an archive that is not the one `sha256` named, one fwup cannot
+read, a download not signed with the release key, an archive not signed
+with it without `confirm_unsigned=1`, the product gate, a download whose
+version is not its release's tag, and an archive not newer than the
+installed version without `downgrade=1`.
 
 **The record in the log.** Every forgectrl start logs the version that
 runs, its slot, and its root device as the kernel command line names it
@@ -377,7 +380,7 @@ its export are on [Logging](logging.md).
 **The factory return.** Every screen of the first-run setup carries a
 footer link, "Go back to the factory firmware"
 ([Setup](../../usage/setup.md#go-back-to-the-factory-firmware)).
-With the machine's button held inside the page's reservation of it
+On a press of the machine's button made for the page's own dialog
 ([forgectrl](forgectrl.md#http-api)), `POST /restore/factory-return?confirm=1`
 runs: the factory firmware it boots may update itself over the other slot,
 which ends ForgeFIRM on the machine until a console reinstall. It restores
@@ -386,8 +389,9 @@ holds one; when that slot is already the next boot, the next boot is
 pointed back at the running slot before the restore. Booted from an SD
 card, the slot is the one holding the factory image, or the one the
 request names when neither does. Then it moves the boot selection and
-reboots 5 s after the job's end, for the button to be let go (U-Boot may read
-a button held at power-on as a request for the factory recovery). A job
+reboots 5 s after the job's end, so a press still held is let go first
+(U-Boot may read a button held at power-on as a request for the factory
+recovery). A job
 that starts during the restore or the selection keeps the machine: the
 return asks again before the restore, before the selection and after it,
 and stops with the next boot on the running slot. It runs as the update

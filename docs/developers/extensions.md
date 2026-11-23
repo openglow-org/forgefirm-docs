@@ -383,8 +383,8 @@ tools/ffx keygen me          # me.priv, which you keep to yourself, and me.pub
 
 A package signed with your key installs as **Community** on a machine
 whose owner added `me.pub` (the panel's **Keys you trust** card, with the
-machine's button held), and as **Unverified** everywhere else: the owner
-then holds the button to install it. An update must be signed with the
+machine's button pressed for it), and as **Unverified** everywhere else:
+the owner then presses the button for its install. An update must be signed with the
 key that signed the installed version. Keep the private key: a lost key is
 a package that cannot be updated, only removed and installed again.
 
@@ -406,7 +406,11 @@ connection after that, the login's included, is checked against the
 remembered fingerprint before anything is sent over it. Then it
 shows what the machine says the package is, and installs with what its
 tier takes: nothing more for Official, the typed phrase for Community, and
-the button held for Unverified. A grant is given only when it is named
+for Unverified a press of the machine's button, asked for as the panel's
+dialog asks for it (`install` registers the consent for the archive it
+uploaded and says when to press; the machine waits up to 120 s for it).
+The install names the digest the upload was answered for, so the machine
+installs that archive or nothing. A grant is given only when it is named
 with `--grant`. `logs` shows the extension host's log, a package's own
 lines with `--id`: everything a service prints is there.
 

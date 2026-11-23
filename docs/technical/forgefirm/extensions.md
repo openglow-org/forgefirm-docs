@@ -95,7 +95,7 @@ command that prepares the root, once nothing holds its lock and it is
 |---|---|---|
 | **Official** | The OpenGlow extension key in the image (`/etc/forgefirm/keys/ext/forgefirm-ext.pub`), a different key from the one that signs firmware | Nothing beyond the grants below |
 | **Community** | A key the owner added under `/data/forgefirm/ext/keys/`, or the author's key that the [signed index](#the-signed-index) endorses for that package's id | The operator's typed consent |
-| **Unverified** | Nobody this machine trusts: unsigned, or signed by a key it does not hold | The machine button held, as for unsigned firmware |
+| **Unverified** | Nobody this machine trusts: unsigned, or signed by a key it does not hold | A press of the machine button made for that install, as for unsigned firmware |
 
 The image's `/etc/forgefirm/keys/ext/forgefirm-ext.pub` is the key the
 catalog publishes as `keys/forgefirm-ext.pub`, and forgefirm's
@@ -698,7 +698,13 @@ vector, a package id is checked against the form of one before it is an
 argument, the actions are a closed list, and the child inherits none of
 forgectrl's descriptors (it holds the pulse device).
 
-`GET /ext/status` answers `enabled` (the master switch), `safe_mode`,
+`GET /ext/status` reads the status file at every request, and the host's
+`list` and `keys` (each a run of its command line), and keeps the two
+answers 3 s when both answered. Any other command forgectrl runs through
+the host (an install, a removal, a switch, a key) drops them, and a read
+made while one ran is not kept past its end, so a change made
+through forgectrl shows at the next request and one the host makes of its
+own within 3 s. It answers `enabled` (the master switch), `safe_mode`,
 `host` (the host's own status file with `running: true`, or `running:
 false` alone when no host is alive behind it), and `packages` (the host's
 `list`: id, version, tier, key, enabled, quarantined, grants, the hold's
@@ -732,23 +738,34 @@ Two requests. `POST /ext/upload` stages one archive (a second upload
 replaces it; `POST /ext/upload/discard` removes it) and asks the host what
 it is: the answer is the host's `inspect` (the tier, the manifest, what
 needs a grant, what is new against the installed version, whether it is a
-downgrade) with `consent` added. An archive the host will not take is
+downgrade, and `digest`, the BLAKE2b-256 of the payload the verified
+metadata names) with `consent` added. An archive the host will not take is
 refused in the host's words and not kept. `POST /ext/install` then names
-the grants and carries the consent, and forgectrl asks the host again what
-the staged file is, because the tier is never the request's to say:
+the grants and the digest of the archive the operator was shown, and
+carries the consent, and forgectrl asks the host again what the staged
+file is, because the tier is never the request's to say:
 
 | Tier | Installing takes |
 |---|---|
 | Official | The login |
 | Community | The login and the typed phrase `I UNDERSTAND` |
-| Unverified | The login and the machine's button held while the request is made, as for unsigned firmware; the phrase is no substitute |
+| Unverified | The login and a press of the machine's button made for this install's dialog, for this archive's digest, by the same session ([forgectrl](forgectrl.md#http-api)), as for unsigned firmware; the phrase is no substitute |
+
+The staging file is one for every session, so the install is of the
+archive that was shown or of nothing: forgectrl's own `inspect` must name
+the digest the install carries, and the host is given it (`--digest`) and
+refuses an archive whose payload is another, judged on the bytes it reads
+for the install. Another archive staged at any moment between the upload's
+answer and the host's read, by an upload or a catalog fetch, is refused
+with words that say to upload it again, and nothing is installed.
 
 forgectrl passes the host the consent it took (`--consent-community`,
-`--consent-unverified`) and the grants, each checked against the form of a
-capability name before it is an argument; which grants a package needs,
-and that no grant is given that it did not ask for, is the host's to
-enforce. The staged file goes with a successful install and stays after a
-refused one, for another try.
+`--consent-unverified`), the digest and the grants, each grant checked
+against the form of a capability name before it is an argument; which
+grants a package needs, and that no grant is given that it did not ask
+for, is the host's to enforce. The grants are the request's own: two
+installs never share them. The staged file goes with a successful install
+and stays after a refused one, for another try.
 
 ### The catalog
 
@@ -787,10 +804,13 @@ and none of them refuses while extensions are off.
 A package is judged by who signed it: the OpenGlow extension key makes it
 official, a key under `<root>/keys/*.pub` makes it community, and anything
 else is unverified. Those keys are the owner's, and the trust anchor is
-theirs to replace, so `POST /ext/key` takes one only with the machine's
-button held, the way unsigned firmware is installed, and refuses it, as
-`POST /ext/install` does, while a job could take that press
-([forgectrl](forgectrl.md#http-api)). The key itself is
+theirs to replace, so `POST /ext/key` takes one only on a press of the
+machine's button made for that key's own dialog (its name and its text,
+by the same session), the way unsigned firmware is installed, and
+refuses it, as `POST /ext/install` does, under a lease, on a machine that
+is not idle, and while a job could take that press
+([forgectrl](forgectrl.md#http-api)). The log names every key added, its
+id and the peer that added it. The key itself is
 written to a file and handed to the host as a path, never as an argument,
 and the host parses it as an Ed25519 public key (fwup's base64, or 32 raw
 bytes) before it lands: what cannot be read as a key never becomes a trust
@@ -948,7 +968,11 @@ loads when the panel does, whatever tab it opens on, and keeps running on
 every tab until the panel is closed, the package is turned off, or
 extensions are. Whether a package holds it is read from its `effective`
 list, the machine's word, never the manifest's. While any page runs, the
-panel asks for `GET /ext/status` every 5 s. A browser may slow a page it is
+panel asks for `GET /ext/status` every 5 s: not while the browser tab is
+hidden, unless a `ui.background` page runs, and at once when the tab shows
+again; after an answer that failed it skips the next tick, after two the
+next three, then seven, then eleven (a minute apart at most), until one
+answers. A browser may slow a page it is
 not showing: Chrome runs a hidden frame's timers about once a second, and
 what the page draws is not seen until the tab is.
 
@@ -1599,7 +1623,7 @@ error with exit 2. `key-add <name> -` reads the key from standard input.
 | Command | Does |
 |---|---|
 | `inspect <file.ffx>` | Everything an install checks short of consent and grants, with nothing left behind: the tier, the manifest, what needs a grant, what is new against the installed version, whether it is a downgrade |
-| `install <file.ffx> [--grant <capability>]... [--consent-community] [--consent-unverified]` | Installs, or refuses in words |
+| `install <file.ffx> [--grant <capability>]... [--consent-community] [--consent-unverified] [--digest <hex>]` | Installs, or refuses in words; with `--digest`, only the archive whose digest that is |
 | `list` | What is installed, with what the kept index says was withdrawn of each |
 | `check [<id>]` | The integrity check |
 | `remove <id> [--keep-data]` | Removes the package and, unless told otherwise, its data |

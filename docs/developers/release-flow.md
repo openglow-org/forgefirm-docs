@@ -241,7 +241,7 @@ step prints the tag pushes for the checkouts it ran with.
 | Variable | Step | Meaning |
 |---|---|---|
 | `RELEASE_STAGING_DIR` | both | The directory for the staged release assets. Default: `<repo>/release-staging`. |
-| `FORGEFIRM_ACCEPTANCE_SKIP` | staging | `1` bypasses the acceptance gate. The script prints a loud warning, attaches `NO-ACCEPTANCE.txt` in place of the acceptance artifact, and marks the release a prerelease, and the sign step signs `forgefirm.fw` with the dev key, which no machine trusts, so it installs only with the machine button held. `--publish` refuses it. Never the default. |
+| `FORGEFIRM_ACCEPTANCE_SKIP` | staging | `1` bypasses the acceptance gate. The script prints a loud warning, attaches `NO-ACCEPTANCE.txt` in place of the acceptance artifact, and marks the release a prerelease, and the sign step signs `forgefirm.fw` with the dev key, which no machine trusts, so it installs only on a press of the machine's button made for it. `--publish` refuses it. Never the default. |
 | `FORGEFIRM_SOURCE_SKIP` | staging | `1` builds the release without the source bundle. The licenses of the software in the image make source necessary, so this is never the default, and `--publish` refuses it. |
 | `FORGEFIRM_DOCS_DIR` | both | The `forgefirm-docs` checkout: the staging run tags it with this release, and the sign step checks that tag. Default: the sibling checkout. |
 | `FORGEFIRM_DOCS_SKIP` | staging | `1` releases without tagging the documentation. Never the default. |
@@ -455,7 +455,7 @@ and logs there, starting from a finished setup, while the archive for a slot
 keeps the eMMC's `/data` ([The bench](bench.md#the-sd-card)).
 `forgefirm-dev.fw` is signed with the dev key,
 which no machine trusts, so the control panel installs it only with the
-machine button held. The dev image lets root log in over SSH with no
+machine button pressed for it. The dev image lets root log in over SSH with no
 password and takes changes with the panel token alone, and its pages carry
 a red DEVELOPMENT IMAGE bar
 ([The control panel](../usage/control-panel.md#the-page)).

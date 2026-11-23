@@ -206,21 +206,20 @@ a machine without an account: the token alone writes nothing there, the
 account step included, and the refusal says to hold the machine's button
 through a restart, which resets the account.
 
-Six routes additionally take the physical button
-held: an unsigned or downgrade firmware install (`POST /update/apply` with
+Six routes additionally take a press of the physical button made for
+them: an unsigned or downgrade firmware install (`POST /update/apply` with
 `confirm_unsigned=1` or `downgrade=1`), `POST /system/reset`,
-`POST /restore/factory-return`, `POST /ext/key`, `POST /ext/install`, and
-`GET /fuse-identity`. A refused install answers 403 with
-`"button": "not held"`, as a refused reset and a refused factory return do.
-A job would take the hold as its own press, so each of the six is refused with
-409 before the button is read: "a job waits for the button press: cancel
-it first" while the running controller's last report says it is armed
-or the GRBL controller waits for the press, "a job is in progress (the
-controller reports it running or paused)" while that report says mode
-`run` (a cloud print paused past its grace, its window closed, among them:
-a press would re-arm it; a GRBL controller also reports `run` while its
-coolant output is on, so an M8 a Grbl sender leaves on at idle refuses
-these routes until an M9 or a restart of the controller), "a job is running or paused: finish
+`POST /restore/factory-return`, `POST /ext/key`, `POST /ext/install` of a
+package nobody the machine trusts signed, and `GET /fuse-identity`. A job
+would take the press as its own, so each of the six is refused with 409
+before any press is taken: "a job waits for the button press: cancel it
+first" while the running controller's last report says it is armed or the
+GRBL controller waits for the press, "a job is in progress (the controller
+reports it running or paused)" while that report says mode `run` (a cloud
+print paused past its grace, its window closed, among them: a press would
+re-arm it; a GRBL controller also reports `run` while its coolant output
+is on, so an M8 a Grbl sender leaves on at idle refuses these routes until
+an M9 or a restart of the controller), "a job is running or paused: finish
 or cancel it first" while the GRBL controller's state is `Run` or `Hold`
 (`job_takes_button` in `main.c`), and "the GRBL controller's state cannot
 be read, so a job could be waiting for the button press" while a live GRBL
@@ -234,20 +233,77 @@ switch, or a power cycle; a restart from the panel is refused meanwhile. A
 report that passed its check as its controller was stopped stores
 nothing.
 The firmware installs, the reset and the factory return ask more before
-the button: the kernel idle, no Grbl sender connected, and no restart
+the press: the kernel idle, no Grbl sender connected, and no restart
 already scheduled ("the machine is restarting": a reboot, the reset or the
 factory return scheduled one); the reboot route and the reset hold the
 machine's lease from that check to the reboot's schedule, as the factory
-return's job does, so no update job starts in between. The button counts
-only inside the control panel's own reservation of it: the panel's hold
-dialog takes
-`POST /button/reserve?on=1` when it opens and renews it every second, and
-asks for the press only once the answer says `ready`
-([The reserved button](cooling-engine.md#the-reserved-button)). A button
-held outside that reservation is refused with 409, after the button is read;
-a package's install takes it as no consent and goes on without it, so a
-package that needs none installs and an unverified one is refused in its
-own words.
+return's job does, so no update job starts in between. The press the
+reset takes is its consent's, used once: a firmware install that names
+the reset's consent is refused, whether the reset's reboot is pending or
+not.
+
+The press is the panel's consent (`btnres.c`): one press for one guarded
+action, of one session, for one thing. The button's level when a request
+arrives is never a consent.
+
+- **The dialog registers it.** The panel's hold dialog, and the setup
+  page's way back to the factory firmware, take
+  `POST /button/reserve?on=1` when they open, under a name of their own
+  (`id`), with what the press is for (`for`: `install`, `key`, `firmware`,
+  `factory`, `fuse`, `reset`) and what exactly, from the parameters the
+  action will carry: an install the digest of the archive it was shown
+  (`digest`), a key its `name` and `key`, a firmware install its `file`,
+  `slot`, the archive's `sha256` and what it skips (`confirm_unsigned`,
+  `downgrade`), the factory return its `slot`; the fuse view and the reset
+  are bound to their kind alone. It renews it every second while it
+  stands, and `on=0` ends it when it closes. The consent belongs to the
+  asking session, or, for a client with no session, to the address it
+  comes from.
+- **One stands at a time.** A consent registered while another holder's
+  stands refuses both, and the log names the two; the same holder's next
+  dialog replaces its own. A consent's name is never registered again once
+  it has ended, so a renewal on its way when the dialog closed opens
+  nothing. A package's ask for a press that stands when a consent is
+  registered ends, and its reservation stands 5 s more: a press made for
+  the package's prompt in that time is nobody's.
+- **Its press.** A consent comes in force once its reservation has stood
+  1 s in the published verdict and it has stood 1 s itself, with no other
+  prompt's reservation beside it (another consent's press, 5 s after it,
+  among them) and nobody else waiting on the button (a job that waits for
+  its press, runs or is paused, or that the running controller reports in
+  progress; this daemon's own wait for the Setup page's press; the
+  machine's lease in anybody's hands). The press counts from a release
+  read once it is in force: the button is read every 40 ms, and a press is
+  two readings down in a row, so a press of 0.25 s counts and a button held
+  down from before does not. Who else waits is asked again at the press; a
+  press somebody else takes is not the consent's. The answer says `ready`
+  while the next press is the consent's, and `pressed` once the daemon has
+  read it. The press is the consent's whoever makes it: a press made with no
+  dialog of one's own, while another session's consent is in force, is that
+  consent's press.
+- **The action takes it once.** The request names its consent
+  (`consent=<id>`) and takes the press for the same kind, subject and
+  holder: 403 while the consent stands with no press yet (the reset, the
+  firmware installs and the factory return answer `"button": "not pressed"`,
+  on which the panel's dialog stays open), 403 with no consent named for
+  the fuse view, the reset, the firmware installs and the factory return (an
+  install with none goes on without the press, and one that needs it is
+  refused with 409 in its own words; a key with none is refused with 409),
+  409 for one that is not
+  standing or has ended, and 409 for one given for another kind, subject or
+  holder, which ends it and is logged with the peer. A press taken, or a
+  refusal that ends the consent, needs a new consent and a new press.
+- **It ends** when its dialog closes, 10 s after its last renewal, 120 s
+  after it was registered however often it is renewed, and when the button
+  cannot be read. Its reservation stands 5 s after a press, whatever ends
+  the consent then, so a second press made for the dialog arms no job and
+  is no other consent's.
+
+While a consent's reservation stands, a press is off the event stream
+([The event stream](#the-event-stream)), no package is told of it, and the
+Setup page's ask for its press is refused; a consent registered while the
+Setup page's wait is in force leaves the next press to nobody, and one
+registered before then ends that wait, unpressed, and takes the press.
 A client with no browser and
 no session uses a scoped token ([below](#scoped-tokens)).
 
@@ -305,24 +361,24 @@ costs one bounded error, never a pinned thread.
 | `POST /cool/notices/dismiss?upto=<seq>` | Removes the notices of faults that cleared on their own, up to and including `seq`; every one when `upto` is left out |
 | `GET /cool/flow` | The coolant flow watch ([The cooling engine](cooling-engine.md#coolant-flow)): `watch` (`wait`, `rest`, `hold`, `suspended`, `off`), `halted` (stopped until forgectrl restarts), `why` (what keeps it from holding: the engine's reason for taking the heater, "the cooling engine stopped ticking", "the sampler gives no readings", or the halt), the hold's `duty` (the duty commanded, 0 while the readings are lost) and `duty_10s` and the idle reference `ref` in percent, the fall detector's `fall` (a share; null while it is blind), `rest_c`, and the settings in force: `hold_c`, `duty_min`, `duty_max` |
 | `POST /cool/quiet?on=1` or `=0`, with `pump=1` | The quiet hold for a listening to the head accelerometer (the bench tools; the setup finder uses the same hold inside the daemon): every fan off, and with `pump=1` the coolant pump and the TEC too, the machine silent. Taken only from an idle machine (409 "machine is not idle") in the engine's idle phase with no diagnostic running (from the diagnostic's start), so it never stands over a run session's duties, a smoke clear, a cooldown, or over-temp's cooling airflow: never while a run session is open, a warm-up and a run included (409 "a run session is open"), nor while over-temp's cooling airflow stands (409 "the coolant is over its temperature limit and the fans are cooling it: try again once it has cooled"), nor in a smoke clear, a cooldown or a diagnostic, with or without `pump=1` (409 "the cooling engine is not idle (a job's smoke clear, its cooldown, or a diagnostic): the fans stay on"); while it stands the verdict blocks fire (`QUIET`); the engine releases it itself when a run session opens, when the coolant crosses its ceiling, or 600 s after the request ([Cooling engine](cooling-engine.md#what-the-fans-do-and-when)) |
-| `POST /button/reserve?on=1` or `=0`, `id=<name>` | The machine's button reserved for one hold dialog that asks for it ([The reserved button](cooling-engine.md#the-reserved-button)), under the caller's own name (`id`, 1 to 32 of letters, digits, `-` and `_`). Each `on=1` opens or renews that one for 10 s; `on=0` ends that one and no other. Answers `{"reserved", "ready", "waits"}`: `ready` once the reservation has stood in the published verdict for 1 s with no job that would take the press; `waits` the words of the job that would. 400 for an `on` or an `id` with no such form, 409 when every slot is taken, and 409 for a request that names a package (`pkg`): a package's page reserves nothing |
+| `POST /button/reserve?on=1` or `=0`, `id=<name>`, `for=<kind>` and its subject | The panel's consent ([above](#http-api)): the machine's button reserved for one hold dialog that asks for it ([The reserved button](cooling-engine.md#the-reserved-button)), under the caller's own name (`id`, 1 to 32 of letters, digits, `-` and `_`), for what its press is for (`for` and its subject: `digest` for `install`, `name` and `key` for `key`, `file`, `slot`, `sha256`, `confirm_unsigned` and `downgrade` for `firmware`, `slot` for `factory`, none for `fuse` and `reset`). Each `on=1` registers or renews that one for 10 s; `on=0` ends that one and no other. Answers `{"reserved", "ready", "pressed", "waits"}`: `ready` while the next press is the consent's, `pressed` once the daemon has read it, `waits` who else waits on the button. 400 for an `on`, an `id`, a kind or a subject with no such form; 409 for a consent that has ended, one renewed for another kind, subject or holder (it ends), another holder's consent standing (both end), when every slot is taken, and for a request that names a package (`pkg`): a package's page reserves nothing |
 | `POST /button/ask?id=<package>`, with `end=1` | A package's ask for a press of the button, carried by the extension host in the package's name ([A package asks for a press](cooling-engine.md#a-package-asks-for-a-press)); the host's credential alone (403 for any other caller). Answers `{"state"}`: `waiting`, `ready`, `pressed` (once), or `ended` for `end=1`. 409 with who holds the button while anybody else waits on it, 400 for an `id` that is no package id |
 | `POST /diag/aa-offset-calibrate`, `POST /diag/abort`, `GET /diag/status` | The diagnostics runner ([Diagnostics](../../usage/diagnostics.md)) |
-| `GET /fuse-identity` | The machine's fuse identity ([Control panel](../../usage/control-panel.md#access)), with the machine's button held; 409 while a job could take the press, and for a button held outside the panel's reservation ([above](#http-api)) |
+| `GET /fuse-identity?consent=<id>` | The machine's fuse identity ([Control panel](../../usage/control-panel.md#access)), on a press of the machine's button made for its own dialog's consent ([above](#http-api)); 409 while a job could take the press |
 | `GET /grbl/settings` | The controller's `$$` view, verbatim; 404 with no live controller |
 | `POST /curve/record`, `GET /curve/status`, `POST /curve/stop`, `GET /curve/ladder.gcode` | The dose-curve recorder ([below](#the-dose-curve-recorder)) |
 | `GET /extensions` | The built-in extensions ([below](#built-in-extensions)): what each provides, whether it is on, and which of its providers is selected. Read-only class |
 | `GET /tokens`, `POST /tokens` (`name`, `caps`), `POST /tokens/revoke` (`id`) | Scoped tokens ([below](#scoped-tokens)): the list, a new token (answered once, as `{"id", "token"}`), a revoke. Write class; no scoped token reaches them |
 | `GET /ext/status`, `POST /ext/package` (`id`, `action`) | Extension packages ([the operator's door](extensions.md#the-operators-door)): what is installed and how the extension host is doing, and one action on one package (`enable`, `disable`, `remove`, `remove-keep-data`, `hold-required`, `hold-advisory`), answered with the new status. `disable` and the two removals end the package's ask for a press and refuse its next ones from the request on: while the host is asked, and, once the host has taken the action, until `enable` or a new install through these routes; a host that refuses or does not answer lifts that refusal, and the error then ends "the package is still on" (409) or "the package may still be on" (502); a package turned on again by the host's command line stays refused until it is turned off and on here ([A package asks for a press](cooling-engine.md#a-package-asks-for-a-press)). The logged-in operator's and no scoped token's; taken at any time, a job included. `400` for an id or an action that has no such form, `409` with the host's own words when the host refuses, `502` when the host cannot be asked. |
-| `POST /ext/upload` (multipart file), `POST /ext/install` (`grants`, `phrase`), `POST /ext/upload/discard` | Installing a package ([the operator's door](extensions.md#installing-through-the-panel)): the upload stages one archive (32 MiB at most) and answers with the extension host's `inspect` of it and the `consent` its tier takes (`login`, `typed`, `button`); the install names the capabilities the operator grants, as a comma-separated list, and carries the consent. The machine idle and no lease in the way, as for a firmware upload. `400` for an archive the host will not take (it is not kept), for grants that have not the form of capability names, and for a missing phrase; `409` for the host's refusal, for a button that is not held or is held outside the panel's reservation, for a job that could take the press (whatever the package's tier, [above](#http-api)), and with nothing staged. |
+| `POST /ext/upload` (multipart file), `POST /ext/install` (`grants`, `phrase`, `digest`, `consent`), `POST /ext/upload/discard` | Installing a package ([the operator's door](extensions.md#installing-through-the-panel)): the upload stages one archive (32 MiB at most) and answers with the extension host's `inspect` of it, its `digest`, and the `consent` its tier takes (`login`, `typed`, `button`); the install names the capabilities the operator grants, as a comma-separated list, the digest of the archive it was shown, and the consent (for `button`, its dialog's consent, [above](#http-api)). It installs that archive or nothing. The machine idle and no lease in the way, as for a firmware upload. `400` for an archive the host will not take (it is not kept), for grants that have not the form of capability names, for a digest that is not 64 hex digits, and for a missing phrase; `409` for a staged archive that is not the one shown ("upload it again"), for the host's refusal, for a press not made for this install, for a job that could take the press (whatever the package's tier, [above](#http-api)), and with nothing staged. The log names each install's package, version, digest and peer. |
 | `GET /ext/catalog`, `POST /ext/catalog/refresh`, `POST /ext/catalog/get` (`id`) | The catalog ([the operator's door](extensions.md#the-catalog)): the signed index the extension host keeps, judged against this firmware, a fresh one fetched and verified, and the version of one listed package that the host offers fetched into the staging file, held to the size and SHA-256 the index names, and answered with the host's `inspect` as an upload is. Only these reach the network, and only when the operator asks. `502` when a fetch fails, `409` for the host's refusal, for bytes that are not the listed archive, for a package with no version this firmware runs, and with no index kept, `404` for an id the index does not list. |
-| `POST /ext/key` (`name`, `key`), `POST /ext/key/remove` (`name`) | The owner's keys ([the operator's door](extensions.md#the-owners-keys)): a key is added only with the machine's button held, as unsigned firmware is installed, and it is written through the extension host, which parses it before it lands. `400` for a name or a key with no such form, `409` for a button that is not held or is held outside the panel's reservation, for a job that could take the press ([above](#http-api)), and for the host's refusal. Both answer with the new status. |
+| `POST /ext/key` (`name`, `key`, `consent`), `POST /ext/key/remove` (`name`) | The owner's keys ([the operator's door](extensions.md#the-owners-keys)): a key is added only on a press of the machine's button made for its own dialog's consent ([above](#http-api)), as unsigned firmware is installed, with the machine idle and no lease in the way, and it is written through the extension host, which parses it before it lands. `400` for a name or a key with no such form, `409` under a lease, on a machine that is not idle, for a press not made for this key, for a job that could take the press ([above](#http-api)), and for the host's refusal. The log names each key added, its id and the peer. Both answer with the new status. |
 | `POST /job`, `GET /job`, `POST /job/abort` | The job runner ([below](#the-job-runner)): a G-code program run with the daemon as the machine's one sender |
 | `GET /logs`, `GET /logs/tail`, `POST /logs/export` | The logging tree ([Logging](logging.md)) |
 | `GET /cam/stream`, `GET /cam/snapshot`, `GET /cam/status`, `GET /cam/h264`, the mjpg-streamer aliases | The camera service ([Video pipeline](video-pipeline.md)). `background=1` on a snapshot marks a capture nobody is waiting for: it is refused with 409 while a stream has a client, because a snapshot borrows the mux and stutters a running stream, and refused with 409 while a job is armed, because a capture costs kernel-side work beside the step stream that a thread priority does not cover. An operator's own snapshot is unmarked and still wins. `fps` (1 to 15) paces one stream viewer and `lamp` (0 to 1023) lights the camera while streams watch. A request with the panel's credential or the extension host's is a local viewer, which has the head camera with the lid open ([the privacy gate](video-pipeline.md#the-privacy-gate)) |
 | `GET /slots`, `POST /boot`, `GET /update/release`, `POST /update/check`, `POST /update/dismiss`, `POST /update/download`, `POST /update/apply`, `POST /update/upload`, `GET /update/status`, `POST /restore/factory`, `POST /restore/factory-return?confirm=1`, `POST /system/reboot` | The update manager ([Install and update](install-and-update.md#the-update-manager)) |
 | `GET /system/ssh`, `POST /system/ssh?enable=0` or `=1` | SSH state, and the switch that turns it on until the next reboot; off at every boot, kept on by a development image |
-| `POST /system/reset?confirm=1` | Every setting back to a fresh install: with the machine button held, an idle machine, no lease and no update job, it leaves `reset-requested` in `/data/forgefirm` and reboots; the boot step `forgefirm-data` carries it out ([Image and BSP](image-and-bsp.md#the-read-only-root-filesystem)); what the operator keeps and loses is on [The control panel](../../usage/control-panel.md#system). The 409 refusals are answered before the button is asked for, in this order: a lease, a machine that is not idle, a job that could take the press ([above](#http-api); the panel says so for a job that waits for the press before it asks for the hold), an update job, and a next boot set to another slot than the one booted, "the next boot is set to the other slot: set it back to this one first", since the request is the next boot's to carry out. That rule holds for every boot, a boot from the SD card included, and an inventory (`ffboot -l`) that names no booted slot refuses, "the next boot cannot be read". Then the button: 403 without it held, the answer carrying `"button": "not held"`, on which the panel's dialog stays open, and 409 for a button held outside the panel's reservation of it ([above](#http-api)). At every start forgectrl withdraws a request that no boot carried out and logs `update: a reset of every setting was requested and not carried out at this boot; the request is withdrawn`; one it cannot withdraw (a read-only data folder) is logged as an error, `... and it cannot be withdrawn (<error>): a later boot of this data folder carries it out` |
+| `POST /system/reset?confirm=1&consent=<id>` | Every setting back to a fresh install: on a press of the machine button made for its own dialog's consent ([above](#http-api)), an idle machine, no lease and no update job, it leaves `reset-requested` in `/data/forgefirm` and reboots; the boot step `forgefirm-data` carries it out ([Image and BSP](image-and-bsp.md#the-read-only-root-filesystem)); what the operator keeps and loses is on [The control panel](../../usage/control-panel.md#system). The 409 refusals are answered before any press is taken, in this order: a lease, a machine that is not idle, a job that could take the press ([above](#http-api); the panel says so for a job that waits for the press before it asks for the press), an update job, and a next boot set to another slot than the one booted, "the next boot is set to the other slot: set it back to this one first", since the request is the next boot's to carry out. That rule holds for every boot, a boot from the SD card included, and an inventory (`ffboot -l`) that names no booted slot refuses, "the next boot cannot be read". Then the press: 403 with none made for its consent yet, the answer carrying `"button": "not pressed"`, on which the panel's dialog stays open, and 409 for a consent that is not this reset's ([above](#http-api)). At every start forgectrl withdraws a request that no boot carried out and logs `update: a reset of every setting was requested and not carried out at this boot; the request is withdrawn`; one it cannot withdraw (a read-only data folder) is logged as an error, `... and it cannot be withdrawn (<error>): a later boot of this data folder carries it out` |
 | `GET /system/camera-key`, `POST /system/camera-key?rotate=1` | The per-machine camera key (`/data/forgefirm/camera.key`, 128 bits) with the stream and snapshot URLs that carry it, and its rotation. A valid key, as the `key` query parameter or the `X-ForgeFIRM-Camera-Key` header, authorizes any read-only route on either listener, origin checks included, and never a write |
 
 Settings persist in `/data/forgefirm/forgefirm.conf`, shared with the grblHAL
@@ -958,7 +1014,7 @@ every 5 s.
 | `homing.started`, `homing.completed`, `homing.failed` | `source`, `axes` on completed | A homing session starts and ends. A manual home has no session, so it is a `homing.completed` alone |
 | `motors.released`, `motors.energized` | | The X and Y motor release and its end |
 | `lease.changed` | `owner`, or `null` | The machine lease's innermost holder changes ([The machine lease](#the-machine-lease)) |
-| `button` | `pressed` | Not on the extension host's stream: no package is told of the button ([A package asks for a press](cooling-engine.md#a-package-asks-for-a-press)). The button is pressed or let go, and nothing else is waiting for it: not while a job arms or runs, not under the machine lease (a wizard, a diagnostic), not while this daemon waits for a press itself (the setup's, an install's), and not while a live GRBL controller's state is not known ([Controller state reports](#controller-state-reports)). The button is looked at 25 times a second, so a short press is not lost |
+| `button` | `pressed` | Not on the extension host's stream: no package is told of the button ([A package asks for a press](cooling-engine.md#a-package-asks-for-a-press)). The button is pressed or let go, and nothing else is waiting for it: not while a job arms or runs, not under the machine lease (a wizard, a diagnostic), not while this daemon waits for a press itself (the setup's) or a consent of the panel's reserves the button, 5 s after its press included ([above](#http-api)), and not while a live GRBL controller's state is not known ([Controller state reports](#controller-state-reports)). The button is looked at 25 times a second, so a short press is not lost |
 | `update.available` | `version` | The release check finds a release newer than the installed version, or one newer yet |
 | `setup.flag` | `gate_open`, `reason` | The setup's gate on the controllers opens or closes; `reason` is the gate's `why` while it is closed |
 | `telemetry.tick` | `phase`, `verdict`, `fire_ok`, `down_c`, `up_c`, `state`, `lid` | Every 10 s: what the daemon already holds (the cooling engine's last word, the controller's state, the lid), with no sensor read of its own |
@@ -1035,7 +1091,7 @@ atomically on change from the controller's protocol thread:
   known that way could be hiding a job that waits for the press, runs, or
   is paused, or a connected sender, so it refuses a run of the daemon's own
   (the job runner and the Switches check), refuses every route that takes
-  the button held ([above](#http-api)), and keeps the button off the event
+  a press of the button ([above](#http-api)), and keeps the button off the event
   stream ([The event stream](#the-event-stream)).
 
 Position stays out of these files by design: it changes per segment and is

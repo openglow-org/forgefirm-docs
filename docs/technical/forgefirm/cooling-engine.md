@@ -615,9 +615,12 @@ that waits for its press, or is held inside its armed window, takes any
 press as its own, whoever asked for it. So a prompt that asks for the button
 reserves it first, for as long as it stands (`btnres.c`):
 
-- **The panel's hold dialog** (the reset, an unsigned firmware install, a
-  new signing key, an unverified package's install, the fuse identity),
-  from the moment it opens until it closes, renewed every second;
+- **The panel's hold dialog** (the reset, an unsigned or older firmware
+  install, a new signing key, an unverified package's install, the fuse
+  identity, the Setup page's way back to the factory firmware),
+  the reservation of its consent ([forgectrl](forgectrl.md#http-api)),
+  from the moment it opens until it closes, renewed every second, and for
+  5 s after its press;
 - **a package's check prompt** on the Setup page, while the prompt stands
   and for 5 s after it ends, however it ends, longer than the Setup page
   goes on showing its question; a later prompt's wait that ends the check
@@ -628,7 +631,7 @@ reserves it first, for as long as it stands (`btnres.c`):
   from the ask, renewed by the asking page's poll, until the press and for
   5 s after it, or until the wait ends; the ask is refused while a job
   waits for its press, runs or is paused, in the words of the routes that
-  take the button held ([forgectrl](forgectrl.md#setup-and-the-gate)).
+  take a press of the button ([forgectrl](forgectrl.md#setup-and-the-gate)).
   The button breathes teal and a press counts only once the reservation
   is in force (below), from a release read after that. Who else waits on
   the button is asked again then and at the press; a job named there ends
@@ -679,8 +682,9 @@ the cloud client's button wait takes no press and its pause resumes
 nothing, and a cloud print whose warm-up or last look before its run meets
 the reservation is canceled, as any verdict that refuses fire there
 cancels it ([Cloud mode](cloud-mode.md#how-a-job-runs)). The routes that
-take the button held refuse a button held outside the panel's own
-reservation; a package's install takes a hold outside it as no consent.
+take a press of the button take only the press read for their own
+dialog's consent, once ([forgectrl](forgectrl.md#http-api)): a button down
+when a request arrives is no consent.
 
 A package's check prompt does not withhold that package's own job while
 the package keeps the machine for it: it keeps the Grbl sender out with the
@@ -690,7 +694,10 @@ sender out; a controller started since the claim has said nothing), so only
 the extension host can send a job in its name ([A package keeps the Grbl
 sender out](extensions.md#a-package-keeps-the-grbl-sender-out)), and the
 job that waits for the press, if any, is that package's. Such a prompt asks
-at once. Every other party's laser job is withheld while the prompt
+at once, unless a package's ask still holds the button (one it ended stands
+5 s, as one does after its press; [A package asks for a
+press](#a-package-asks-for-a-press)): it asks once that has run out. Every
+other party's laser job is withheld while the prompt
 stands.
 
 #### A package asks for a press
@@ -770,7 +777,13 @@ press was made for, a press made for a package's ask included.
   tried again and is not such a reading) end an ask that has had no press.
   A hold dialog or a check prompt that reserves the button ends an ask
   that stands, and so does the Setup page coming to wait for a press: the
-  operator's own prompt comes first.
+  operator's own prompt comes first. When a hold dialog, the Setup page or
+  a check prompt ends it, the ask's reservation stands 5 s more, every job
+  held back meanwhile (a check's own package's jobs included), and none of
+  them asks for a press until then: a press made for the package's prompt
+  in that time, before its page has learned of the end, is nobody's. A
+  press the package had not yet been told of when the ask ended is
+  nobody's too: the operator presses again.
 - **A job that came to wait gets the button.** While a controller reports
   its armed session, a call keeps a standing ask but does not extend it,
   and answers `waiting` in place of `ready`, since a press made then is

@@ -48,10 +48,11 @@ key, never left unsigned; each release carries the dev key's public half as
 ([Recovery](recovery.md#check-a-downloaded-image)). A machine trusts the release key only, so it takes
 a dev-signed archive as unsigned: the automatic paths refuse it, and a manual
 upload asks "The archive is not signed with the release key. Install it
-anyway?" and installs it only with the physical button held: the dialog
-stays open until the button is held when you press OK, or you cancel.
+anyway?" and installs it only when you press the physical button once
+while the dialog asks for it: the dialog stays open until the machine has
+read your press and you press OK, or you cancel.
 Finish or cancel a job first: the machine refuses the install while a job
-could take the hold as its own press
+could take the press as its own
 ([Control panel](../usage/control-panel.md#access)).
 
 The release pipeline, its gates, and the version contract are in
@@ -68,9 +69,9 @@ ways in.
 
 **From the control panel.** Upload your `.fw` on the System tab. An
 archive that no key on the machine verifies is classified unsigned: the
-panel says so, and the install proceeds when you **hold the machine
-button** while you confirm it. Physical presence takes the place of the
-signature; no key is needed.
+panel says so, and the install proceeds when you **press the machine
+button** once while the dialog asks for it, then confirm. Physical
+presence takes the place of the signature; no key is needed.
 
 **From a root shell.** The serial console gives a root shell with no
 password ([Serial access](serial-access/index.md)), and `fwup` is stock
@@ -94,7 +95,7 @@ filesystem: remount it read-write to change them, and know that the next
 write of a slot brings the release key back in that slot. Put your own
 public key in `forgefirm-release.pub` and the release updater verifies
 against your key instead: sign your builds with `fwup -S`, and each one that
-is newer than the installed version installs with no button held. The extension host refuses a package signed with any
+is newer than the installed version installs with no button press. The extension host refuses a package signed with any
 firmware key, so a key you put there signs no extension package.
 
 Building the image is documented in
@@ -164,7 +165,8 @@ The download takes only a release newer than the installed version, and
 keeps it only when the archive's own version is the release's tag. A
 reinstall of the installed release, or an older one, is a downgrade: it
 takes the downgrade flag (`downgrade=1`) on the download and on the
-install, and the install takes the machine's button held as well. While a
+install, and the install takes a press of the machine's button made for
+it as well. While a
 job waits for its press, is armed, runs or is paused (a cloud print paused
 past its grace included), or a Grbl sender is connected, the machine starts
 no update and does not restart. A restart
@@ -176,9 +178,10 @@ next boot: finish the job, then restart from the System tab.
 An upload streams to `/data`. The manager accepts a `.fw` archive
 (verified, with a warning if it is unsigned) and nothing else. The answer
 says whether the archive is newer than the installed version. Installing
-an archive that is unsigned, or not newer, takes the machine's button held:
-the panel's dialog names the archive by its version and the start of its
-SHA-256, and the install takes only that archive. The development image's archive,
+an archive that is unsigned, or not newer, takes a press of the machine's
+button made for it: the panel's dialog names the archive by its version
+and the start of its SHA-256, and the press and the install are for that
+archive alone. The development image's archive,
 `forgefirm-dev.fw`, fits a slot and comes this way as an unsigned archive;
 the bench runs the development image from an SD card
 ([Install and update](../technical/forgefirm/install-and-update.md)).
@@ -230,7 +233,7 @@ release catches up ([Cloud mode](../usage/cloud-mode.md)).
     | `POST /update/check` | Check for a release now; the answer is the same as `GET /update/release`. |
     | `POST /update/dismiss?version=<tag>` | Dismiss the alert for that release; an empty version undoes it. |
     | `POST /update/download` | Download a release archive to `/data` (`downgrade=1` for a release not newer than the installed version). |
-    | `POST /update/apply` | Apply a staged archive to the inactive slot (`sha256=` names it; `downgrade=1` or `confirm_unsigned=1` with the button held). |
+    | `POST /update/apply` | Apply a staged archive to the inactive slot (`sha256=` names it; `downgrade=1` or `confirm_unsigned=1` with the press made for it, `consent=`). |
     | `POST /update/upload` | Upload an archive or an image. |
     | `GET /update/status` | The state of the background job. |
     | `POST /restore/factory` | Factory restore from the archive or the service. |

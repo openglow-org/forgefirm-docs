@@ -516,12 +516,12 @@ mode on asks for the typed phrase again; turning it off does not.
 ## Go back to the factory firmware
 
 Until the guided run ends, every setup screen has a footer link, **Go back
-to the factory firmware**. It asks you to hold the machine's button while
-you confirm. Then it restores the archived factory image into the other
-slot, when that slot no longer holds one, moves the boot selection, and
-reboots a few seconds after it ends. Let go of the button as soon as the
-page says so: the return reads it once, when you confirm. A button still
-held as the machine starts may ask for the factory recovery. Afterward the System tab's
+to the factory firmware**. When the page asks, press the machine's button
+once, then confirm: the press counts for the return alone. Then it
+restores the archived factory image into the other slot, when that slot
+no longer holds one, moves the boot selection, and reboots a few seconds
+after it ends. A button still held as the machine starts may ask for the
+factory recovery. Afterward the System tab's
 **Factory restore** does the same
 ([Back to the factory firmware](../install/factory-restore.md)).
 Reinstalling ForgeFIRM is the install process again from the console

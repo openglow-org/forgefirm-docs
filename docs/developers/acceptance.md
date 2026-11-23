@@ -948,7 +948,7 @@ Any problem stops the script before the sign step.
 warning; only the value `1` skips, and any other value stops the script. It
 is never the default, and `--publish` refuses it. A build whose gate was
 skipped is signed with the dev key, which no machine trusts, so it installs
-only with the machine button held, on every machine, wherever it is
+only with the machine button pressed for it, on every machine, wherever it is
 uploaded. When the gate accepted the artifact, it is staged and attached to
 the GitHub release next to `forgefirm.fw`, and listed in `sha256sums.txt`
 with everything else attached. When the gate was skipped, no artifact is

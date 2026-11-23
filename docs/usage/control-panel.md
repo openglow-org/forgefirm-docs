@@ -267,14 +267,14 @@ next boot your account, every setting, the setup record, the API tokens,
 the camera key, and every extension package are removed. The setup then
 runs again, and the page opens it by itself when the machine is back. The factory firmware archive, the logs, the SSH host keys, and
 the certificate stay, so a factory restore still works and your browser
-and SSH client still know the machine. The machine must be idle, and the
-machine button must be held while you press OK. The dialog first makes sure
-no job can take the press, and asks for the button only then: until it
-does, OK is off ([Access](#access)). It stays open until
-the machine takes the reset, says so when the button is not held, and
+and SSH client still know the machine. The machine must be idle, and you
+press the machine button once while the dialog asks for it, then OK. The
+dialog first makes sure no job can take the press, and asks for the button
+only then: until it does, OK is off ([Access](#access)). It stays open until
+the machine takes the reset, says so when the button was not pressed, and
 **Cancel** leaves it with nothing reset. A job that waits for its button
-press, runs, or is paused must be finished or canceled first, or the hold
-could count as its press; the dialog names it. The reset
+press, runs, or is paused must be finished or canceled first, or the press
+could count as its own; the dialog names it. The reset
 is also refused while
 the next boot is set to another slot than the one the machine started from,
 an SD card included: set it back first. Once the reset is taken, the
@@ -311,14 +311,14 @@ it on the [Extensions tab](#the-extensions-tab).
 Turning extensions on shows you the Extensions advisory and takes the typed
 phrase. Installing takes the consent of the package's tier: the login for
 an official package, the typed phrase for a community one, and the
-machine's button held for an unverified one. [Extensions](extensions/index.md) is
+machine's button pressed for it for an unverified one. [Extensions](extensions/index.md) is
 the page for all of it.
 
 #### Keys you trust
 
 Below it, the keys this machine trusts besides OpenGlow's own. A package
 signed with one of them reads as Community instead of Unverified. Adding a
-key takes the machine's button held, because what you add is what the
+key takes the machine's button pressed for it, because what you add is what the
 machine will trust from then on ([Extensions](extensions/index.md#keys-you-trust)).
 
 #### API tokens
@@ -365,10 +365,10 @@ the air-assist offset diagnostic's Apply button.
 | `GET /ext/status` | What is installed, what is running, and the keys you trust ([Extensions](extensions/index.md)) |
 | `POST /ext/package` | Enable, disable, remove, remove and keep data, or mark one package's hold required or advisory |
 | `POST /ext/upload` | Stage an archive and read back what it is: its tier, what it asks for, and what consent it takes |
-| `POST /ext/install` | Install the staged archive, with the grants and the consent its tier takes |
+| `POST /ext/install` | Install the staged archive, named by the digest the upload answered with, with the grants and the consent its tier takes |
 | `POST /ext/upload/discard` | Throw the staged archive away |
 | `GET /ext/catalog`, `POST /ext/catalog/refresh`, `POST /ext/catalog/get` | The catalog this machine keeps, fetching a fresh one, and fetching the version of one listed package that this firmware runs, to stage it as an upload ([Extensions](extensions/index.md#the-catalog)) |
-| `POST /ext/key`, `POST /ext/key/remove` | Add or remove a key you trust; adding one takes the machine's button held |
+| `POST /ext/key`, `POST /ext/key/remove` | Add or remove a key you trust; adding one takes the machine's button pressed for it |
 | `POST /controller/stop`, `POST /controller/start` | The manual emergency lever: stop halts the active controller and holds supervision suspended; start resumes it ([Modes](modes.md)) |
 | `POST /motion/jog?x=&y=&z=&feed=`, `POST /motion/cancel`, `GET /motion/state` | A bounded jog beside the Grbl sender, its cancel, and the controller's own state; `POST /motion/release`, `/motion/energize`, and `/motion/home` are the panel's motor release and manual home, and `POST /motion/tray?tray=in\|out` its crumb tray switch ([forgectrl](../technical/forgefirm/forgectrl.md#http-api)) |
 | `GET /events` | The machine's events as a server-sent event stream, for a script: the lid, a job's arm, pause, and end, alarms, the cooling verdict ([forgectrl](../technical/forgefirm/forgectrl.md#the-event-stream)) |
@@ -422,28 +422,33 @@ session. It reads `/data/forgefirm/panel.token` and sends it in the
 `X-ForgeFIRM-Token` header. A script on the network needs a login session
 too, except on a development image.
 
-Some things need the physical button held as well as the login: reading
-the fuse identity (`GET /fuse-identity`, which returns the serial, the
-derived hostname, and the password), installing an unsigned firmware image
-or one that is not newer than the installed version, **Reset all
+Some things need a press of the physical button as well as the login:
+reading the fuse identity (`GET /fuse-identity`, which returns the serial,
+the derived hostname, and the password), installing an unsigned firmware
+image or one that is not newer than the installed version, **Reset all
 settings**, going back to the factory firmware from the setup, and, for
-extension packages, adding a signing key or
-installing a package that no key the machine trusts has signed. Each of
-these asks for the button in one dialog. While it is on screen, the dialog
-reserves the machine's button for itself: no laser job arms, resumes, or
-fires on that press. It asks you to hold the button only once the
-reservation is in force, 1 to 3 s after it opens; until then OK is off, and
-a job that waits for its press is named. A laser job that is running when
+extension packages, adding a signing key or installing a package that no
+key the machine trusts has signed. Each of these asks for the button in one
+dialog, and the press counts for that dialog's one action alone, once.
+While it is on screen, the dialog reserves the machine's button for itself:
+no laser job arms, resumes, or fires on that press. It asks you to press
+the button only once the reservation is in force, 1 to 3 s after it opens;
+until then OK is off, and a job that waits for its press is named. Press it
+once (a short press is enough); the dialog says when the machine has read
+it, and OK then takes the action. A button already held down when the
+dialog asks is not a press: let go and press again. If another browser asks
+for the button at the same time, both dialogs are refused: close yours and
+start again.
+A laser job that is running when
 you open the dialog is held while the dialog stands. When you close it, a
 job from your Grbl sender resumes by itself, lit, unless you paused it from
 your sender while it was held; a print in cloud mode
 waits for a press of the button. A print in cloud mode in its warm-up or
 at its last look before it cuts is canceled while the dialog stands, and
 a job your Grbl sender starts meanwhile is refused and ends in alarm 3. A
-button held without the dialog's
-reservation is refused. While a job waits for its button press, runs, or is
-paused, the machine refuses the
-fuse identity, an unsigned firmware install, the reset, a new signing key,
-and a package install: finish or cancel the job first, or the hold could
-count as its press
+press counts for one of these only while its dialog asks for it. While a job waits for its
+button press, runs, or is paused, the machine refuses the
+fuse identity, an unsigned or older firmware install, the reset, going
+back to the factory firmware, a new signing key, and a package install: finish or cancel the job first, or the press could
+count as its own
 ([forgectrl](../technical/forgefirm/forgectrl.md#http-api)).

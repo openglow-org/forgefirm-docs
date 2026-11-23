@@ -44,7 +44,7 @@ be allowed, and who signed it.
 |---|---|---|
 | The OpenGlow extension key | **Official** | Your login |
 | A key you added to this machine, or its author's key that the [catalog](#the-catalog) names for it | **Community** | Your login, and you type `I UNDERSTAND` |
-| Nobody the machine trusts | **Unverified** | Your login, and the machine's button **held** while you press Install, as for unsigned firmware |
+| Nobody the machine trusts | **Unverified** | Your login, and the machine's button **pressed** once when the install's dialog asks, as for unsigned firmware |
 
 A signature says who made a package. It does not say the package is safe,
 correct, or useful. The project does not test or vouch for a package
@@ -108,9 +108,10 @@ instead of Unverified, so it installs with the typed phrase instead of the
 button.
 
 The **Keys you trust** card takes a name and the public key as its author
-published it (what `fwup -g` writes). **Hold the button on the machine**
-while you add one: a key you add is what this machine will trust from then
-on, so it is the same act as installing unsigned firmware. A key that
+published it (what `fwup -g` writes). **Press the button on the machine**
+once when the dialog asks, then OK: a key you add is what this machine
+will trust from then on, so it is the same act as installing unsigned
+firmware. A key that
 cannot be read as one is refused and nothing is kept.
 
 Removing a key does not touch a package that was installed with it. The

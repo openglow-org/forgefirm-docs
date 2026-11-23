@@ -95,9 +95,9 @@ Blank fields mean the factory fuse identity.
     secret](#credentials) above).
 
 The panel can show it: `GET /fuse-identity` returns the serial, the derived
-hostname, and the password. It needs a login and the physical button held
-while the request is made, and it is fetched on demand only. Finish or
-cancel a job first, or the hold could count as its press
+hostname, and the password. It needs a login and a press of the physical
+button made for its dialog, and it is fetched on demand only. Finish or
+cancel a job first, or the press could count as its own
 ([Control panel](control-panel.md#access)).
 
 At a console ([Serial access](../install/serial-access/index.md)) the identity comes
