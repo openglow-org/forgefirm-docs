@@ -89,13 +89,23 @@ after their cause has gone: a fire, a crash, a fan failure, the critical
 line, and anything still wrong when its job ended. The banner then offers
 **Acknowledge**, and firing stays blocked until you press it or the machine
 restarts
-([The button flashes red](troubleshooting.md#the-button-flashes-red)). Another fault
+([The button flashes red](troubleshooting.md#the-button-flashes-red)). An
+Acknowledge the machine refuses (the failure still stands) says so in the
+banner itself. Another fault
 meanwhile shows as the Status tab's cooling verdict; the banner keeps
 asking about the first. A fault that
 clears on its own leaves a notice in a second banner, with when it started
-and cleared and how many times it happened. A notice blocks nothing;
+and cleared and how many times it happened. A warning that blocks nothing,
+such as the crash watch being off for a job or the laser supply reporting
+a fault, shows there too, with when it happened. A notice blocks nothing;
 **Dismiss** takes the notices away
 ([The cooling engine](../technical/forgefirm/cooling-engine.md#the-operators-attention)).
+
+When the machine stops answering (the network dropped, the machine
+restarts, or a read is refused), a banner over every tab says since when,
+and the cards gray: what they show is old until the machine answers
+again. A tab in the background stops asking the machine and asks again
+the moment it shows.
 
 All settings controls disable, with a banner, while the machine is not idle or
 while a diagnostic, a setup wizard, the dose-curve recorder, an update job, or
@@ -148,7 +158,9 @@ in), and the speeds are 600, 3000, and 6000 mm/min. The arrows are as you
 stand at the front of the machine: up is toward the back (Y-), down is toward
 the front (Y+). The long steps are not offered to the lens, whose whole travel
 is a few millimeters. The page does not lock, and shows no busy banner, for
-a jog of its own.
+a jog of its own; once the controller is in anything but the jog or idle (a
+sender's job, a hold, an alarm), or the jog's own time is past, the page
+locks and says so as for any other busy machine.
 
 The jog goes through the controller beside your Grbl sender, so the sender
 stays connected and **goes first**: a line from it stops a jog in progress,

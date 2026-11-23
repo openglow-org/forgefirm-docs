@@ -343,7 +343,7 @@ costs one bounded error, never a pinned thread.
 | `GET /wiz/sheet.svg?card=<id>`, `GET /wiz/sheet.gcode?card=<id>` | A laser burn's preview (the drawing the daemon streams) and its program body, for `laser.focus` and `laser.floor`; the live wizards stream their programs through the daemon's own sender (`jobstream.c`: lines in flight up to half the controller's RX ring, ok per line, a $ command, M102 and the program end sent alone as barriers, the emission witnesses sampled at 25 Hz) in loopback posture, with the lens referenced on its hall sensor first; each program's frame and tail are under [The setup burns and the lens](#the-setup-burns-and-the-lens), and the focus burn's result is the focus model in the lens's own half-steps ([The motion hardware](../machine/motion-hardware.md#the-lens-and-its-travel)) |
 | `GET /status` | Machine operational status as JSON: state, position with `homed_axes` naming the axes that carry a reference and `home_source` naming what set it (`gfcloud`, `manual`, or `startup` for the lens reference alone), `motors_released` (the release marker stands, [Homing](homing.md#the-motor-release)), `lease` (who has the machine, [The machine lease](#the-machine-lease)), `sender_out` (the package that keeps the Grbl sender out, and the notice when one stopped while it did, as `GET /motion/sender` answers), fans, coolant, switches, `gates_off`, `temps`, `sys`, the `grbl` block ([Telemetry](#telemetry)) |
 | `GET /settings` | Current settings as JSON, plus `machine_id` (the fuse-derived identity), the firmware version, `tls_fingerprint`, and the `gates` table: range, recommended band, off end, and state per gate setting |
-| `POST /settings?key=value&...` | Set any subset of known keys. An empty value clears a key to its built-in default. Refused (409) unless the machine is idle. `cloud_enabled=1` from 0 takes `phrase=I UNDERSTAND` (400 without it); `cloud_enabled=0` takes `homing_mode` to `none` and `controller_mode` to `grbl` when they point at the cloud |
+| `POST /settings?key=value&...` | Set any subset of known keys. An empty value clears a key to its built-in default. Refused (409) unless the machine is idle. `cloud_enabled=1` from 0 takes `phrase=I UNDERSTAND` (400 without it); `cloud_enabled=0` takes `homing_mode` to `none` and `controller_mode` to `grbl` when they point at the cloud. The stored mode is the mode that runs: a write that would select cloud mode is refused (409, `POST /mode` makes that switch), and one that leaves cloud mode (`controller_mode=grbl`, or `cloud_enabled=0`) first switches a running cloud client to GRBL as `POST /mode` does, refused (409) with that switch's reason |
 | `GET /mode` | Supervisor state: mode, controller (`running`, `stopped`, `standby`, `waiting` with `why` naming what is open, `motion-fault`, or `gated` with `why`), pid, motion verdict, `stepper_fault` (a motion fault stands and the kernel reads `fault`), and `why` behind an unverified or faulted verdict (the probe's own words) |
 | `POST /mode?controller=grbl` or `=cloud` | Live idle-gated mode switch; also the retry lever after a motion fault |
 | `POST /controller/stop`, `POST /controller/start` | The manual emergency lever ([Mode supervision](#mode-supervision)) |
@@ -375,7 +375,7 @@ costs one bounded error, never a pinned thread.
 | `POST /ext/key` (`name`, `key`, `consent`), `POST /ext/key/remove` (`name`) | The owner's keys ([the operator's door](extensions.md#the-owners-keys)): a key is added only on a press of the machine's button made for its own dialog's consent ([above](#http-api)), as unsigned firmware is installed, with the machine idle and no lease in the way, and it is written through the extension host, which parses it before it lands. `400` for a name or a key with no such form, `409` under a lease, on a machine that is not idle, for a press not made for this key, for a job that could take the press ([above](#http-api)), and for the host's refusal. The log names each key added, its id and the peer. Both answer with the new status. |
 | `POST /job`, `GET /job`, `POST /job/abort` | The job runner ([below](#the-job-runner)): a G-code program run with the daemon as the machine's one sender |
 | `GET /logs`, `GET /logs/tail`, `POST /logs/export` | The logging tree ([Logging](logging.md)) |
-| `GET /cam/stream`, `GET /cam/snapshot`, `GET /cam/status`, `GET /cam/h264`, the mjpg-streamer aliases | The camera service ([Video pipeline](video-pipeline.md)). `background=1` on a snapshot marks a capture nobody is waiting for: it is refused with 409 while a stream has a client, because a snapshot borrows the mux and stutters a running stream, and refused with 409 while a job is armed, because a capture costs kernel-side work beside the step stream that a thread priority does not cover. An operator's own snapshot is unmarked and still wins. `fps` (1 to 15) paces one stream viewer and `lamp` (0 to 1023) lights the camera while streams watch. A request with the panel's credential or the extension host's is a local viewer, which has the head camera with the lid open ([the privacy gate](video-pipeline.md#the-privacy-gate)) |
+| `GET /cam/stream`, `GET /cam/snapshot`, `GET /cam/status`, `GET /cam/h264`, the mjpg-streamer aliases | The camera service ([Video pipeline](video-pipeline.md)). `background=1` on a snapshot marks a capture nobody is waiting for: it is refused with 409 while a stream has a client, because a snapshot borrows the mux and stutters a running stream, and refused with 409 while a job is armed, because a capture costs kernel-side work beside the step stream that a thread priority does not cover. An operator's own snapshot is unmarked and still wins. `background=1` on a stream (a package page's) is refused with 409 while a job is armed, and the stream ends at the frame after a job arms; the operator's own live view is unmarked. `fps` (1 to 15) paces one stream viewer and `lamp` (0 to 1023) lights the camera while streams watch. A request with the panel's credential or the extension host's is a local viewer, which has the head camera with the lid open ([the privacy gate](video-pipeline.md#the-privacy-gate)) |
 | `GET /slots`, `POST /boot`, `GET /update/release`, `POST /update/check`, `POST /update/dismiss`, `POST /update/download`, `POST /update/apply`, `POST /update/upload`, `GET /update/status`, `POST /restore/factory`, `POST /restore/factory-return?confirm=1`, `POST /system/reboot` | The update manager ([Install and update](install-and-update.md#the-update-manager)) |
 | `GET /system/ssh`, `POST /system/ssh?enable=0` or `=1` | SSH state, and the switch that turns it on until the next reboot; off at every boot, kept on by a development image |
 | `POST /system/reset?confirm=1&consent=<id>` | Every setting back to a fresh install: on a press of the machine button made for its own dialog's consent ([above](#http-api)), an idle machine, no lease and no update job, it leaves `reset-requested` in `/data/forgefirm` and reboots; the boot step `forgefirm-data` carries it out ([Image and BSP](image-and-bsp.md#the-read-only-root-filesystem)); what the operator keeps and loses is on [The control panel](../../usage/control-panel.md#system). The 409 refusals are answered before any press is taken, in this order: a lease, a machine that is not idle, a job that could take the press ([above](#http-api); the panel says so for a job that waits for the press before it asks for the press), an update job, and a next boot set to another slot than the one booted, "the next boot is set to the other slot: set it back to this one first", since the request is the next boot's to carry out. That rule holds for every boot, a boot from the SD card included, and an inventory (`ffboot -l`) that names no booted slot refuses, "the next boot cannot be read". Then the press: 403 with none made for its consent yet, the answer carrying `"button": "not pressed"`, on which the panel's dialog stays open, and 409 for a consent that is not this reset's ([above](#http-api)). At every start forgectrl withdraws a request that no boot carried out and logs `update: a reset of every setting was requested and not carried out at this boot; the request is withdrawn`; one it cannot withdraw (a read-only data folder) is logged as an error, `... and it cannot be withdrawn (<error>): a later boot of this data folder carries it out` |
@@ -704,8 +704,15 @@ head home, clears the origin (`G92.1`), and ends (`M2`). The controller
 stores a G92 offset and restores it at its next start, where it shifts a
 sender's own work offsets, so the origin ends with the program.
 
-A session that does not play its program to the end clears the origin
-itself, best effort (`$X`, then `G92.1`), and logs a line when it cannot.
+A session that does not play its program to the end, an aborted one
+included, clears the origin itself, best effort (`$X`, then `G92.1`, each
+answer waited for in its own 5 s, after an abort too), and logs a line
+when it cannot. Only an `ok` or an `error:` line answers `$X`: an `ALARM:`
+line is the controller's own, pushed as it enters an alarm, so one read
+inside the wait is passed over and the wait goes on within its 5 s. A `$X`
+with no answer in its 5 s leaves an answer in flight that `G92.1`'s read
+would take as its own, so `G92.1` is not sent and the origin is logged as
+not cleared.
 Then, with the pulse engine idle and the controller stopped, it puts the
 lens back on its hall edge before the controller restarts. The Lens travel
 check does the same on every exit, because an abort stops its stop finder
@@ -723,7 +730,11 @@ too, and the daemon's own stop ends it between two steps, ahead of the
 shutdown's bound on the session: the lens motor goes back to its hold
 current and the marker stays absent. The Motion check drops the marker when
 its five lens passes do not all run and agree, since the lens may then
-stand anywhere. A manual home keeps Z as it stands.
+stand anywhere. Each leg of the Motion check's and a burn session's lens
+passes stops at the lens reference's bound, 25 full steps
+([Homing](homing.md#the-lens-reference-at-every-start)); the Lens travel
+check's own passes stop at 200, since it measures the window of any head.
+A manual home keeps Z as it stands.
 
 forgectrl's `tests/host_setup.sh` drives the checks on a host as the page
 drives them, on scripted readings: the sensors check (a judge that fails
@@ -816,7 +827,11 @@ and landlock keeps a service out of all of it but its own two directories.
 
 All switch inputs surface as **EV_SW events on `/dev/input/event0`**
 (gpio-keys, per the device tree). Current state is readable at any time via
-`EVIOCGSW`; edges arrive as input events. Bit set = switch active.
+`EVIOCGSW`; edges arrive as input events. Bit set = switch active. Every
+reader opens the device only when it reports the device tree's name for it,
+`switches`, as the [grblHAL driver](grblhal-driver.md) does: an input device
+of another name at that path is not read, and the switches read as
+unreadable (the lid not closed, no press, the enclosure treated as open).
 
 | EV_SW code | Label (device tree) | Meaning when ACTIVE |
 |---|---|---|
@@ -899,7 +914,7 @@ setup's colors); this table is who writes each, and when:
 | Solid white | The GRBL controller in a cycle, a jog, or homing; the cloud client while a print or another motion of the service's runs; forgectrl while the motion check moves the head, and while a setup check holds the machine with the controller stopped |
 | Red, flashing slowly (1 s on, 1 s off) | The cooling engine, over any controller ([The operator's attention](cooling-engine.md#the-operators-attention)) |
 | Breathing teal | forgectrl's setup, for the press that accepts the advisories ([Setup and the gate](#setup-and-the-gate)) |
-| Blinking amber | forgectrl, while a check or the motion check waits for the lid, and for the password reset hold at start |
+| Blinking amber | forgectrl, while a check or the motion check waits for the lid, and for the password reset hold at start. A check that leaves the controller running (Cameras, Bed size) shares the LED with it: the running GRBL controller writes its own pattern back within a second (below), so the amber shows briefly there |
 | Solid green | forgectrl's setup, when the guided run ends with nothing recommended |
 | Dark | Each writer above, when it has nothing to ask of the operator; the GRBL controller also under a job paused or held; the cloud client also while a print waits out the cooling verdict before its button wait, from the press until the print moves, and while the cooling engine or the pulse feed holds a print |
 
@@ -987,6 +1002,34 @@ and anything external. It carries:
   `mem_pct`, used percent from `MemTotal` against `MemAvailable`;
 - the sampled laser evidence, faults, HV, and lid IR values;
 - the switch map above.
+
+### The PIC readings
+
+Four readers take the PIC's sensor values: the cooling engine's tick (the
+lid IR at the [fire watch](cooling-engine.md#the-fire-watch), the coolant
+at its gates), the setup burns' witness (the tube current and the lid IR,
+25 times a second), `GET /status`, and the sensors logger. Each takes one
+round of readings at a time from the kernel sampler's
+[`pic/snapshot`](kernel-module.md#snapshot), the newest read of every
+register in one binary read, when that read is current by forgectrl's own
+clock: no more than 100 ms old when it is taken (five periods at the
+sampler's default rate, where the kernel's own refusal waits a second), and
+not the read the same reader took last, so no read is judged twice. Every
+other round reads each value's own attribute, one PIC read each, as a
+machine with no sampler does: the kernel's refusal (`ENODATA`, the sampler
+off or behind), a read that fails or is short, no `pic/snapshot` at all, a
+read older than 100 ms, and a read taken already. A reading is so at most
+100 ms old when its round takes it, dark or under fire, whatever the
+sampler's lag. The engine's tick takes its round at the tick's start and
+judges each reading later in that same tick, after the tick's other reads
+and writes before it: a few milliseconds more, more on a tick that
+overruns. The snapshot holds `water_temp_2` as read inside the sampler's full
+transaction, under one count lower than its attribute read alone (the
+kernel page's [sampler](kernel-module.md#the-sampler)). `GET /status`
+judges nothing, so each request is a round of its own. `tests/picsnap_test.c`
+holds the rule; `cool_engine_test` ("D8") and `jobrun_test` ("snapshot")
+show the engine's tick and the witness judging the snapshot while it is
+current and the attributes once it is 200 ms old.
 
 ### The event stream
 
@@ -1428,8 +1471,10 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   included, and the lens sweep before a respawn: each ends between its
   steps with motion stopped, the probe's move unstarted when the lever
   lands before its run (the probe asks after its current settle, as a
-  stop written to an idle kernel is lost), and the request returns once it
-  is gone. A stop, or a check's takeover, that lands before the probe or
+  stop written to an idle kernel is lost), and stopped where it stands
+  when the lever lands between that last look and the run (the probe asks
+  again with every sample of its move, and writes its own `cnc/stop`),
+  and the request returns once it is gone. A stop, or a check's takeover, that lands before the probe or
   the sweep has begun is followed by neither, and by no controller start;
   a check's probe under the stop's hold moves nothing. The daemon's own
   shutdown ends a probe or a sweep in flight the same way. A probe
@@ -1489,7 +1534,16 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   then SIGKILL after 5 s, the safing pair before each signal and once more
   after its end, so a homing move it queued stops whatever follows) and for
   the kernel to play nothing. An idle or
-  disabled kernel lets the respawn go ahead. A kernel that reads `underrun`
+  disabled kernel lets the respawn go ahead; a disabled one (a disable
+  written by hand since the probe passed) takes the probe's result with it,
+  logged, and the probe that runs again enables the rail. After an oops the
+  kernel lived on (the kernel's taint mask has `TAINT_DIE`), the module
+  refuses every run until a restart while its state reads idle: forgectrl
+  logs that once at the next spawn, and a motion probe the kernel refuses
+  then names the restart, not the drivers' fault lines, since no Retry can
+  clear it. A controller that outlives its SIGKILL for 5 s waits in the
+  kernel, where no signal reaches it: that is logged once, and the kills
+  and the safing pair go on every 5 s. A kernel that reads `underrun`
   is acknowledged at once with `cnc/stop`, logged at notice level, and the
   respawn goes ahead in the same pass once the stop is taken. A stop the
   kernel refuses (a fault that landed after the read) holds the respawn,
@@ -1673,11 +1727,12 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   enclosure is read once more just before the run, so one that opened
   during the current settle starts no move. The stopped move leaves the
   head where the stop caught it, at most 15 mm toward +X of its start, and
-  the next probe goes +X first from there. Only a move that runs whole,
+  the next probe goes +X first from there; a move the stop lever stops
+  under it does the same, and counts the same. Only a move that runs whole,
   out and back, ends that walk: a probe that moves nothing (the enclosure
-  open before its move, a busy kernel, the lever) leaves the count as it
-  was. The third stopped move with no whole move between is a motion fault
-  ("the enclosure opened under the probe's move 3 times"), so one episode
+  open before its move, a busy kernel, the lever before its move) leaves
+  the count as it was. The third stopped move with no whole move between is
+  a motion fault ("the probe's move was stopped 3 times"), so one episode
   leaves the head at most 45 mm toward +X of where it began; a retry after
   the fault starts a fresh count, the operator's choice. The lens hunt
   behind a passed probe waits for an open enclosure the same way, before it

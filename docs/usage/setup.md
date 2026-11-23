@@ -109,12 +109,16 @@ and the record keeps the values before and after.
 
 1. **Switches.** Open and close the lid, press the button, and on a Pro open
    and close the interlock loop. The machine watches each switch change and
-   reads whether the head answers. About three minutes.
+   reads whether the head answers. Switches that cannot be read end the
+   check and say so. About three minutes.
 2. **Sensors.** Ten seconds of readings at rest: both coolant temperatures
    within 1.5 C of each other and within 0 to 40 C, the chassis and the
    processor in range, the lid infrared sensors under the fire watch's
    alert tier, no accelerometer event, the laser supply power-good, no HV
-   current, the fans turning at idle.
+   current, the fans turning at idle. A coolant sensor, a lid infrared
+   sensor, the power-good or the HV current that gives no reading fails
+   the check by name. When the accelerometer could not be watched (a job's
+   crash watch had it), the check's log says so.
 3. **Airflow.** The fans run at the cut profile for 35 s. Each fan's steady
    speed (the median of the last ten seconds) and its time to 90 percent set
    the floors: 55 percent of steady for `cool_tach_exhaust_min_rpm`,
@@ -152,7 +156,10 @@ and the record keeps the values before and after.
    there. The check takes the numbers the service sends for this machine,
    cancels the print before it arms, logs the calibration-bearing tags
    beside the machine's own numbers, and returns to GRBL mode. Nothing is
-   written to the settings ([Cloud mode](cloud-mode.md)).
+   written to the settings ([Cloud mode](cloud-mode.md)). The step's cloud
+   mode is not stored: a restart during it comes back in the mode you had.
+   If the machine will not go back to GRBL mode within a minute, the step
+   ends with the reason and is not recorded as done.
 8. **Lens travel.** The lens finds its reference on the edge of its hall
    sensor, the one position reference the head has. Then it finds its two
    stops by the head accelerometer, with every fan off: one half-step at a

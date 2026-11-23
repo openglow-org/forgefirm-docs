@@ -175,7 +175,9 @@ ffx.camera.stream({ camera: 'head', fps: 5, lamp: 60 }, function (jpeg) {
 // ffx.camera.stop() ends it; leaving the page ends it too
 ```
 
-It needs `camera.head` or `camera.lid`, as a single frame does. The head
+It needs `camera.head` or `camera.lid`, as a single frame does. Like a
+single frame it does not run while a job is armed: it is refused then, and
+a stream that runs when a job arms ends, the error function told. The head
 camera works with the lid open; the lid camera does not
 ([A package's camera](../technical/forgefirm/extensions.md#a-packages-camera)).
 

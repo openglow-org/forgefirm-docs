@@ -1171,6 +1171,15 @@ two channels ([The cooling engine](cooling-engine.md) owns both formats):
       goes, ends the same way once its press is in: the latch relocks, the
       job stays held. The fail tier and a stale verdict end the job on the
       resume instead: the arm's refusal (above), `ALARM:3`, and the reset.
+- **What the sender is told.** The verdict's `reason` goes to the sender as
+  a `[MSG:Warning ...]` line once per change, and the engine's latest
+  warning that changes no verdict (`warning`) once per change of its number
+  (`warning_seq`): the crash watch off or down for the session, the laser
+  supply's power-good dropping in the window, a warm-up stalled, and the
+  rest the engine's notices list
+  ([The notices](cooling-engine.md#the-operators-attention)). At the
+  controller's start the reason and the warning standing on the file are
+  each sent once; the file carries a warning only while it is in force.
 - **The fire gate.** The stream engine masks the FIRE bit of every tick it
   ships with a gate the laser module publishes from the protocol thread,
   sampled once per ship pass (10 ms): the window, and the verdict's

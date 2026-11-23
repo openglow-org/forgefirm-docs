@@ -93,8 +93,10 @@ One tunable rides with the readings and is not a gate:
 |---|---|---|---|
 | `cool_aa_offset_counts` | 0 | 0 to 60 | The air-assist fan's shift on both coolant readings, in ADC counts, taken off while the fan runs. The **coolant offset** diagnostic measures it and Apply writes it ([Diagnostics](diagnostics.md)). Zero is the factory behavior, which never corrected the shift. |
 
-`GFCOOL_*` environment overrides exist for bench work; they win for the
-lifetime of the process and are not a normal operating path.
+`GFCOOL_*` environment overrides are root's tuning path and are honored on
+a machine; they win over the settings for the lifetime of the process and
+are not a normal operating path
+([The cooling engine](../technical/forgefirm/cooling-engine.md)).
 
 ### The flow watch (logs only, not a gate)
 

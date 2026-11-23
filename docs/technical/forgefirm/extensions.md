@@ -1059,7 +1059,7 @@ Three rules govern it:
 | `machine.status`, `machine.cool`, `machine.mode` | `machine.read` | the machine's own answer; the status without the button's level (`switches.button`) |
 | `settings.get`, `settings.set` | `settings.own` | its settings and their schema |
 | `camera.frame` | `camera.lid` or `camera.head` | the frame as bytes, taken as a background capture, so it yields to a viewer and is refused while a job is armed. It takes `camera`, and optionally `resolution` (`full` or `half`, the default), `quality` (1 to 100), and `lamp` (0 to 1023); a value outside those is refused by name, and nothing else in the message is carried |
-| `camera.stream` | `camera.lid` or `camera.head` | the camera's video: the panel reads `/cam/stream` under its own session and posts each picture to the page as a JPEG `Blob` (`{stream: "camera", frame}`), and `{stream: "camera", end: true, error}` when the machine ends it. It takes `camera`, and optionally `fps` (1 to 15, 5 when not given) and `lamp` (0 to 1023); `on: false` ends it. One stream a page: a new one replaces the last, and the stream ends with the page |
+| `camera.stream` | `camera.lid` or `camera.head` | the camera's video: the panel reads `/cam/stream` under its own session, marked `background=1`, and posts each picture to the page as a JPEG `Blob` (`{stream: "camera", frame}`), and `{stream: "camera", end: true, error}` when the machine ends it: a stream is refused while a job is armed and ends when one arms. It takes `camera`, and optionally `fps` (1 to 15, 5 when not given) and `lamp` (0 to 1023); `on: false` ends it. One stream a page: a new one replaces the last, and the stream ends with the page |
 | `motion.jog` | `motion.jog` | the machine's answer, under every bound the jog already has |
 | `motion.cancel` | `motion.jog` | ends a jog |
 | `motion.job` | `motion.job`, granted | a program the page wrote (`program`, in millimeters, at most 2 MiB, with the optional `lit_within_s` and `timeout_s`) run as the machine's one sender; **who the job is from is the panel's word, the package's id**, never a name the page chose |
@@ -1332,9 +1332,11 @@ for a package's frames as a local viewer, so a package holding
 **A page can have the video.** The bridge's `camera.stream` hands a page
 the camera's pictures as they come, paced at the `fps` it asks for, so a
 page can show the operator a live picture rather than a frame at a time.
-The panel reads the stream under its own session: it is the operator's
-own viewing, so it is not a background capture, and a package's own
-frames yield to it like to any other viewer.
+The panel reads the stream under its own session, marked as a package's
+(`background=1` on `/cam/stream`): a page can keep it running on another
+tab, so it is not the operator's own viewing, and like every package
+capture it does not run during a cut (below). A package's own frames yield
+to it like to any other viewer.
 
 **The lamp is the camera's own light, for one frame.** `lamp` sets the
 head camera's LED, or the lid camera's lamp, for the capture it is asked
@@ -1357,8 +1359,10 @@ is the same reason a service is frozen for the window. So a capture
 marked as one nobody is waiting for - which is every capture a package
 makes, through its API socket or through the panel's bridge - is refused
 with `409` while a job is armed, and served again once the window closes.
-The operator's own snapshot is unmarked and is not refused: they are
-standing at the machine. The refusal follows the `armed` field of
+A page's stream that runs when a job arms ends at the next frame, and the
+page is told (`{stream: "camera", end: true, error}`); the page may start
+it again once the window closes. The operator's own snapshot and live
+view are unmarked and are not refused: they are standing at the machine. The refusal follows the `armed` field of
 `GET /cool/status`, the same flag the freeze follows.
 
 **One capture runs at a time**, on a thread of its own. A capture takes

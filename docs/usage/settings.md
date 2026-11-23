@@ -35,7 +35,7 @@ and `POST /settings?key=value&...` ([The control panel](control-panel.md)).
 
 | Key | Meaning |
 |---|---|
-| `controller_mode` | `grbl` or `cloud`: the boot-time mode. `POST /mode` switches live and persists it ([Modes](modes.md)). `cloud` needs `cloud_enabled=1`. |
+| `controller_mode` | `grbl` or `cloud`: the boot-time mode. `POST /mode` switches live and persists it ([Modes](modes.md)). `cloud` needs `cloud_enabled=1`, and only `POST /mode` selects it; writing `grbl` here switches a running cloud client to GRBL first. |
 | `homing_mode` | `$H` behavior: `gfcloud`, `manual`, `switches` (planned, not available), or `none` ([Homing](homing.md)). `gfcloud` needs `cloud_enabled=1`. |
 | `cloud_enabled` | `0` (default) or `1`: whether cloud mode exists. The setup's cloud step sets it ([Setup](setup.md#cloud-mode)). While 0, the GF Cloud tab, the Factory cloud button, and the gfcloud homing choice do not exist, `controller_mode=cloud` and `homing_mode=gfcloud` are refused, and nothing contacts the Glowforge service. Through `POST /settings`, `1` takes `phrase=I UNDERSTAND` as the step does, and `0` takes `homing_mode` to `none` and `controller_mode` to `grbl` when they point at the cloud. |
 | `ext_enabled` | `0` (default) or `1`: whether installed extension packages run. Through `POST /settings`, `1` takes the current hash of the Extensions advisory as `advisory` and `phrase=I UNDERSTAND`, which agrees to it ([forgectrl](../technical/forgefirm/forgectrl.md#the-extensions-advisory)); `0` stops every package's service within seconds ([Extension packages](../technical/forgefirm/extensions.md#the-extension-host)). |

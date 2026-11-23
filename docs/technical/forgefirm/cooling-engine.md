@@ -27,7 +27,7 @@ airflow gates in `src/airflow.c`, the crash watch in `src/accel.c`, the
 coolant flow watch in `src/flowrun.c` and `src/flowwatch.c`).
 Tunables are the `cool_*` keys in the shared machine settings, re-read at
 every run start (the flow watch's `cool_flow_*` keys every 5 s), with
-`GFCOOL_*` environment overrides for bench work.
+`GFCOOL_*` environment overrides as root's tuning path.
 `GET /cool/status` reports the engine state for the UI and bench tooling.
 
 ## One owner, two clients
@@ -164,14 +164,15 @@ the laser stays latched. Release with `on=0`;
 from an idle machine, in the engine's idle phase, with no diagnostic
 owning the hardware (from the diagnostic's start, before its first tick).
 So it never stands over a run session's duties (`AIRFLOW`'s and a `FIRE`'s
-among them), a job's smoke clear, its thermal cooldown, or over-temp's
-cooling airflow. It is refused while a run session is open, a
+among them), a job's smoke clear, its thermal cooldown, the cooldown
+airflow an engine start under a busy kernel takes (it stands until the
+machine is idle), or over-temp's cooling airflow. It is refused while a run session is open, a
 warm-up and a run included (409, "a run session is open"), while over-temp's
 cooling airflow stands (409, "the coolant is over its temperature limit and
 the fans are cooling it: try again once it has cooled"), and in a smoke
-clear, a cooldown or a diagnostic, with or without `pump=1` (409, "the
-cooling engine is not idle (a job's smoke clear, its cooldown, or a
-diagnostic): the fans stay on"). The Lens travel check takes the hold on the
+clear, a cooldown (the busy start's included) or a diagnostic, with or
+without `pump=1` (409, "the cooling engine is not idle (a job's smoke
+clear, its cooldown, or a diagnostic): the fans stay on"). The Lens travel check takes the hold on the
 same terms. Refused for any of the three, the finder listens to nothing and
 the check ends in an error that names the refusal and asks for the check
 again once the engine is idle; it writes no window, so the window already
@@ -491,6 +492,20 @@ never corrected the shift.
 | `QUIET` | The quiet hold stands ([The quiet hold](#what-the-fans-do-and-when)): fire blocked, hold only while an armed window is open, motion free; released with the hold. |
 | `BUTTON` | The machine's button is reserved for a prompt that is not the armed window's job ([The reserved button](#the-reserved-button)): fire blocked, the armed window not acknowledged, hold only while it is open, motion free; released at the tick after the reservation ends. The reason says whose prompt it is. |
 | `ACK` | A failure that waits for the operator's acknowledgment after its own verdict has gone ([The operator's attention](#the-operators-attention)): fire blocked, hold only while an armed window is open, motion free; released by the acknowledgment, or by a restart. The reason is the failure's. |
+
+The published reason is the standing verdict's. A warning that changes no
+verdict (a stepper driver fault reported in a run, a quiet hold released)
+goes to the log alone, but for the eight that also leave a notice
+([The notices](#the-operators-attention)).
+
+Beside the `SENSOR` verdict its readings give, the engine names the PIC
+itself in its log: every 10 s it reads the sampler's failed reads and
+resyncs (`pic/errors`, `pic/resyncs`, which touch no bus,
+[Kernel module](kernel-module.md#errors)). A count of failed reads that
+grew is logged once at `LOG_ERR` as a PIC that stopped answering, and once
+more when a look finds the count still; a resync is logged as it comes;
+counts that cannot be read at all (a PIC the module never found) are
+logged once.
 
 ### The engine's latch hold
 
@@ -911,7 +926,18 @@ stand under it, since a verdict names only the highest. A repeat of the
 last notice's verdict counts
 on that notice (`times`, with its `cleared_at` moved on) rather than
 stacking, and at most 5 are kept, the oldest going first. A notice blocks
-nothing and lights nothing. `POST /cool/notices/dismiss?upto=<seq>` removes
+nothing and lights nothing. Eight warnings that change no verdict leave a
+notice of their own kind too, with no verdict, nothing to acknowledge and
+nothing cleared: the diagnostics taking the thermal hardware, a controller
+gone silent, the laser supply's power-good dropping in an armed window,
+the crash watch off or down for a session (the head accelerometer not
+answering, its arm failing, or its polls stopping), a warm-up stalled, and
+a thermal cooldown timed out above the resume gate. Each goes to the log
+as a warning and never takes the published reason, which stays the
+standing verdict's. A repeat of the last notice's warning counts on it,
+and the five kept are shared by both kinds. Each new warning is also on the
+verdict file, from which the GRBL controller relays it to the Grbl sender
+([The verdict file](#the-verdict-file)). `POST /cool/notices/dismiss?upto=<seq>` removes
 the notices up to and including that sequence number, every one when `upto`
 is left out; the panel's **Dismiss** sends the last one it shows. A restart
 clears them.
@@ -921,8 +947,10 @@ clears them.
 `live` (a cause on the list stands now), `verdict`, `reason`, `at` (when it started), and
 `cleared_at` (when its cause went, 0 while it stands), the times in seconds
 since the epoch and 0 when unset; `ack_wait`, the verdict file's boolean
-(`standing` and not `live`); and `notices`, an array of `{seq,
-verdict, reason, at, cleared_at, times}`. The panel shows the attention as
+(`standing` and not `live`); and `notices`, an array of `{seq, kind,
+verdict, reason, at, cleared_at, times}`, `kind` `cleared` for a failure
+that cleared on its own and `warning` for a warning (its `verdict` empty,
+its `cleared_at` 0). The panel shows the attention as
 a banner at the top of every tab, with **Acknowledge** once the cause has
 gone, and the notices as a second banner with **Dismiss**
 ([The control panel](../../usage/control-panel.md#the-page)). The log says
@@ -1169,10 +1197,13 @@ The engine runs the physical-evidence witnesses at its 1 Hz tick.
   its own while a print is armed ([Cloud mode](cloud-mode.md)).
 - **Laser supply power-good** is watched during an armed window: when fewer
   than half of the last second's samples read good, the engine warns once per
-  session. On a healthy supply the line is good in every sample, so the
-  warning means the supply's supervisor reported a fault.
-- **Lid IR fire watch.** The four `pic/lid_ir_*` channels are polled every
-  tick; the sensors logger's job record carries each job's baseline and
+  session, in the log and as a warning's notice on the panel
+  ([The notices](#the-operators-attention)); it changes no verdict. On a
+  healthy supply the line is good in every sample, so the warning means the
+  supply's supervisor reported a fault.
+- **Lid IR fire watch.** The four `pic/lid_ir_*` channels are read every
+  tick, in one round with the coolant
+  ([The PIC readings](forgectrl.md#the-pic-readings)); the sensors logger's job record carries each job's baseline and
   peaks (the characterization dataset).
   The channels are first of all a photometer for the lid lamp, and a cut and
   a candle move them by the same few counts, which is what shapes this watch:
@@ -1236,8 +1267,9 @@ The engine runs the physical-evidence witnesses at its 1 Hz tick.
   cuts short with a lost write is finished by the next one, or at the
   daemon's stop when the bus answers). A head that fails
   three polls in a row, or that cannot be opened or armed when the window
-  opens, stands the watch down for the session, said once; the next session
-  tries again. A watch stood down, or one with every threshold at zero,
+  opens, stands the watch down for the session, said once in the log and as
+  a warning's notice on the panel ([The notices](#the-operators-attention));
+  the next session tries again. A watch stood down, or one with every threshold at zero,
   holds nothing: the job runs on without crash detection.
   The watch owns the part's bus handle: it claims it at its first armed
   window and keeps it. The setup checks that use the part (Sensors, Motion,
@@ -1326,6 +1358,21 @@ default <default> stands`). `cool_temp_offset_c` holds to its own range, -5 to
 (`cool: <variable>=<value> is not a finite number; ignored`), and the setting
 or the default stands.
 
+The `GFCOOL_*` overrides are honored on a machine: they are root's tuning
+path, and each wins over its `cool_*` setting for the life of the process.
+They bypass the settings' legal ranges and the route's checks between keys
+(the resume gate under the ceiling, each alert under its critical level). A
+value outside its setting's legal range (the range the settings route
+validates against) still stands, and is logged as a warning at the engine's
+start naming the variable, the value and the range; the value judged is the
+one applied, so a count or a duration that is not a whole decimal number
+(`0x2`, `5e3`) is warned of too. Overrides that, with the settings beside
+them, break a check between keys still stand, and the first check broken is
+logged as a warning at the engine's start. The daemon's start notice names
+every override set. The init script starts the daemon with a fixed
+environment ([forgectrl](forgectrl.md#mode-supervision)), so an override
+reaches the engine only when root starts the daemon with it.
+
 **What an off gate does:** the engine skips the comparison (no verdict, no
 hold from it) and keeps measuring. With `coolant_max` off, the first reading
 in a run session over the shipped default is logged once as what the gate
@@ -1357,7 +1404,7 @@ The controller reports to forgectrl with `POST /cool/state`, query or form
 parameters:
 
 ```
-mode=idle|run|cooldown & armed=0|1 [& model=density|analog]
+mode=idle|run|cooldown & armed=0|1
     [ & air_assist=0..1023 & exhaust=0..65535 & intake=0..65535 ]
     [ & coolant_max_c=<C> & coolant_min_c=<C>
       & exhaust_min_rpm=<rpm> & intake_min_rpm=<rpm> & air_assist_min_rpm=<rpm> ]
@@ -1451,8 +1498,14 @@ plus rename) at ~1 Hz and on every verdict change:
   "fire_ok": true, "verdict": "OK",
   "hold": false, "resume_ok": true, "armed": true,
   "ack_wait": false, "button_reserved": false,
-  "reason": "", "down_c": 21.3, "up_c": 21.1 }
+  "reason": "", "warning": "", "warning_seq": 0,
+  "down_c": 21.3, "up_c": 21.1 }
 ```
+
+A file the engine cannot write (its open, its write or its rename fails)
+leaves the readers the aging one, which they refuse: every job holds. The
+engine logs the first failure of such an episode with its cause, at
+`LOG_ERR`, and the recovery.
 
 - `ts_mono` is `CLOCK_MONOTONIC` seconds. **Readers must treat a missing
   file or `ts_mono` older than 2 s as `fire_ok=false, hold=true`.** The
@@ -1514,6 +1567,23 @@ plus rename) at ~1 Hz and on every verdict change:
   reservation's words; the cloud client needs no field of its own, since
   `fire_ok` and `armed` false refuse its first fire and its resume the
   same way. Either way a press made for the prompt is no job's consent.
+- `warning` is the latest of the warnings that change no verdict
+  ([The notices](#the-operators-attention)), in its notice's words, and
+  `warning_seq` that notice's number, 0 before the first. The number moves
+  with each notice the panel shows as new and never with a repeat counted
+  on the last one, so the GRBL controller relays each warning to the sender
+  once ([The cooling client](grblhal-driver.md#the-cooling-client)). Both
+  gate nothing; an absent `warning` reads as none. Each warning is on the
+  file for one tick at least: two raised inside one tick go out on the
+  next two, in order, each under its own number. A warning stays on the
+  file while it is in force, and once its condition clears its words come
+  off at the next tick, `warning` empty under the same number: the
+  diagnostics' when they hand the hardware back, the silent controller's
+  at its next report, the power-good, crash watch and stalled warm-up
+  warnings when their session ends (the stalled warm-up's too when the
+  warm-up completes), and the timed-out cooldown's once the upstream
+  reading is at or under the resume gate. A repeat of a warning brings
+  its words back under its number.
 - **Enforcement of the pause tier stays in the controller.** The fire gate
   and hold/resume issuance run in-process in each controller (the GRBL
   controller as a feed hold and cycle start, with FIRE masked on every tick

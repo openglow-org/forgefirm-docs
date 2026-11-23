@@ -52,7 +52,10 @@ These couplings cross the repositories:
 - The CI of `forgectrl` gets the image's `rsyslog.conf` and the ulfius
   recipe, with its revision and its patches, from `forgefirm` at the head of
   `master`, unpinned. Push a change to either one to `forgefirm` before the
-  `forgectrl` change that needs it.
+  `forgectrl` change that needs it. A rerun of an old `forgectrl` commit
+  takes the files of the day, not those of its own time, and a `forgectrl`
+  run that goes red after a `forgefirm` push with no `forgectrl` change is
+  read as `forgefirm`'s.
 - The CI of `forgeext` gets the image's rule file, `ffx.nft`, from
   `forgefirm` at the head of `master`, unpinned. Push a rule-file change to
   `forgefirm` before the `forgeext` change that matches it.

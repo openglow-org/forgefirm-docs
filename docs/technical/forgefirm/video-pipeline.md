@@ -327,7 +327,14 @@ Each camera has its own lamp, and ForgeFIRM drives them around captures:
 - **At rest**, the lid lamp sits at the `lid_lamp_idle` setting (0 to 255,
   default 240), the bed light you normally see. It is asserted when the
   daemon starts, when you change the setting, and whenever a controller
-  starts.
+  starts. forgectrl writes it to the raw register (`pic/lid_led`, 0 to
+  1023), so 255 is about a quarter of the lamp's full scale; the cloud
+  client sets its level through the LED trigger (`lid_led/target`), whose
+  fade and gamma make its `LLvl` 132 about the light of 240 here (computed
+  from the trigger's gamma table, which takes 132 to a raw 238). A lid
+  capture's working level and its restore are raw register writes too.
+- **At start**, the head camera's lamp is put out: a daemon that ended
+  during a head capture left it at the working level.
 - **Per shot**, `/cam/snapshot` accepts `lamp=0..1023` to override the level
   for that one image; a few frames are discarded afterward so the image you
   get was exposed under the light you asked for.

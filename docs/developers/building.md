@@ -410,7 +410,7 @@ Every other `GF_*`, `GFCOOL_*`, and `FORGECTRL_*` variable the daemon reads
 is a seam for its host tests or a bench override. The seams are the machine
 paths (the data and run directories, the settings file, the sysfs root, the
 switch device and a switch word file, the pulse device, the LED tree, the
-lens sysfs and its cadence, the iio devices the motion probe finds the head
+lens hunt's cadence, the iio devices the motion probe finds the head
 accelerometer among), the two controllers and sshd's init script,
 the release and catalog URLs, the extension host and its files, the log
 tree, and the host tests' stand-ins (the host-test switch, curl, the
@@ -419,6 +419,8 @@ port, `/proc/stat`). The bench overrides are the `GFCOOL_*` tunables of the
 [cooling engine](../technical/forgefirm/cooling-engine.md), and
 `FORGECTRL_FLAG_EVERY`, a drill of the
 [video pipeline's frame health](../technical/forgefirm/video-pipeline.md#frame-health).
+The `GFCOOL_*` tunables are honored on a machine, as root's tuning path
+([what they bypass and what is logged](../technical/forgefirm/cooling-engine.md)).
 Nothing on a machine sets one: the daemon and its controllers start with a
 fixed environment
 ([forgectrl](../technical/forgefirm/forgectrl.md#mode-supervision)), and a
@@ -426,12 +428,15 @@ host-test run passes everything to the host tests' stand-ins. The seams
 that `TEST_HOOKS` in `src/main.c`
 names are test hooks, honored only in a host-test run
 (`FORGECTRL_HOST_TEST=1`). Each moves a machine path (the module's sysfs
-tree and the lens hunt's, the switch device, the pulse device, the run
+tree, the lens hunt's included, the extension host's status and staging
+files, the catalog URL, the switch device, the pulse device, the run
 directory, the cloud client's no-hunt marker, the dev-image marker, the boot's data record, the LED class, the
 iio devices, the Grbl port the daemon's streamers dial, the CPU counters),
 changes what the daemon reads or how it moves (a switch word file in place
-of the switch device, the lens hunt's step cadence), or stands in for a
-program a host test must not run (the slot inventory, the reboot). The
+of the switch device, the lens hunt's step cadence, how long the Cloud
+header step retries its switch back to GRBL), or stands in for a
+program a host test must not run (the slot inventory, the reboot, the
+extension host, curl, the setup's snapshots). The
 binary overrides of the two controllers are taken only as absolute paths,
 and the data directory's only when it holds letters, digits, `/`, `.`,
 `_` and `-` alone. The sources read the test hooks only
