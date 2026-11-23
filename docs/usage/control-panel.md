@@ -277,7 +277,9 @@ press, runs, or is paused must be finished or canceled first, or the hold
 could count as its press; the dialog names it. The reset
 is also refused while
 the next boot is set to another slot than the one the machine started from,
-an SD card included: set it back first. Booted from an SD card with its own data partition, the reset
+an SD card included: set it back first. Once the reset is taken, the
+dialog tells you to let go of the button: the machine restarts 5 s later,
+and a button still held as it starts may ask for the factory recovery. Booted from an SD card with its own data partition, the reset
 clears the card's settings and leaves the eMMC's alone
 ([The bench](../developers/bench.md#the-sd-card)).
 
@@ -422,8 +424,10 @@ too, except on a development image.
 
 Some things need the physical button held as well as the login: reading
 the fuse identity (`GET /fuse-identity`, which returns the serial, the
-derived hostname, and the password), installing an unsigned firmware image,
-**Reset all settings**, and, for extension packages, adding a signing key or
+derived hostname, and the password), installing an unsigned firmware image
+or one that is not newer than the installed version, **Reset all
+settings**, going back to the factory firmware from the setup, and, for
+extension packages, adding a signing key or
 installing a package that no key the machine trusts has signed. Each of
 these asks for the button in one dialog. While it is on screen, the dialog
 reserves the machine's button for itself: no laser job arms, resumes, or

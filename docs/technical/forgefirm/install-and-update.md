@@ -53,23 +53,44 @@ is on [Acceptance](../../developers/acceptance.md).
 
 ## Invariants (every flash path)
 
-1. Never write the active (running) slot.
-2. Machine idle; one flash operation at a time (lock file); no flash or
-   reboot while a job runs.
+1. Never write the active (running) slot, nor the slot selected for the
+   next boot (a write there has no revert behind it).
+2. No job: the kernel idle, no job waiting for its press, armed, running or
+   paused (a cloud print paused past its grace among them: its controller
+   still reports it running), no Grbl sender connected, and no restart
+   already scheduled (forgectrl's `machine_job_free`), for an update job's
+   start, a boot selection, a reboot, the reset of every setting, a
+   downgrade's or an unsigned install's button, and the factory return's
+   write, selection and reboot. One flash operation at a time (the update
+   lock, which `ffboot` takes for a switch too).
 3. Archive factory content before the write that would destroy the last
    copy of it (rootfs slots; boot0 and boot1 before a recovery refresh).
 4. Env flips are atomic: one `fw_setenv -s` transaction setting all four of
-   `mmcdev`, `mmchwpart`, `mmcpart`, `mmcroot`.
-5. Automatic paths (the release updater, the cloud restore) require a valid
-   signature, ForgeFIRM's or Glowforge's respectively. Manual uploads may
-   be unsigned behind an explicit "unsigned dev image" warning.
+   `mmcdev`, `mmchwpart`, `mmcpart`, `mmcroot`, read back. There is no
+   variable-by-variable fallback, in the installer or in `ffboot`.
+5. The automatic path (the release updater) requires ForgeFIRM's
+   signature. A manual upload may be unsigned, installed only with the
+   machine's button held.
 6. The image must fit the 200 MiB slot; the build fails past the size gate
    rather than producing an unflashable release.
 7. Boot selection refuses targets that fail the content probe (no kernel,
-   no recognizable rootfs).
-8. Verify a written slot (fwup on-the-fly hashes, or an explicit readback
-   or mount check for raw writes) before flipping boot to it.
-9. **The product gate.** A signature says who made an archive, never what it
+   no recognizable rootfs), and, `-f` or not, a slot marked incomplete.
+8. A slot write is marked incomplete before its first byte
+   (`/data/forgefirm/slot-<name>.incomplete`, fsynced) and the mark is
+   removed only once the written filesystem verified from the media
+   (flushed, its cache dropped, mounted read-only with no journal replay,
+   its version file and kernel present). Boot never flips to an
+   unverified slot.
+9. **The version.** A release download is the release's tag (the archive's
+   `meta-version` equals it) and newer than the installed version; a
+   reinstall or an older release takes `downgrade=1`, and its install the
+   machine's button held. A manual upload that is not newer says so, and
+   installs on the same terms. Versions are compared parsed
+   (`v<major>.<minor>.<patch>[-suffix]`): a suffix marks a prerelease of
+   its number, the development archives' `v<release>-dev-<stamp>` and
+   `v<version>-dev` among them, and an installed version that is not one
+   is older than every release.
+10. **The product gate.** A signature says who made an archive, never what it
    is, and `fwup -a` applies whatever task it finds. Firmware and
    [extension packages](extensions.md#the-archive) are the same container,
    so every firmware path (the upload, the release download, and the apply,
@@ -91,39 +112,90 @@ and the like). No flash path mounts the slot to edit it.
 
 `ffboot` performs the atomic env flip (invariant 4) and the slot inventory:
 `ffboot -l` lists every candidate (eMMC p1 and p2, legacy p4, SD) by
-read-only mount, reading the factory `/etc/version` or
-`/etc/forgefirm-version` and the kernel presence, plus the current env
-selection, in machine-parsable output. The panel and the installer both
-reuse this probe. `ffboot` also ships `fw_env.config`. The operator's use of
-it is on [Recovery](../../install/recovery.md#ffboot).
+read-only mount with no journal replay, reading the factory `/etc/version`
+or `/etc/forgefirm-version` (its first line only, printable ASCII, at most
+64 characters, so a version file can never add a line) and the kernel
+presence, a slot's incomplete-write mark (`slot.<name>.incomplete=yes`),
+plus the current env selection, in machine-parsable output. The panel runs
+it for its inventory; the installer, which runs before any `ffboot` is on
+the machine, has its own probe that reads the same files the same way. A
+switch takes the update lock without waiting (an update holding it refuses
+the switch), and refuses a slot marked incomplete whatever `-f` says; `-f`
+skips only the content probe. Without `-n` a switch reboots at once.
+`ffboot`'s host test is `forgetest/tests/test_ffboot.py` (the `forgefirm`
+repository). `ffboot` also ships `fw_env.config`. The operator's use of it
+is on [Recovery](../../install/recovery.md#ffboot).
 
 ## The slot installer
 
 `install-forgefirm.sh` is a single-stage script run from factory firmware
 (the procedure is on [Install](../../install/install.md)):
 
-1. **Sanity.** The factory 3-partition layout, both slots 200 MiB, the
-   active slot detected (`rdev`), enough `/data` space.
-2. **Archive.** Every factory slot version not already archived:
+Each release publishes its installer as the asset `install-forgefirm.sh`,
+stamped by `release.sh` with the release's tag (`RELEASE_TAG`): it
+downloads `releases/download/<tag>/forgefirm.fw` and refuses a download
+whose `meta-version` is not that tag. The copy in the source tree carries
+no tag and downloads `releases/latest`. At its start the installer prints
+the release key it carries, in hex in groups of eight; each release's notes
+print the same, as does [Install](../../install/install.md).
+
+1. **Sanity.** Factory firmware running, the booted slot from `root=` on
+   the kernel command line (p1 or p2), both slots 200 MiB, enough `/data`
+   space, and the board's revision read from its fuse (step 6 holds the
+   new image to it); an unreadable fuse stops the install with nothing
+   written. The saved environment is read before anything is written:
+   `mmcroot` must name an eMMC slot (or, with no `mmcroot`, `mmcpart` with
+   `mmcdev` 1), and `mmcdev`, `mmcpart` and `mmcroot` must agree. When it
+   names the target slot (a factory update that has not restarted, an
+   earlier `ffboot -n`), the next boot is pointed back at the running slot
+   before anything else is written.
+2. **Stop the Glowforge services**, then refuse while an `fwup` process
+   runs (found by its name in `/proc`, which needs no tool) or the target
+   is open (`fuser`, where the factory firmware has it): a factory update's
+   `fwup` outlives its service's stop. The target is probed again, and must
+   hold what the operator was shown, and the saved environment is read
+   again, the next boot pointed back once more if an update moved it onto
+   the target meanwhile. From here until the slot write begins, a failure
+   starts the services again.
+3. **Archive.** Every factory slot version not already archived:
    `dd | gzip` to `/data/forgefirm/archive/factory-rootfs-<ver>.img.gz`
-   with a manifest line (slot, version, date, md5); also boot0 and boot1
-   (32 MiB) into the archive, ahead of the recovery refresh. With both
-   slots archived, any later overwrite needs no second archive step.
-3. **Fetch** `forgefirm.fw` from GitHub releases (fixed asset name; the
-   `releases/latest/download/` URL needs one, and the version lives in the
-   fwup metadata and the release tag), or take a local file argument for
-   offline and dev installs. The download makes up to five tries, spaced
-   5, 15, 30 and 60 seconds apart; each try resumes the partial file
-   (`curl -C -`) and is bounded (20 s to connect, and a stall below 1 KB/s
-   for 30 s ends the try). A full disk and a missing release (HTTP 404) end
-   the tries at once. The file takes its name only when curl finished.
-   Verify the signature against the ForgeFIRM public key embedded in the
-   installer (raw 32-byte form for the factory's fwup).
-4. **Apply** to the **inactive** slot (fwup plus the ForgeFIRM public key).
-   The booted factory install is not written; the first ForgeFIRM update
-   reuses its slot.
-5. **Atomic env flip** (the flip logic is embedded, because the factory
-   rootfs has no ffboot), then reboot.
+   with a manifest line (slot, version, date, md5; a line that cannot be
+   written stops the install); also boot0 and boot1 (32 MiB) into
+   `recovery-boot0.img.gz` and `recovery-boot1.img.gz`, ahead of the
+   recovery refresh. The archives are synced before the slot is written.
+   With both slots archived, any later overwrite needs no second archive
+   step.
+4. **Fetch** `forgefirm.fw` from GitHub releases (fixed asset name; the
+   version lives in the fwup metadata and the release tag), or take a local
+   file argument for offline and dev installs. The download makes five
+   tries in all, spaced 5, 15, 30 and 60 seconds apart; each try resumes
+   the partial file (`curl -C -`) and is bounded (20 s to connect, and a
+   stall below 1 KB/s for 30 s ends the try). A full disk and a missing
+   release (HTTP 404) end the tries at once. The file takes its name only
+   when curl finished. Verify the signature against the ForgeFIRM public
+   key embedded in the installer (raw 32-byte form for the factory's fwup),
+   then the product (`ForgeFIRM firmware`), the platform (`glowforge`),
+   the tag, and the version: an archive older than the ForgeFIRM in either
+   slot installs only on an explicit `y`.
+5. **Apply** to the **inactive** slot (fwup plus the ForgeFIRM public key),
+   the slot marked incomplete before the write. The booted factory install
+   is not written; the first ForgeFIRM update reuses its slot.
+6. **Verify** the written slot (mounted read-only with no journal replay):
+   its version file, its kernel, and the device tree this board's U-Boot
+   loads, `boot/imx6dl-glowforge-v<major><minor>.dtb` or `-v<major>.dtb`,
+   from the board revision in the fuse word `HW_OCOTP_GP1` (read at
+   `/sys/fsl_otp/`; a zero word reads as revision 12.0 with a serial number
+   fused, 13.0 without, as U-Boot reads it). A slot that fails stays marked
+   and the boot selection does not move. `/data/ffboot` is copied out of the
+   verified slot and put in place, each step checked, and the mark removed.
+7. **Atomic env flip** (the flip logic is embedded, because the factory
+   rootfs has no ffboot), read back, then the downloaded `.fw` is removed
+   and the machine reboots. A flip that does not read back prints what the
+   environment holds, which may be mixed, and names the button-hold
+   recovery.
+
+The installer runs on the factory firmware, where no forgectrl runs, and
+takes no update lock.
 
 Every run appends its steps to `/data/log/forgefirm/install/install.log`:
 the factory version and the slots, the operator's answers, each archive,
@@ -136,9 +208,12 @@ fails the install: with no writable log the lines go nowhere. The file's
 place in the log tree and in the export is on
 [Logging](logging.md#loggers-and-the-tree).
 
-No repartitioning, no `/data` backup and restore, no second stage. `ffboot`
-returns the machine to the intact factory slot, and `/data` (factory state,
-credentials, logs) is untouched.
+No repartitioning, no `/data` backup and restore, no second stage, and
+`/data` (factory state, credentials, logs) is untouched. ForgeFIRM replaces
+the factory firmware: the way back is the factory restore from the archive
+([Back to the factory firmware](../../install/factory-restore.md)). A rerun
+of the installer needs the factory firmware booted, and a target slot that
+does not hold factory firmware stops it until the operator types `ERASE`.
 
 ## Legacy p4 migration
 
@@ -149,10 +224,11 @@ delete p4, extend p3's end to the disk (its start unchanged), `resize2fs`.
 It is idempotent and power-safe: every step is keyed off actual disk state
 and re-runnable after interruption.
 
-A machine on the legacy p4 layout reaches the slot scheme by running the
-installer from its running ForgeFIRM (the same flow as above; with both
-factory slots intact, the newer is archived and the older overwritten), and
-the boot-time check reclaims p4 into p3 on the first slot boot. `/data`
+A machine on the legacy p4 layout reaches the slot scheme by switching to
+the factory firmware and running the installer there (the installer runs
+only on factory firmware booted from p1 or p2; the same flow as above, with
+both factory slots intact and archived), and the boot-time check reclaims
+p4 into p3 on the first slot boot. `/data`
 contents stay intact and grow to full size; a further boot is a no-op. The
 operator procedure is on
 [Legacy migration](../../install/legacy-migration.md).
@@ -227,39 +303,66 @@ found. A probe download (`probe=1`) runs the same job on the release's
 refuses it, the job ends with the file discarded, and a download already
 staged is left as it was. It is how a test drives the download without
 adding to the firmware file's count, which counts installs. `new` in the check's answer is the version order of
-`v<major>.<minor>.<patch>` tags; an installed version that is not one (a
-development build's stamp) is older than every release. The dismissed
-release is the settings key `update_dismissed`.
+`v<major>.<minor>.<patch>` tags (invariant 9); an installed version that is
+not one (a development build's stamp) is older than every release. The
+dismissed release is the settings key `update_dismissed`. Both curl calls
+take HTTPS alone, redirects included.
+
+A download fetches the release only when it is newer than the installed
+version, unless the request carries `downgrade=1`, so a refused download is
+never counted. The file arrives as `download.fw.part` and takes the name
+`download.fw` only once its signature (the release key alone), its product
+and its version (the release's tag) all passed; a cut or refused download
+never stands as a staged archive, and a start removes a `.part` a power
+loss left.
 
 All slot writes run on one background job (polled through
-`GET /update/status`), take the installer's `/data/forgefirm/update.lock`,
-require idle plus no diagnostic, refuse the booted root slot, verify the
-signature before writing, and re-verify the written filesystem.
+`GET /update/status`, whose `job` number the start's answer names, so a
+page acts only on the job it started), take `/data/forgefirm/update.lock`
+exclusively, require the machine free of every job (invariant 2) plus no
+diagnostic, refuse the booted root slot and the slot selected for the next
+boot, verify the signature before writing, mark the slot incomplete, and
+re-verify the written filesystem from the media. The slot guards are asked
+in the request's answer and again in the job, under the lock and the
+job's lease. The write runs in a process group of its own: forgectrl's
+stop ends it (TERM, then KILL after 2 s), and its slot keeps the mark. The
+inventory's `ffboot -l` takes the lock shared and never waits: while a
+write or a switch holds it, `GET /slots` answers from its last probe. The
+apply takes the staged archive named by `sha256=` (the SHA-256 the
+inventory and the upload's answer show), and refuses any other: the
+dialog's consent is to that archive.
 
 | Route | Purpose |
 |---|---|
-| `GET /slots` | The slot inventory (the ffboot probe) |
-| `POST /boot` | Set the boot target; probe-gated, refuses unprobeable targets |
+| `GET /slots` | The slot inventory (the ffboot probe), each slot's `incomplete` mark, and each staged archive's `version`, `newer`, `signature` and `sha256` |
+| `POST /boot` | Set the boot target; probe-gated, refuses unprobeable targets, a slot marked incomplete, and a held update lock; no `force` |
 | `GET /update/release` | The last answer of the release check: `available`, `version`, `current`, `new`, `published`, `bytes`, `notes`, `detail`, `checked`, `dismissed` |
 | `POST /update/check` | Check the latest release now; answers as `GET /update/release` |
 | `POST /update/dismiss?version=<tag>` | Dismiss the alert for that release (an empty version undoes it) |
-| `POST /update/download` | Download the `.fw` to `/data`; `probe=1` fetches the release's acceptance record instead, which is refused and discarded |
-| `POST /update/apply` | Verify and apply to the inactive slot, verify the written slot |
-| `POST /update/upload` | Streamed multipart upload to `/data` |
+| `POST /update/download` | Download the `.fw` to `/data`, newer than the installed version unless `downgrade=1`; `probe=1` fetches the release's acceptance record instead, which is refused and discarded |
+| `POST /update/apply` | Verify and apply to the inactive slot, verify the written slot; `sha256=` names the archive, `downgrade=1` and `confirm_unsigned=1` take the button held |
+| `POST /update/upload` | Streamed multipart upload to `/data`; the answer names the archive's version, whether it is `newer`, its signature and its SHA-256 |
 | `GET /update/status` | The background job's state |
 | `POST /restore/factory` | Factory restore from the archive (md5 checked); `source=cloud` answers 501 until it ships |
-| `POST /restore/factory-return?confirm=1` | The setup's factory-return exit (below) |
-| `POST /system/reboot` | Reboot |
+| `POST /restore/factory-return?confirm=1` | The setup's factory-return exit (below); the button held; `slot=a\|b` names the slot on a card boot |
+| `POST /system/reboot` | Reboot, 1 s after the answer; refused while a job runs (invariant 2) |
 
 Every state-changing call is behind forgectrl's auth layer (a login
-session, the panel token, and origin checks); unsigned installs
-additionally require the physical button held, and are refused while a job
-could take that press
+session, the panel token, and origin checks); unsigned and downgrade
+installs and the factory return additionally require the physical button
+held, and are refused while a job could take that press
 ([forgectrl](forgectrl.md#http-api)). `POST /update/apply` answers in this
-order: the `slot` and `file` parameters (400), the staged archive (404),
-then, for an unsigned install (`confirm_unsigned=1`), the job (409) and the
-button (403), then the slot guards (409: the booted root slot, the slot
-selected for the next boot, a slot that is not the factory geometry).
+order: the `slot` and `file` parameters (400), a `sha256` that is not one
+(400), the staged archive (404), then, for an unsigned or downgrade install
+(`confirm_unsigned=1`, `downgrade=1`), the job (409), the button (403), the
+reservation (409) and a `sha256` (400), then the slot guards (409: the
+booted root slot, the slot selected for the next boot, a slot that is not
+the factory geometry), then the job's start (409 while a job runs on the
+machine). The job refuses, in this order: an archive that is not the one
+`sha256` named, one fwup cannot read, a download not signed with the
+release key, an archive not signed with it without `confirm_unsigned=1`,
+the product gate, a download whose version is not its release's tag, and
+an archive not newer than the installed version without `downgrade=1`.
 
 **The record in the log.** Every forgectrl start logs the version that
 runs, its slot, and its root device as the kernel command line names it
@@ -274,11 +377,22 @@ its export are on [Logging](logging.md).
 **The factory return.** Every screen of the first-run setup carries a
 footer link, "Go back to the factory firmware"
 ([Setup](../../usage/setup.md#go-back-to-the-factory-firmware)).
-After a confirmation, `POST /restore/factory-return?confirm=1` runs. It
-restores the archived factory image into the other slot, when that slot no
-longer holds one. Then it moves the boot selection and reboots. It runs as
-the update manager's background job, under the same lock and interlocks.
-Reinstalling ForgeFIRM afterward is the installer again from the console.
+With the machine's button held inside the page's reservation of it
+([forgectrl](forgectrl.md#http-api)), `POST /restore/factory-return?confirm=1`
+runs: the factory firmware it boots may update itself over the other slot,
+which ends ForgeFIRM on the machine until a console reinstall. It restores
+the archived factory image into the other slot, when that slot no longer
+holds one; when that slot is already the next boot, the next boot is
+pointed back at the running slot before the restore. Booted from an SD
+card, the slot is the one holding the factory image, or the one the
+request names when neither does. Then it moves the boot selection and
+reboots 5 s after the job's end, for the button to be let go (U-Boot may read
+a button held at power-on as a request for the factory recovery). A job
+that starts during the restore or the selection keeps the machine: the
+return asks again before the restore, before the selection and after it,
+and stops with the next boot on the running slot. It runs as the update
+manager's background job, under the same lock and interlocks. Reinstalling
+ForgeFIRM afterward is the installer again from the console.
 
 **What `/data/forgefirm/` holds.** Beside the archive and the update lock:
 
@@ -316,13 +430,15 @@ Functions of the panel page:
   64 KiB. Accepts a `.fw` (verified; warns if unsigned) and nothing else.
 - **Boot selector** including SD, with warnings, most prominently on
   switch-to-factory: the factory updater may auto-update and overwrite the
-  other slot. Refuses unprobeable targets.
+  other slot. Refuses unprobeable targets and a slot marked incomplete,
+  which the inventory shows as such.
 - **Factory restore:** from the `/data` archive (offline, md5 checked), to
   the inactive slot, then flip. A restore from the cloud latest and a
   cleanup of ForgeFIRM's files in `/data` are open items.
-- Interlocks throughout: idle-only, the update lock, never the active slot,
-  never the slot already selected for the next boot (a write there has no
-  revert behind it), and rollback = flip back to the previous slot.
+- Interlocks throughout: no job (invariant 2), the update lock, never the
+  active slot, never the slot already selected for the next boot (a write
+  there has no revert behind it), the incomplete mark, and rollback = flip
+  back to the previous slot.
 
 The operator's view is on [Updating](../../install/updating.md).
 
@@ -361,8 +477,14 @@ slot scheme.
 - **Artifacts** (consumers: the installer, the update manager, recovery):
   `forgefirm.fw` (fixed asset name; signed; the version in the fwup
   metadata = the release tag `v<semver>`; tasks `upgrade.a` and
-  `upgrade.b`, `complete` with the recovery refresh), `sha256sums.txt`,
+  `upgrade.b`, `complete` with the recovery refresh), `install-forgefirm.sh`
+  (stamped with the release's tag), `sha256sums.txt`,
   `forgefirm-image-glowforge.rootfs.wic.gz` (SD burns).
+- **The incomplete-write mark:** `/data/forgefirm/slot-<name>.incomplete`
+  (`a` for p1, `b` for p2), written and synced before a slot write by
+  forgectrl and the installer, removed once the written slot verified;
+  `ffboot` refuses to select a marked slot and lists the mark. A console
+  `fwup` writes no mark.
 - **Env:** SD = `0/0/1//dev/mmcblk1p1`; slot N = `1/0/N//dev/mmcblk2pN`
   (`mmcdev/mmchwpart/mmcpart/mmcroot`, always one transaction).
 - **Archive layout:** `/data/forgefirm/archive/` holds

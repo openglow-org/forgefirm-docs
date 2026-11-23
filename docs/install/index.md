@@ -92,9 +92,9 @@ Before anything is overwritten, the installer archives **every** factory
 firmware version on the machine, both rootfs slots and the recovery boot
 partitions, to `/data/forgefirm/archive/`. A full offline factory restore
 is therefore always possible, with no Glowforge cloud required. The archive
-holds `factory-rootfs-<ver>.img.gz` for each factory version, `boot0.img`
-and `boot1.img`, and a `manifest` with the slot versions, dates, and
-checksums. A restore runs from the control panel
+holds `factory-rootfs-<ver>.img.gz` for each factory version,
+`recovery-boot0.img.gz` and `recovery-boot1.img.gz`, and a `manifest` with
+the slot versions, dates, and checksums. A restore runs from the control panel
 ([Back to the factory firmware](factory-restore.md)).
 
 ## The first boot

@@ -32,23 +32,35 @@ Log in at the factory console ([Serial access](serial-access/index.md); login
 `root`, no password) and run:
 
 ```sh
-curl -fL https://raw.githubusercontent.com/openglow-org/forgefirm/master/scripts/install-forgefirm.sh --output /tmp/install-forgefirm.sh
+curl -fL https://github.com/openglow-org/forgefirm/releases/latest/download/install-forgefirm.sh --output /tmp/install-forgefirm.sh
 sh /tmp/install-forgefirm.sh
 ```
 
 If you receive a certificate error, wait a few moments and try again. Your device hasn't set its clock yet.
 
-The installer comes from GitHub as it stands, so a first install trusts
-GitHub for the installer itself. What it installs, it checks: the installer
-carries the release public key and applies only a `forgefirm.fw` that key
-signed. You can check that the installer you downloaded carries the release
-key before you run it:
+Each release carries its own installer, `install-forgefirm.sh`. That
+installer downloads that release's `forgefirm.fw` and refuses a download of
+any other version. The command above takes the latest release's installer. To install
+a given release, put `download/v<version>` in place of `latest/download`.
+
+The installer comes from GitHub, so a first install trusts GitHub for the
+installer itself. What it installs, it checks: the installer carries the
+release public key and applies only a `forgefirm.fw` that key signed. When
+it starts, it prints the key:
+
+```text
+Release key: 7c7c3f37 91ffe6db 81c63441 4b6fabed 1465fb29 25b6b163 b21d38cb fb859175
+```
+
+Each release's notes print the same key. If the key the installer prints is
+any other, stop: answer anything but `y` at its prompt, and nothing is
+written. You can also check the key before you run the installer:
 
 ```sh
 grep '^PUBKEY=' /tmp/install-forgefirm.sh
 ```
 
-It must print this line, the release key byte by byte:
+It must print this line, the same key byte by byte:
 
 ```text
 PUBKEY='\x7c\x7c\x3f\x37\x91\xff\xe6\xdb\x81\xc6\x34\x41\x4b\x6f\xab\xed\x14\x65\xfb\x29\x25\xb6\xb1\x63\xb2\x1d\x38\xcb\xfb\x85\x91\x75'
@@ -57,35 +69,55 @@ PUBKEY='\x7c\x7c\x3f\x37\x91\xff\xe6\xdb\x81\xc6\x34\x41\x4b\x6f\xab\xed\x14\x65
 On a ForgeFIRM machine, `/etc/forgefirm/keys/forgefirm-release.pub` holds
 the same key in base64: `fHw/N5H/5tuBxjRBS2+r7RRl+ykltrFjsh04y/uFkXU=`.
 
-For an offline install, place a `forgefirm.fw` on `/data` beforehand and
-pass its path:
+For an offline install, place both files on `/data` beforehand: the
+release's `install-forgefirm.sh` and its `forgefirm.fw`. Then run the
+installer with the archive's path:
 
 ```sh
-sh /tmp/install-forgefirm.sh /data/forgefirm.fw
+sh /data/install-forgefirm.sh /data/forgefirm.fw
 ```
+
+The installer checks that the image carries the device tree for your
+board's revision. It does not check the model (Basic, Plus or Pro). The
+camera path for the 8 MP camera is written but untested.
 
 ## What the installer does
 
 One stage, no intermediate reboots. The installer:
 
 1. Confirms it is running on factory firmware, from a factory eMMC slot,
-   with the factory partition layout.
-2. Stops the Glowforge services (including the updater).
+   with the factory partition layout, reads the board's revision, and reads
+   the saved boot environment.
+   An environment that names no eMMC slot, or a mixed one, stops the
+   install before anything is written. When the slot it is about to write
+   is already selected for the next boot (a factory update that has not
+   restarted yet), it points the next boot back at the running slot first.
+2. Stops the Glowforge services (including the updater). A factory update
+   that is still writing stops the install: wait for it to finish, then run
+   the installer again.
 3. Archives every factory slot version and the recovery boot partitions to
    `/data/forgefirm/archive/` (manifest with checksums; a few minutes each,
    with progress).
-4. Downloads the latest `forgefirm.fw` release (or uses the local file you
-   passed) and **verifies its signature** before touching anything. A
-   download that fails is resumed and tried again, up to five times.
+4. Downloads its release's `forgefirm.fw` (or uses the local file you
+   passed) and **verifies its signature**. This comes after the services
+   are stopped and the archives are written, and before the slot is
+   written. A download that fails is resumed and tried again: five tries in
+   all.
 5. Writes ForgeFIRM to the inactive slot with the factory's own `fwup`,
-   then verifies the written filesystem.
+   then verifies the written filesystem and checks that it carries the
+   device tree for your board. The slot is marked incomplete from before
+   the write until it verifies, and `ffboot` never selects a marked slot.
 6. Installs `/data/ffboot` (the boot-slot tool) and switches the saved
-   U-Boot environment to the new slot. The switch is read-back verified; on
-   any failure the machine keeps booting factory firmware.
+   U-Boot environment to the new slot, in one transaction that is read back.
 7. Reboots into ForgeFIRM.
 
 If the installer stops, it says why, and nothing about the boot has changed
-unless it says otherwise. Fix the cause and run it again: the archives are
+unless it says otherwise. A stop before the slot write starts the Glowforge
+services again; after it, they stay stopped until the machine restarts. If
+the environment write does not read back, the installer prints what the
+environment holds: if the machine then does not start, hold its button at
+power-on until it turns purple, then let go, for the factory recovery
+([Recovery](recovery.md#the-factory-recovery-mode)). Fix the cause and run it again: the archives are
 kept, so a second run goes straight to the step that failed. Every run is
 recorded in the install log, and the panel's log export carries it
 ([The slot installer](../technical/forgefirm/install-and-update.md#the-slot-installer)),

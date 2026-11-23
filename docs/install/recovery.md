@@ -29,7 +29,11 @@ Work down the ladder. Each step is more involved than the one before it.
    ([Serial access](serial-access/index.md)). From the factory firmware,
    rerunning the installer recovers a broken ForgeFIRM install: it skips
    the archives it already has and rewrites the ForgeFIRM slot
-   ([Install](install.md)).
+   ([Install](install.md)). It runs only with the factory firmware booted,
+   that is, after a factory restore
+   ([Back to the factory firmware](factory-restore.md)), and a target
+   slot that does not hold factory firmware stops it until you type
+   `ERASE`.
 
 ## Check a downloaded image
 
@@ -63,20 +67,28 @@ the dev key's public half, which checks the dev archive's signature
 installer places it at `/data/ffboot` on the factory firmware:
 
 ```sh
-ffboot -l     # inventory: what is in each slot, what boots next
-ffboot -e2    # select slot 2 for the next boot (-e1 for slot 1)
+ffboot -l      # inventory: what is in each slot, what boots next
+ffboot -e2 -n  # select slot 2 for the next boot (-e1 for slot 1)
 ```
+
+`ffboot -e2` selects slot 2 and reboots at once; add `-n` to select it
+without rebooting. It does not check for a job: never run it while one runs.
 
 `ffboot -l` inventories every candidate (the eMMC slots, a legacy `p4`, and
 an SD card) by a read-only mount: the version file of the system in it, and
 the presence of a kernel, plus the current selection in the saved
-environment. The output is machine-parsable; the control panel and the
-installer reuse the same probe.
+environment. The output is machine-parsable; the control panel runs it.
+The installer, which runs before `ffboot` is on the machine, reads the same
+files with a probe of its own.
 
 A target is probed first. `ffboot` refuses to select a slot that does not
-look bootable (no kernel, or no recognizable rootfs); `-f` overrides. The
-switch is atomic: one transaction sets all four environment variables
-(`mmcdev`, `mmchwpart`, `mmcpart`, `mmcroot`). Rollback from a bad slot is
+look bootable (no kernel, or no recognizable rootfs); `-f` overrides that
+probe. A slot an update left half-written carries a mark
+(`slot.<name>.incomplete=yes` in the inventory), and `ffboot` never selects
+it, `-f` or not: write it again first. While an update writes a slot, a
+switch is refused. The switch is atomic: one transaction sets all four
+environment variables (`mmcdev`, `mmchwpart`, `mmcpart`, `mmcroot`) and
+reads them back. Rollback from a bad slot is
 the same operation: select the previous slot. The eMMC has two 200 MiB rootfs
 slots, `mmcblk2p1` (slot 1) and `mmcblk2p2` (slot 2); the saved U-Boot
 environment selects the one that boots, and an SD card is a third boot

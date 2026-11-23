@@ -206,21 +206,41 @@ a machine without an account: the token alone writes nothing there, the
 account step included, and the refusal says to hold the machine's button
 through a restart, which resets the account.
 
-Five routes additionally take the physical button
-held: an unsigned firmware install (`POST /update/apply` with
-`confirm_unsigned=1`), `POST /system/reset`, `POST /ext/key`,
-`POST /ext/install`, and `GET /fuse-identity`. A refused unsigned install
-answers 403 with `"button": "not held"`, as a refused reset does. A job
-would take the hold as its own press, so each of the five is refused with
+Six routes additionally take the physical button
+held: an unsigned or downgrade firmware install (`POST /update/apply` with
+`confirm_unsigned=1` or `downgrade=1`), `POST /system/reset`,
+`POST /restore/factory-return`, `POST /ext/key`, `POST /ext/install`, and
+`GET /fuse-identity`. A refused install answers 403 with
+`"button": "not held"`, as a refused reset and a refused factory return do.
+A job would take the hold as its own press, so each of the six is refused with
 409 before the button is read: "a job waits for the button press: cancel
-it first" while a controller reports its armed window open or the GRBL
-controller waits for the press, "a job is running or paused: finish or
-cancel it first" while the GRBL controller's state is `Run` or `Hold`
+it first" while the running controller's last report says it is armed
+or the GRBL controller waits for the press, "a job is in progress (the
+controller reports it running or paused)" while that report says mode
+`run` (a cloud print paused past its grace, its window closed, among them:
+a press would re-arm it; a GRBL controller also reports `run` while its
+coolant output is on, so an M8 a Grbl sender leaves on at idle refuses
+these routes until an M9 or a restart of the controller), "a job is running or paused: finish
+or cancel it first" while the GRBL controller's state is `Run` or `Hold`
 (`job_takes_button` in `main.c`), and "the GRBL controller's state cannot
 be read, so a job could be waiting for the button press" while a live GRBL
 controller's state file is not current ([Controller state
-reports](#controller-state-reports)). The button counts only inside the
-control panel's own reservation of it: the panel's hold dialog takes
+reports](#controller-state-reports)). The controller's last report counts
+whatever its age, until the next report or the controller's stop: a
+controller gone silent in its wait for the press still holds that job.
+With no job left to cancel, the way out is the controller's stop then
+start (`POST /controller/stop`, then `POST /controller/start`), a mode
+switch, or a power cycle; a restart from the panel is refused meanwhile. A
+report that passed its check as its controller was stopped stores
+nothing.
+The firmware installs, the reset and the factory return ask more before
+the button: the kernel idle, no Grbl sender connected, and no restart
+already scheduled ("the machine is restarting": a reboot, the reset or the
+factory return scheduled one); the reboot route and the reset hold the
+machine's lease from that check to the reboot's schedule, as the factory
+return's job does, so no update job starts in between. The button counts
+only inside the control panel's own reservation of it: the panel's hold
+dialog takes
 `POST /button/reserve?on=1` when it opens and renews it every second, and
 asks for the press only once the answer says `ready`
 ([The reserved button](cooling-engine.md#the-reserved-button)). A button

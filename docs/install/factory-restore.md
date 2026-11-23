@@ -37,4 +37,6 @@ untouched, and ForgeFIRM's own files under `/data/forgefirm/` stay.
 
 Run the installer again from the factory console ([Install](install.md)). It
 skips the archives it already has and writes ForgeFIRM to the slot that is
-not running.
+not running. A target slot that does not hold factory firmware (the slot
+ForgeFIRM ran from, until a factory update overwrites it) stops the
+installer until you type `ERASE`.
