@@ -389,10 +389,24 @@ answering at address 0x47 ([Buses](buses.md)).
 
 Two head firmware versions are in the factory's releases: **0be0123e**,
 which releases 1.2.0 to 1.11.2 carry, and **0bb13047**, which every release
-from 1.12.1 on carries; the factory's head update reflashes a head that
-reports any other version. The bench reference's head reports 0bb13047. Its
-hardware id, 044c, is a constant in the image, not a strap on the board, and
-the 034c and 044c builds differ only in two pins' setup, not in the beam path.
+from 1.12.1 on carries. At boot the factory's head update reflashes a head
+whose hardware id has an image in the release (034c and 044c, both
+0bb13047) and whose version differs; a head with no image of its own there,
+such as the 104c head of a newer Basic, keeps its firmware. The bench
+reference's head reports 0bb13047. Its hardware id, 044c, is a constant in
+the image, not a strap on the board, and the 034c and 044c builds differ
+only in two pins' setup, not in the beam path.
+
+The id's low byte, 0x4c, marks a laser head, and its high byte is the
+head's generation. The factory app drives a head of generation 2 or later
+through one class and an earlier head through another, and the two differ
+only in the lens's step mode: from generation 2 on the app sets it in
+register 0x06 bit 3 (set is half step) and reads the write back, homing the
+lens in full steps and making its last approach, and every move after it,
+in half steps; an earlier head's step mode is fixed, and the app counts its
+steps as half steps. A head whose low byte is not 0x4c is refused (`no
+usable head found, unable to cut`). How ForgeFIRM takes the id is on
+[the kernel module](../forgefirm/kernel-module.md#sysglowforgehead).
 
 - **The reading.** The detector's signal reaches the MCU's converter as a
   differential pair, PTE16 against PTE17. Under 0bb13047 every sample is

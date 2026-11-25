@@ -829,7 +829,7 @@ is supported within a section.
 | | `status_service_url` | WebSocket control URL (`wss://status.glowforge.com`). |
 | | `user_agent` | The User-Agent the service sees (default `OpenGlow/<fw_version>`). |
 | `[MACHINE]` | `serial`, `password` | **Credentials** the machine signs in with (below). |
-| | `hostname`, `head_id`, `head_serial`, `head_firmware` | Optional identity overrides reported in the settings report. |
+| | `hostname`, `head_id`, `head_serial`, `head_firmware`, `pic_id` | Optional identity overrides reported in the settings report. Without one, the machine reports what it reads: the head's `info` and the PIC's ID word (`PCid`); a PIC ID the start cannot read leaves `PCid` at its default, 19795. |
 | `[FACTORY_FIRMWARE]` | `check` | Whether to query the advertised firmware version. |
 | | `fw_version`, `app_version` | Optional reported-version overrides. |
 | `[EMULATOR]` | `base_dir` | Root for the emulator's resource folders. |

@@ -935,6 +935,17 @@ other bits never fail it. A write that needed more than one try is logged
 and the write fails with the bus's error, or `EIO` when the writes went
 through.
 
+The driver binds to a laser head of generation 2 or later. Register 0 is
+the head's ID word: the low byte 0x4c marks a laser head, the high byte is
+its generation (0x044c on the bench reference; 0x034c and 0x104c are heads
+of generation 3 and 16). The probe logs both (`head connected: id 0x044c,
+generation 4`). From generation 2 on the lens's step mode is register 0x06
+bit 3 ([z_mode](#z_mode)), which every ForgeFIRM lens move writes first. A
+head of generation 0 or 1 has a fixed step mode, so ForgeFIRM's full-step
+lens moves, which count two half-steps each, would travel half as far as
+they count: the probe refuses it (`head generation 1 is not supported (id
+0x014c)`). Any other word is no head (`head not detected`).
+
 ### accel_irq
 
 Read, ASCII, 0-1
@@ -1151,9 +1162,10 @@ the full transaction than read alone, a constant. The thread runs at normal prio
 at the default rate), and after an overrun the grid restarts from the
 moment it notices.
 
-A read counts only when register 0 holds the PIC's ID (0x4d53, what `id`
-reads): a PIC that is reset or absent reads as all zeros or all ones with no
-bus error, so a read without the ID is counted as an error. After an error,
+A read counts only when register 0 holds the PIC's ID word, the one the
+probe latched (see [id](#id)): a PIC that is reset or absent reads as all
+zeros or all ones with no bus error, so a read without the ID is counted as
+an error. After an error,
 or a gap of more than two periods since the last good read (a stall, an
 overrun), both windows start over, so the one-second and ten-second means
 hold one unbroken run of reads and never an old run with a new read on its
@@ -1212,10 +1224,12 @@ without the ID. Two things keep that from stopping a machine:
   is a write; a write the PIC was already part way through completes with
   zero bytes, so its value is at most the low byte it had already taken.
   Nine zero bytes show the phase, by
-  where two whole replies of the ID (0x53, then 0x4d) land in what comes
-  back: 0 in step, 1 or 2 bytes out. That many zero bytes more complete the
-  PIC's transaction, and a read of register 0 in step must then return the
-  ID in both frames. A reply that shows no phase sends nothing more; two
+  where two whole replies of one ID word (its low byte, then 0x4d) land in
+  what comes back: 0 in step, 1 or 2 bytes out; once the probe has latched
+  an ID, only that word shows a phase. That many zero bytes more complete
+  the PIC's transaction, and a read of register 0 in step must then return
+  the word the phase showed in both frames. A resync during the probe
+  latches that word as the PIC's ID. A reply that shows no phase sends nothing more; two
   tries, then the resync gives up, and the outputs get no write. Once the
   ID reads, every output is written again with the last value the driver
   sent, under the same hold of the lock, so nothing lands in between: the
@@ -1264,9 +1278,24 @@ ground.
 
 ### id
 
-Read, ASCII, 19795
+Read, ASCII (19795 on the bench reference)
 
-Firmware ID of the PIC analog/digital I/O.
+The PIC's ID word, register 0, read live. The word is a constant of the
+PIC's firmware build: the high byte is `M` (0x4d) in every build and the low
+byte names the build (0x53 on the bench reference; 0xac, 19884 in all, on a
+newer Basic).
+
+The probe takes the word register 0 shows in both frames of one transfer,
+or, when that read is out of step, the word a resync brings back in step
+([The PIC across a reboot](#the-pic-across-a-reboot)), provided its high
+byte is 0x4d and its low byte is neither 0x00 nor 0x4d. A PIC one byte out
+of step reads its low byte as the high byte, over a zero filler byte
+(`5300` on the bench reference), so a word ending in 0x00 could be an out of
+step PIC whose low byte is 0x4d; and a low byte of 0x4d would match two
+phases. The probe logs the word (`found device, ID=4d53`)
+and latches it; from then on a reply counts only with that word, so a PIC
+that answers any other word after the probe reads as lost. A PIC that shows
+no such word fails the probe.
 
 ### lid_ir_1, lid_ir_2, lid_ir_3, lid_ir_4
 
