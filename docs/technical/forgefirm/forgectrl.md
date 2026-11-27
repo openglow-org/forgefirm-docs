@@ -1771,7 +1771,9 @@ daemon on a host: the switches check held at its first edge, six requests
 refused in its name, and `lease.changed` with the take before the free;
 and a setup check and an update job each giving the lease back before
 it reads ended, so a start in the gap after (held open by the test hook
-`GF_RUN_END_GAP_MS`) finds it free.
+`GF_RUN_END_GAP_MS`) finds it free, the same when its worker thread
+cannot be started (the test hook `GF_THREAD_FAIL_FILE` fails one thread
+start, and the failed start is refused).
 
 ## Pulse-device ownership
 
