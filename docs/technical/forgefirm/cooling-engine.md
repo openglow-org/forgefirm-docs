@@ -564,8 +564,9 @@ The engine reads the directory once a tick:
 | fresh and not `raised` | Nothing |
 | stale and `required` | The hold stands whatever the file last said, with the reason `<id>: the extension host is not answering` |
 | stale and not `required` (advisory) | Dropped, and logged once |
-| missing, for a package named under `/data/forgefirm/ext/required-holds/` | The hold stands, with the same reason: the files are on a tmpfs and gone with a reboot, and a host that never came up wrote none. The host keeps one empty file there per required hold; only the names are read |
-| not readable as a hold file, or one of more than 32 | The hold stands: what it meant is not known |
+| missing, for a package named under `/data/forgefirm/ext/required-holds/` | The hold stands, with the same reason: the files are on a tmpfs and gone with a reboot, and a host that never came up wrote none. The host keeps one file there per required hold, holding the controller modes the package runs in (`grbl`, `cloud`, or both). A marker whose modes leave out the controller the supervisor runs, while that controller is the stored mode's, holds nothing: that package does not run. A marker with no modes in it, one that cannot be read, and every marker while no controller runs or what runs is not the stored mode's, hold |
+| not readable as a hold file (a FIFO or anything else that is not a regular file among them), or one of more than 32 | The hold stands: what it meant is not known |
+| a required-hold marker past the 32nd | The hold stands: more markers than there are package accounts is a defect |
 
 The first hold that stands, by file name, gives the reason. A package's
 words are cut to printable ASCII without the quote and the backslash

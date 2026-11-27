@@ -312,7 +312,7 @@ consent do not change shape as each one lands.
 | `settings.own` | The package's own settings, declared in its manifest ([A package's own settings](#a-packages-own-settings)) | yes | |
 | `camera.lid`, `camera.head` | That camera's frames, under the privacy gate: one frame, never while a job is armed, or the video on its page ([A package's camera](#a-packages-camera)) | yes | |
 | `motion.jog` | Dark jogs inside the jog bounds, and canceling one ([A package's jog](#a-packages-jog)) | yes | |
-| `motion.job` | Running a program as the machine's one sender, under every arm gate ([A package's job](#a-packages-job)) | yes | required |
+| `motion.job` | Running a program, in millimeters, as the machine's one sender, under every arm gate ([A package's job](#a-packages-job)) | yes | required |
 | `button` | Asking for a press of the machine's button, the one way a package gets one; no laser job starts while the package asks ([A package asks for a press](cooling-engine.md#a-package-asks-for-a-press)) | yes | required |
 | `sender.keep_out` | Keeping the Grbl sender out while the package uses the machine, on an idle machine, holding the machine lease ([A package keeps the Grbl sender out](#a-package-keeps-the-grbl-sender-out)) | yes | required |
 | `job_time.run` | Not being frozen while a job is armed | yes, as a limit the host applies | required |
@@ -358,7 +358,7 @@ The extension root is `/data/forgefirm/ext`:
 | `keys/` | Public keys the owner added |
 | `index/` | The [signed index](#the-signed-index) as last verified: `index.json`, and `keys/<id>.pub` for each key it endorses |
 | `tmp/` | Staging, the host's alone |
-| `required-holds/` | One empty file per package whose hold the operator marked required, so a hold fails closed across a reboot before the host has read anything |
+| `required-holds/` | One file per package whose hold the operator marked required, holding the controller modes it runs in, so a hold fails closed across a reboot before the host has read anything |
 | `settings/<id>.json` | A package's own settings, root's alone at 0600 |
 | `lock` | The host's lock, taken around every change to the root |
 | `state.json` | What no package can say about itself: the tier and the key that signed it, its account of the pool (`ffx0` to `ffx31`, the lowest free one), the operator's grants, enabled, quarantined, a count of the operator's enables, and a stamp every install writes anew |
@@ -592,22 +592,40 @@ loop that hangs lets every hold go stale, which is what it is.
 
 The operator marks a granted hold **required** or **advisory**
 (`forgeext hold <id> required|advisory`; advisory until marked), and the
-package is then named under `<root>/required-holds/` for the engine:
+package is then named under `<root>/required-holds/` for the engine, in a
+file that holds the controller modes its manifest names. The markers
+follow the state at once, at every command that changes it (an install
+among them: a version that drops `hold` loses its marker, and a later
+version that asks for a hold again comes back advisory), and at every turn
+of the host; a marker that already says what it should is not written
+again:
 
 | The package | Advisory | Required |
 |---|---|---|
 | runs, and has run healthy | What it last said | What it last said |
 | has started and not yet run healthy | What it last said | Raised by the host: "the extension has only just started". A package that ends at every start reads as running for a moment each time, and a required hold does not flicker clear with it |
 | should run and does not (ended, waiting, quarantined, the machine not ready) | Dropped, and logged once | Raised by the host: "the extension is not running" |
+| its modes not known to the host (its manifest has not read since the host started) | No file | Raised by the host, whatever the mode: "the extension is not running" |
+| runs only in the other controller mode | No file | No file; its marker holds nothing while the supervisor runs the stored mode's controller, and holds while no controller runs or what runs is not the stored mode's |
 | the host itself gone, however it went | Dropped by the engine | Stands in the engine, on the stale file or on the name alone |
 
 A running package raises and clears its own hold over its
 [API socket](#the-extension-api) (`POST /v0/hold`); its word starts clear
-with every start of its service. Extensions off and safe mode take every file away, and the engine does not
-look at the names then; a package that is disabled or removed loses its
-file and its name. Those are the operator's exits. A clean stop of the
-host removes the advisory files and leaves the required ones to go stale.
-`status.json` and `forgeext list` say which hold is which.
+with every start of its service. A raise is on disk before the package is
+told so; a clear waits for the turn. A raise that lands while the host's
+turn is between reading the package's word and writing its table is
+written over by that turn and stands again at the next one. A
+required hold of a service that ends is raised in the host's words as the
+end is seen, and every required hold is raised before a clean stop stops
+its package. Extensions off and safe mode take every file away, and the
+engine does not look at the names then; a package that is disabled or
+removed, or whose hold is made advisory, loses its file at once (a file a
+stopped host left included) and its name. Those are the operator's exits.
+A settings file the host cannot read is not extensions off: the value it
+last read stands until the file reads again, as in the engine. A clean
+stop of the host removes the advisory files and leaves the required ones
+to go stale, raised. `status.json` and `forgeext list` say which hold is
+which.
 
 **One host, and nothing it did not start.** The host holds a lock
 (`/run/forgefirm/ext/daemon.lock`) for its lifetime, and a second one is
@@ -879,8 +897,8 @@ What does not fit is refused with a status and a sentence
 | `POST /v0/camera` | `camera.lid` or `camera.head`, for the one it asks for | The body `{"camera": "lid"\|"head", "resolution": "full"\|"half", "quality": 1-100, "lamp": 0-1023}` (the camera required, the rest optional, and no other key); **the answer is a JPEG**, not JSON |
 | `POST /v0/motion/jog` | `motion.jog` | The body `{"x":, "y":, "z":, "feed":}` in millimeters and mm/min, each a number and no other key, at least one axis moving; the machine's answer. The host names the package to the machine, so while it keeps the Grbl sender out its jog passes the lease it holds. Refused (`409`) while the laser's armed window is open |
 | `POST /v0/motion/cancel` | `motion.jog` | Ends a jog this package started (another's is `409`); the machine's answer |
-| `POST /v0/motion/job` | `motion.job`, granted | The body `{"program": "<a file of its own data>", "lit_within_s":, "timeout_s":}`; the machine's answer |
-| `POST /v0/motion/job/abort` | `motion.job`, granted | Ends the running job |
+| `POST /v0/motion/job` | `motion.job`, granted | The body `{"program": "<a file of its own data, in millimeters>", "lit_within_s":, "timeout_s":}` (the two bounds go to the machine to the millisecond); the machine's answer. A name that is not a regular file of the package's data (a link, a directory, a FIFO) is `400`, and the host never waits on what the name points at |
+| `POST /v0/motion/job/abort` | `motion.job`, granted | Ends the package's own running job; another party's is `409` |
 | `GET /v0/sender` | `sender.keep_out`, granted | `{"out": bool, "released": bool}`: whether this package keeps the Grbl sender out, and whether the operator let the sender back in while the package still claims it |
 | `POST /v0/sender` | `sender.keep_out`, granted | The body `{"out": true}` or `{"out": false}` and nothing else keeps the Grbl sender out or lets it back in; the same answer, or the machine's refusal in its words |
 | `POST /v0/button/ask` | `button`, granted | Asks for a press of the machine's button, or keeps asking: the body empty, `{}`, or `{"end": true}` to withdraw the ask, and nothing else. `{"state": "waiting"}` (reserved, and not yet in force, or a job came to wait for the button under the ask: no press is this package's), `"ready"` (the next press is this package's), `"pressed"` (that press, said once, and gone if it is not collected within 5 s), or `409` with who holds the button. Each call keeps the ask 10 s; call a few times a second while the ask waits for its press ([A package asks for a press](cooling-engine.md#a-package-asks-for-a-press)) |
@@ -892,10 +910,17 @@ A capability the package does not hold is `403` in words, a path the API
 does not have is `404`, and the machine routes are relayed only as JSON
 objects (`502` when forgectrl does not answer, or answers anything else).
 The broker runs on a thread of its own, so a slow answer from forgectrl
-delays other packages' requests and never the supervisor's turn. Each
+never delays the supervisor's turn. Every request that asks the machine (a
+machine route, a jog, a job, the sender, the button, a package's settings)
+waits on a second thread, one at a time in the order they came, so a slow
+answer delays other such requests and never a hold, an events poll, or a
+capture's start. An answer a package does not read is cut off after half a
+second, and the broker's lock is never held while a frame goes out. Each
 package has 20 requests a second (`429` beyond that, after the request has
 been read) and 4 of the broker's 16 connections; a request that has not
-arrived in 5 s is `408`.
+arrived in 5 s is `408`. The word a request leaves (a hold, a claim on the
+sender) goes only to the start of the service it came from: one in flight
+across a restart says nothing for the new start.
 
 ### A package's own page
 
@@ -1013,8 +1038,8 @@ Three rules govern it:
 | `camera.stream` | `camera.lid` or `camera.head` | the camera's video: the panel reads `/cam/stream` under its own session and posts each picture to the page as a JPEG `Blob` (`{stream: "camera", frame}`), and `{stream: "camera", end: true, error}` when the machine ends it. It takes `camera`, and optionally `fps` (1 to 15, 5 when not given) and `lamp` (0 to 1023); `on: false` ends it. One stream a page: a new one replaces the last, and the stream ends with the page |
 | `motion.jog` | `motion.jog` | the machine's answer, under every bound the jog already has |
 | `motion.cancel` | `motion.jog` | ends a jog |
-| `motion.job` | `motion.job`, granted | a program the page wrote (`program`, at most 2 MiB, with the optional `lit_within_s` and `timeout_s`) run as the machine's one sender; **who the job is from is the panel's word, the package's id**, never a name the page chose |
-| `motion.job.state`, `motion.job.abort` | `motion.job`, granted | the job's record, and ending the running job |
+| `motion.job` | `motion.job`, granted | a program the page wrote (`program`, in millimeters, at most 2 MiB, with the optional `lit_within_s` and `timeout_s`) run as the machine's one sender; **who the job is from is the panel's word, the package's id**, never a name the page chose |
+| `motion.job.state`, `motion.job.abort` | `motion.job`, granted | the job's record, and ending the package's own running job (the bridge names the package; another party's is `409`) |
 | `frame.height` | | the page's own frame made `px` tall, inside 200 to 1400 pixels; the label and the panel around the frame do not move |
 | `service.call` | `ui` | a call to **its own package's service**, whatever package the message names (`method`, `path`, and for a `POST` an optional `body` object); `{status, body}`, the service's own status and the JSON it answered ([below](#a-page-and-its-own-service)) |
 
@@ -1141,6 +1166,29 @@ stand**. A package that keeps the sender out holds the lease itself, and
 its own job runs under that lease. A program that commands no laser never opens an armed window,
 so there is nothing for a press to arm; the gates are in force and are
 simply never reached.
+
+**A package's program is in millimeters, and sets no offset, stored
+position, scaling or tray mode for later jobs.** forgectrl refuses, with a
+400 that names the line and the word, a program from the host or from a
+package's page (the bridge marks a page's job as the page's) that holds
+`G10` (the work offsets), `G20` (inches), `G28.1` or `G30.1` (the stored
+positions), `G43` in any form (the tool length offset), `G51` (the
+scaling), or `G92` in any form (the G92 offset). `G21`, and `G49` and
+`G50`, which cancel the tool length offset and the scaling, pass. `M103`
+(the crumb tray's mode) passes only as the mode already in force: `M103
+P0` with the tray in, `M103 P1` with it out, read from the controller's
+tray marker when the program is posted; any other `M103` (the other mode,
+no `P`, a `P` other than 0 or 1, a fraction such as `M103.1`) is refused,
+and so is every `M103` while the marker cannot be read. The mode is read
+again as each `M103` line is about to go out: if it is no longer the mode
+the line gives, the job ends there, the line not sent, and its record says
+so naming the line. The job holds the machine lease from its start, so the
+panel cannot change the tray's mode while it runs. It reads the words as the controller's parser does:
+spaces anywhere are dropped, either case is the same letter, and the
+number is read by its value, so `G010`, `G10.0` and `G 1 0` are all `G10`;
+a word inside a comment is no word. A package that needs a temporary
+origin moves from where the head is (`G91`), as the alignment tool does.
+The operator's own program, like a Grbl sender's, is not checked this way.
 
 ### A package's M-code
 
@@ -1292,8 +1340,10 @@ standing at the machine. The refusal follows the `armed` field of
 **One capture runs at a time**, on a thread of its own. A capture takes
 seconds, and the host's broker also carries holds and event polls that
 cannot wait behind it; a second package asking while one is under way is
-told so (`503`) rather than queued behind it. A capture that never comes
-back frees its connection after 25 s.
+told so (`503`) rather than queued behind it. A frame its package does not
+read keeps the capture under way until it is cut off, half a second after
+it started to go out. A capture that never comes back frees its connection
+after 25 s.
 
 Captures are request-driven: a package gets a frame because it asked for
 one.
@@ -1321,14 +1371,20 @@ keep working ([the controller port](controller-port.md#keeping-the-sender-out)).
 
 **The package holds the machine lease** as `ext:<id>`, of the `extension`
 kind, for as long as it keeps the sender out, so the panel's motion
-controls lock and name it, and only the package's own jogs and its own
-job pass. One package keeps the sender out at a time; a second is refused
-in words.
+controls lock and name it, and only the jogs and the job its service
+sends through the host pass. A page's motion is the operator's session's:
+the bridge marks a page's jog and job as the page's, but they go under the
+panel's session, not the host's credential, so while the page's own
+package keeps the sender out they are refused as the operator's are. One
+package keeps the sender out at a time; a second is refused in words.
 
 **Nothing keeps the sender out past its keeper.** The host keeps the
 claim fresh for forgectrl, `/run/forgefirm/sender-out/<id>.json` in the
-holds' own form (`raised` is the claim), rewritten twice a second while
-the package's service runs and keeps the sender out. When the service
+holds' own form (`raised` is the claim), written as forgectrl grants the
+claim, before the package is told, and rewritten twice a second while
+the package's service runs and keeps the sender out. A claim forgectrl
+ended reads `"out": false` at `GET /v0/sender`, and a package treats that
+as it treats `released`. When the service
 stops, crashes, or is turned off, when extensions go off, or when the host
 goes, the file goes stale, and within a few seconds forgectrl ends the claim:
 the lease is released and senders are let back in. **Nothing moves when
@@ -1341,7 +1397,10 @@ banner while a package keeps the sender out, with a button that ends it
 (`POST /motion/sender out=0`). The package reads `released: true` from
 `GET /v0/sender` and cannot claim again until it lets the sender in
 itself; that is its cue to finish, put the head back, and say
-`{"out": false}`.
+`{"out": false}`. The release asks and does not revoke: the package's
+`{"out": false}` ends the claim and the release with it, and on an idle
+machine the package may claim again at once. The operator's way to keep a
+package from claiming is to turn it off on the panel.
 
 **The claim is forgectrl's record; the controller enforces it.** A GRBL
 controller that starts while a claim stands (a respawn, a mode switch back)

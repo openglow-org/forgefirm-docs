@@ -198,7 +198,12 @@ within seconds and moves nothing, so a service that moved the head should
 remember where it stands and finish the job when it starts again. The
 operator can let the sender back in from the panel at any time:
 `ffx.sender_state()["released"]` turns true, and your service should then
-put the head back and say `sender_out(False)`. A page cannot ask for this;
+put the head back and say `sender_out(False)`. The release asks; it does
+not stop your service claiming again later, so a service that respects
+it waits for the operator before it does. The machine can also end
+the claim itself, when the host stops keeping it fresh: then
+`ffx.sender_state()["out"]` reads false while your service still thinks it
+keeps the sender out. Treat that the same way as `released`. A page cannot ask for this;
 it asks its service
 ([A package keeps the Grbl sender out](../technical/forgefirm/extensions.md#a-package-keeps-the-grbl-sender-out)).
 

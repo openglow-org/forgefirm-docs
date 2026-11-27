@@ -1112,13 +1112,21 @@ Three things run through it:
 | `lit_within_s` | Optional, 0 to 3600. Above 0, the program must show a discharge within that long, the press included, or the job fails |
 | `timeout_s` | Optional, 0 to 86400. The whole run's budget; 0 or absent is 86400 |
 | `unlock` | Optional. `1`: the runner sends `$X` itself ahead of the program's first line, only while the alarm its own soft reset left still stands (below) |
+| `page` | Set by the panel's bridge on a package page's job (the package's id): the program is a package's, and is checked as one (below) |
 
 The program is checked whole before a line of it goes out, and a failed check
 is a 400 that names the line: no `$` line (the controller's system commands
 are not a job's to send), no realtime character (`?`, `!`, `~`) outside a
 comment, no byte that is not printable ASCII, no line over 250 characters
 once its comments are gone. Comments (`(...)` and `;...`) are stripped as the
-lines go out. The runner ends the program with `M2` if the program does not:
+lines go out. A package's program, the extension host's or one a page's
+`page` part marks, is also refused inches (`G20`) and a word that changes
+what the controller keeps for later jobs, and an `M103` other than the
+tray's mode in force, read from the tray marker at the post and again as
+the line is about to go out (a mode changed since ends the job there, the
+line not sent)
+([A package's job](extensions.md#a-packages-job)).
+The runner ends the program with `M2` if the program does not:
 the controller acknowledges `M2` only once every buffered motion has played,
 so every line acknowledged means the planner is empty; the runner then
 waits for the pulse engine to play the last of its ring (`cnc/state` idle)
@@ -1145,7 +1153,13 @@ last one, whoever started it:
 `state` is `idle`, `running`, `done`, or `failed`, with the reason in words
 (the controller's error with the line that drew it, a timeout, `aborted`).
 `program` says whether the run is a posted program's. `POST /job/abort`
-stops a posted program with a soft reset
+with `id` (the extension host's always names the package, and the panel's
+bridge names a package's page) stops only that package's own posted
+program, `job:<id>`, and is `409` for another party's. The name is the
+whole of it: a program another client posts named with a package's id is
+stopped by that package's abort too. The extension
+host's with no `id` is `400`. With no `id` (the operator's) it stops
+whatever posted program runs. It stops it with a soft reset
 ([the grblHAL driver](grblhal-driver.md#faults)), and waits for the run to
 end; the ladder and a laser burn are stopped where they were started, and
 the route says so. `POST
@@ -1230,8 +1244,14 @@ senders out while a run plays), and `curverec_test` the
 recorder's run on it (the lease and the record in its name, the dose keys
 overridden and restored, the abort route and a posted job refused, the
 stop), and `jobpost_test` the `POST /job` reader (the form's parts reach the
-runner's start, and a missing name, a `$` line with its line number, and a
-malformed boundary are refused with nothing started). A package's job is
+runner's start, and a missing name, a `$` line with its line number, a
+package's `G92` and a malformed boundary are refused with nothing
+started, and a package's `M103` is taken with its `P` the tray's mode and
+refused with the other mode or a mode that cannot be read);
+`jobrun_test` reads each form of the words a package's program is refused,
+and ends a package's run before an `M103` whose tray mode is no longer in
+force goes out;
+`tray_test` reads the tray's mode as a package's `M103` must state it. A package's job is
 the reader's, and `tokens_test` holds the extension host's credential it
 arrives with (written mode 0600, holding exactly the host's capabilities).
 On the bench, the release acceptance tests `setup.focus` for the laser burn,
@@ -1691,7 +1711,7 @@ An owner is a short name, `<what>:<which>`. A hold is one of five kinds:
 | `job:<name>` | `sender` | The [job runner](#the-job-runner), for a posted program (`job:<name>`) or a laser burn (`job:<wizard id>`, under the wizard) |
 | `update:<job>` | `system` | An update job: `download`, `apply`, `restore`, `factory-return` |
 | `logs.export` | `export` | A log export, from its staging to the end of the download. It only reads the machine at rest |
-| `ext:<id>` | `extension` | An extension package, for as long as it keeps the Grbl sender out ([A package keeps the Grbl sender out](extensions.md#a-package-keeps-the-grbl-sender-out)). Its own jogs and its own job pass it |
+| `ext:<id>` | `extension` | An extension package, for as long as it keeps the Grbl sender out ([A package keeps the Grbl sender out](extensions.md#a-package-keeps-the-grbl-sender-out)). The jogs and the job its service sends through the host pass it; its page's, which go under the panel's session, do not |
 
 What asks the lease, and which holders refuse it:
 
@@ -1704,7 +1724,12 @@ What asks the lease, and which holders refuse it:
 **One owner may run under a holder.** The cooling wizards run a diagnostic
 inside their own hold, and the laser burns a job: the inner owner names the
 wizard it runs under, the lease lets it in under that holder and no other,
-and it releases before the wizard does. The cloud wizard switches the controller mode inside its own
+and it releases before the wizard does. A release takes the named owner
+out at whichever level it holds: an outer owner that ends first (a
+package's claim on the sender ended while that package's own job runs
+under it, a wizard that ends while its diagnostic still runs) leaves the
+inner one holding the machine alone until it ends, and letting the sender
+back in does not end the job. The cloud wizard switches the controller mode inside its own
 hold, which the mode switch allows for the holder and nobody else.
 
 **What the lease does not hold, it still reports.** A Grbl sender holds TCP
@@ -1736,13 +1761,17 @@ kernel and not about ownership: a wizard that has stopped the controller
 leaves the kernel idle, which is exactly the case the lease exists for.
 
 Host tests: `lease_test` (one holder and its refusal, an owner under a
-holder and under no other, release by the innermost owner alone, the sender
+holder and under no other, a release by the owner at either level with an
+outer one that ends first leaving the inner one alone, the sender
 kind beside a connected client, the `/status` document, sixteen threads
 asking at once with one winner) and `super_test` case K (a mode switch refused
 by a holder, allowed for the holder itself, refused for a caller that names
 a hold it does not have). `tests/host_lease.sh` runs the lease against the
 daemon on a host: the switches check held at its first edge, six requests
-refused in its name, and `lease.changed` with the take before the free.
+refused in its name, and `lease.changed` with the take before the free;
+and a setup check and an update job each giving the lease back before
+it reads ended, so a start in the gap after (held open by the test hook
+`GF_RUN_END_GAP_MS`) finds it free.
 
 ## Pulse-device ownership
 

@@ -244,7 +244,8 @@ You choose what its hold does when the package cannot speak for itself:
   running. A package that watches a filter's life wants this.
 - **stands (required)**: the hold stands whenever the package cannot
   speak: it is not running, it has just started, or the extension host is down. A
-  badge reader or a room smoke alarm wants this.
+  badge reader or a room smoke alarm wants this. A package made for one
+  controller mode holds nothing while the machine runs the other mode.
 
 Turning that package off, turning extensions off, entering safe mode, and
 removing the package each end its hold at once.
