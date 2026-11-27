@@ -21,8 +21,8 @@ the state machine behind the behavior on this page, are in
 ## Connecting
 
 The controller speaks **Grbl 1.1 over TCP port 23**. Point LightBurn, UGS,
-cncjs, or any Grbl sender at the machine's address on port 23. Setup details
-and a first job are in [LightBurn](lightburn.md).
+gSender, or any Grbl sender that connects over TCP at the machine's address
+on port 23. Setup details and a first job are in [LightBurn](lightburn.md).
 
 One sender at a time. A second connection takes the session only from a
 sender that is idle, and that sender's console says why before it is
@@ -34,8 +34,9 @@ session. That is also why the web panel reads position from the machine's own
 counters and never from the Grbl socket.
 
 A TCP disconnect never stops the controller process. A disconnect during a
-laser job holds the job where the cut stopped (see the table below); a
-motion-only job continues to its end. On connect the console shows the
+job holds the job where it stopped, a motion-only job too (see the table
+below); the lines the controller had received and not yet run are dropped,
+so a resume runs only what was already planned. On connect the console shows the
 controller's banner. Jog from a sender's console with a standard jog command,
 for example `$J=G91X40F1200`.
 
@@ -50,14 +51,14 @@ for example `$J=G91X40F1200`.
     GFSINK=/dev/glowforge grblHAL_glowforge -p 23 -e /data/forgefirm/EEPROM-glowforge.DAT
     ```
 
-    Environment: `GFSINK` (the pulse device; unset = null-sink test mode),
-    `GFSINK_RATE` (a machine tick override; the default is the microstep
-    mode's, 28160 Hz at 8, the factory's own travel-move tick, doubled at 16
-    and quadrupled at 32; accepted 1000 to 165000), `GFSINK_DEPTH_MS` (the queue
-    depth, default 200; at least 20 and no more than half the stream ring at
-    the chosen rate). An out-of-range value is reported and the default is
-    used. Standalone, the driver opens the device itself and every takeover
-    runs a deliberate rail-off settle (`rail_settle_s`).
+    Environment: `GFSINK` (the pulse device; unset = null-sink test mode).
+    The machine tick is the microstep mode's: 28160 Hz at 8, the factory's
+    own travel-move tick, doubled at 16 and quadrupled at 32. The stream's
+    tick and depth overrides are test hooks, honored only in a null-sink run
+    ([Building](../developers/building.md)). Standalone, the driver opens the
+    device itself; a takeover that finds the motor rail off waits out a
+    settle period (`rail_settle_s`) before it powers the rail, and one that
+    finds it up leaves it up.
 
 ## Laser mapping and power
 
@@ -105,7 +106,9 @@ is fit to cut, and then waits for you:
 3. **The fans go to the cut profile**, so every moment the beam can fire is
    covered by running fans.
 4. **The button breathes white and the job waits** for your press. Your
-   sender keeps getting status reports, so it will not time out. While the
+   sender keeps getting status reports, so it will not time out; they read
+   `Idle`, and the console repeats `press the button to start the laser job`
+   about every 30 seconds while the job waits. While the
    job moves, the button is solid white; while it is paused or held, dark
    ([The button](index.md#the-button)).
 
@@ -188,12 +191,13 @@ under an `S` above zero that it sent since, ends it with alarm 3 and
 | Stop (`0x19`, some senders' Stop button) | Controlled stop, position kept, the job's remaining lines dropped. The laser locks at the stop, so the slow-down is dark, and the next job asks for its own press. |
 | Safety door (`0x84`) | Nothing: the controller ignores the byte. The machine's door is the lid, and opening it is what stops a job (below). |
 | Soft reset (`^X`) | The laser locks and the machine slows to a stop. The position stays true; after a job the machine is in Alarm and `$X` clears it. If the console says that the position cannot be read back, the machine is in alarm 17: send `^X` again, then `$X`, and home before you trust the coordinates ([Homing](homing.md)). |
+| Soft e-stop (`0x9F`) | The machine stops as for a soft reset and enters alarm 10 (E-stop). `$X` answers `error:79` until you send `^X`; then `$X` clears it. |
 | Press the button mid-job | Pause; press again to resume (below). |
 | Open the lid or the interlock loop | The job is **canceled**, not paused (below). |
 | Ring runs dry (underrun) | Motion stops instantly. Under a playing stream it is a fault, armed or not: alarm, latch relocked, position invalidated; re-home before trusting coordinates. Outside the armed window, an underrun as motion starts raises no alarm and the job goes on, but the position is invalidated all the same: re-home before trusting coordinates ([Homing](homing.md)). |
 | Cooling verdict, pause tier (`OVERTEMP`, `COLD`, `WARMUP`, `SENSOR`, `FLAME`, `BUMP`, or a verdict gone stale) | Feed hold with the cut airflow on (a `WARMUP` holds with the fans idle); the deceleration runs lit and the stop is dark. A `SENSOR` for a shorted coolant sensor while a job cuts, past its warm-up ("a short"), is not a pause: the machine stops the motion, locks the laser and restarts the motion controller, as for `FIRE` and `CRASH`, so the job ends; home again before the next job ([The cooling engine](../technical/forgefirm/cooling-engine.md#low-temperature-the-floor-and-the-warm-up-hold)). When the verdict clears, the job resumes on its own. A job you paused yourself before the verdict (`!` or the button), or with `!` while the verdict holds it, stays paused: send `~` or press again once the verdict clears. A press of the button while the verdict holds the job is a resume, refused under the verdict; it pauses nothing, so a job that only the verdict held still resumes by itself when the verdict clears. If the grace closed the window during the pause, the button breathes white first and your press resumes the job. A press or `~` while the verdict still stands is refused, and the job stays held where it stopped: `laser fire blocked: a cooling gate is closed - the job stays held`. It does not keep the window open either. A `SENSOR`, `FLAME`, or `BUMP` that still stood when the window closed needs your **Acknowledge** on the control panel once it clears: the job stays held until then, and after it the button breathes white and your press resumes the job. A press or `~` before the Acknowledge is refused the same way: `laser fire blocked: a fault waits for its Acknowledge on the control panel - the job stays held`. If the cooling service is not answering, a resume over a closed window ends the job with alarm 3. |
 | Cooling verdict, fail tier (`FIRE`, `CRASH`, `EMISSION`, `AIRFLOW`, `CRITICAL`) | The machine stops the motion and locks the laser itself; nothing resumes the job, and the button flashes red. `FIRE`, `CRASH` and `EMISSION` restart the motion controller: home again. `AIRFLOW` and `CRITICAL` end the job with alarm 3 or alarm 17: home again after alarm 17. A held job whose window has closed ends the same way when you resume it under one of these. Resolve the verdict, press **Acknowledge** on the control panel, `$X`, start again ([Cooling and fans](cooling-and-fans.md)). |
-| A move past the bed, after `$H` | Alarm 2 before any motion for a program move, error 15 for a jog: after a home the bed is the limit ([Homing](homing.md)). |
+| A move past the bed, after `$H` | Alarm 2 before any motion for a program move; a jog stops at the edge of the bed. A Z jog past the lens's range is refused with error 15. After a home the bed is the limit ([Homing](homing.md)). |
 | Controller crash or hang | The daemon stops motion and relocks the latch, then restarts the controller. |
 
 The controller clamps any feed faster than its limits: travels run up to
@@ -216,6 +220,11 @@ panel's Lens card shows it and switches its state ([The control panel](control-p
 The distance to the floor is the `tray_offset_mm` setting ([Settings](settings.md)),
 and the details are in [The grblHAL driver](../technical/forgefirm/grblhal-driver.md#the-crumb-tray).
 
+Z is the lens's focus, a live axis with a soft limit that is always on. Take Z
+out of your Grbl sender's start and end G-code: a footer such as `G0 X0 Y0 Z0`
+moves the focus to Z0 after every job, and stops the job with `ALARM:2` when
+Z0 is outside the focus range.
+
 ## M-codes an extension answers
 
 M160 to M179 belong to extension packages. When a package you installed
@@ -236,7 +245,8 @@ ForgeFIRM reproduces the factory machine's behavior:
   milliseconds of the switch edge, the job is not resumable, the latch relocks,
   and the head returns to the position the job started from, **with the lid
   still open**, exactly as the factory does. The return-home move always runs
-  to completion.
+  to completion. Until the head is back, the controller refuses your
+  sender's lines with error 9.
 - **The button pauses and resumes.** In GRBL mode a press is a feed hold and
   the next press is a cycle start. A pause is not a cancel: the armed window
   stays open across it. A pause longer than the disarm grace closes the
@@ -260,6 +270,10 @@ tab): the job parks in the Door state, and the laser locks. A cycle start
 after the lid closes sets the button breathing white, and your press finishes
 the move with its position intact.
 
+Your sender's status reports never show the lid or the button in `Pn:`: an
+open lid at Idle is kept from the controller's state, so that it parks
+nothing. The control panel shows the lid.
+
 ## Homing, and running unhomed
 
 The homing method is a setting, `homing_mode`, chosen in the web panel:
@@ -275,6 +289,10 @@ After a successful home the position is anchored and shown normally.
 
 Anything that invalidates position drops the reference deliberately, so a
 stale origin can never be reused ([Homing](homing.md#running-unhomed)).
+
+A `G92` origin your sender sets is kept across a controller restart and a
+reboot (`$384`, grblHAL's default), until `G92.1` clears it. The setup burns
+set and clear one of their own ([Setup](setup.md#the-laser-burns)).
 
 ## Fans
 

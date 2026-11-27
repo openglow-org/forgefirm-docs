@@ -286,7 +286,15 @@ error, whoever sent it. The driver makes the lock unpickable:
 - The release leaves a marker, `motors.released`, in the state directory. A
   controller that starts over it (the one before it died, or was restarted)
   takes the release over before it writes its first current, and comes up
-  locked.
+  locked. Its readers test only that it exists, so the release is saved
+  once the file is made, even when its write fails. A marker that cannot
+  be made leaves the release in force for
+  this controller only: the sender reads `[MSG:Warning: Motors released,
+  but not saved: a controller restart energizes X and Y]`, the log has the
+  error, and forgectrl does not see the release. An `$ME` that cannot
+  remove the marker still energizes, and the sender reads
+  `[MSG:Warning: Motors energized, but the release marker could not be
+  removed: a controller restart releases X and Y again]`.
 - forgectrl reads the same marker: its motion probe is skipped and a switch
   to cloud mode is refused while it stands. Its lens sweep before a new
   controller still runs, since the lens is not released, and it waits for

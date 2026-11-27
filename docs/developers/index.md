@@ -47,7 +47,7 @@ repository is checked out into one base working directory,
 
 ```mermaid
 graph TD
-    senders["Grbl senders<br>LightBurn, UGS, cncjs<br>TCP port 23"]
+    senders["Grbl senders<br>LightBurn, UGS, gSender<br>TCP port 23"]
     service["Glowforge web service<br>(optional)"]
     subgraph controllers["Controllers (one at a time)"]
         grbl["grblHAL-glowforge<br>grblHAL core + the ForgeFIRM driver"]

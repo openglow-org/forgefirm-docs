@@ -67,7 +67,10 @@ of it, and a jog the gone client asked for is canceled as it starts.
 | `sender in` | `ok` | Lets clients from the network connect again |
 
 `error:<n>` is the core's own status for the injected line (`error:15` for a
-jog past the soft limits, `error:9` in an alarm). `error:aborted` means the
+lens jog past its range, or a jog that does not bring a head outside the
+bed back inside on that axis, `error:9` in an
+alarm; an X or Y jog past the bed after a home stops at its edge, as the
+[driver](grblhal-driver.md) says). `error:aborted` means the
 controller was reset before the line's status came back. The `busy` reasons:
 
 | Reply | Meaning |

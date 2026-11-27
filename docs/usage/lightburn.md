@@ -123,9 +123,10 @@ until you re-home with `$H` or restart the controller with the head re-parked.
   a drop counts as a change of sender: a running job holds where the cut
   stopped and the armed window closes. Reconnect, and the resume asks for the
   button.
-- **After an error, send an empty line.** The controller answers the lines
-  after a refused one (a jog past the bed, a bad word) with the same error
-  until an empty line or a `$` command clears it.
+- **After a refused G-code line, send an empty line.** The controller
+  answers the G-code lines after a refused one (a bad word) with the same
+  error until an empty line or a `$` command clears it. A refused `$`
+  command (a jog past the bed, a `$H`) leaves nothing held.
 - **Move tab**: jogging (set a sane speed, for example 6000 mm/min), Get
   Position, distance buttons.
 - **Console tab**: raw Grbl: `?` status, `$$` settings, `$X` unlock,

@@ -42,7 +42,7 @@ described under [The factory firmware](../machine/factory-firmware.md).
 
 ```mermaid
 graph TD
-    senders["LightBurn / UGS / cncjs<br>Grbl over TCP port 23"]
+    senders["LightBurn / UGS / gSender<br>Grbl over TCP port 23"]
     service["Glowforge web service<br>(optional)"]
     subgraph controllers["Controllers (one at a time)"]
         grbl["grblHAL-glowforge<br>grblHAL core + ForgeFIRM driver"]
@@ -64,7 +64,7 @@ graph TD
 The layers, from the top:
 
 - **The senders and the service.** In GRBL mode a Grbl sender (LightBurn,
-  UGS, cncjs) connects over TCP port 23. In cloud mode the Glowforge web
+  UGS, gSender) connects over TCP port 23. In cloud mode the Glowforge web
   service drives the machine.
 - **The controllers.** Exactly one runs at a time; the choice is the
   *mode*. `grblHAL-glowforge` is the grblHAL core plus the ForgeFIRM

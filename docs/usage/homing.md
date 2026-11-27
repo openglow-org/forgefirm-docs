@@ -56,7 +56,8 @@ home ends focused about 3 mm above the bed.
 - **It can fail or time out.** `gfcloud_home_timeout_s` (default 300 s) is
   the budget for the whole session (sign-in, camera uploads, hunt, and corner
   moves). Past it, or on a failure, the controller alarms (ALARM:18) like a
-  failed core homing cycle. A soft reset (`^X`) aborts the session
+  failed core homing cycle, and the console says which first (the session
+  timed out, or the homing runner exited with an error). A soft reset (`^X`) aborts the session
   (`ALARM:6`). X and Y are then not homed, and the lens is held where it
   stands until the next home: home again before you trust the coordinates.
 - **A quiet service is not a homing.** The cycle counts as complete only when
@@ -65,7 +66,7 @@ home ends focused about 3 mm above the bed.
 - **The `ok` comes at the end.** Your sender's `ok` for `$H` arrives when the
   session ends; the status reports keep coming meanwhile.
 - **After a home the bed is the limit.** A program move past the bed alarms
-  before it moves (alarm 2), and a jog past it is refused (error 15). The
+  before it moves (alarm 2), and a jog past it stops at the edge. The
   limits go with the reference: an underrun or a stream fault takes both.
 
 After a successful home the position is anchored and the panel shows it

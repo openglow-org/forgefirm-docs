@@ -23,7 +23,7 @@ switching is a live operation from the panel's Status tab.
 
     GRBL mode turns the machine into a standard Grbl-speaking laser cutter. It
     is the default, and the one to use for your own designs. grblHAL runs on
-    the machine and speaks Grbl 1.1 over TCP port 23, so LightBurn, UGS, cncjs,
+    the machine and speaks Grbl 1.1 over TCP port 23, so LightBurn, UGS, gSender,
     and any other Grbl sender drive the laser directly. Motion runs on the
     board's own hardware step engine, fed live by the local planner.
 

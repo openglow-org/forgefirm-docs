@@ -28,7 +28,10 @@ the copies are kept identical). It differs from glibc `syslog(3)` in one
 deliberate way: the socket is non-blocking, and a message that cannot be
 queued is dropped and counted, never waited for. A unix datagram socket
 exerts backpressure on its sender, so a stalled log daemon could otherwise
-park a controller thread. The RT feeder thread never logs except a fault.
+park a controller thread. The RT feeder thread never logs except a fault,
+and the GRBL controller's real-time threads write their lines to stderr
+through a non-blocking descriptor of their own: a line the stderr relay's
+pipe (below) has no room for is dropped, never waited for.
 A process can also emit under a second program name (`fflog_channel`),
 with a level of its own: forgectrl's sensors logger does, so its records
 land in a logger of their own.

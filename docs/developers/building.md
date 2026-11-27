@@ -284,8 +284,8 @@ On a host, the driver runs in null-sink mode (no `GFSINK`). The host tests
 and the CI harnesses use that build ([Test](testing.md)). The board binary is
 a cross-compile with the i.MX6 toolchain. `scripts/bench/build-glowforge.sh`
 in the `forgefirm` repository does this in the Yocto build environment, with
-the toolchain of the recipe, for the bench. The image's binary is the
-recipe's build. The controller is a userspace program. To deploy a new
+the toolchain of the recipe and the image's build flags, for the bench. The
+image's binary is the recipe's build. The controller is a userspace program. To deploy a new
 binary on the bench, replace the binary on the board, with the rootfs
 remounted writable for the copy ([Bench](bench.md#the-bench-machine)). An
 image flash is not necessary. forgetest compares every component's
@@ -306,16 +306,19 @@ GFSINK=/dev/glowforge grblHAL_glowforge -p 23 -e /data/forgefirm/EEPROM-glowforg
 | Variable | Meaning |
 |---|---|
 | `GFSINK` | The pulse device. Unset = null-sink test mode. |
-| `GFSINK_RATE` | A machine tick override. The default is the XY microstep mode's: 28160 Hz at 8 (the travel-move tick of the factory firmware), 56320 at 16, 112640 at 32, from `xy_microsteps` in the shared config. Accepted range 1000 to 165000; the driver holds `$110`/`$111` under what the tick carries. |
-| `GFSINK_DEPTH_MS` | The queue depth of the shipper. Default 200 ms, which is the feed-hold latency. Minimum 20. Maximum: half the stream ring at the selected rate. |
-| `GFSINK_LEAD_MS` | The lead of the producer over the ship cursor. Default 10 ms, range 2 to 10. The per-run debug line reports the measured minimum margin against it. The ceiling is enforced: above it a cycle that resumes while the kernel still drains keeps production ahead of the wall cursor, the re-base onto that cursor is skipped, and the overshoot is inherited by every cycle after it as dark pad the machine still has to play. |
-| `GFSINK_DUMP` | Null-sink mode only. The file that receives the pulse stream. The CI harnesses read it. |
+| `GFSINK_RATE` | A test hook, honored in a null-sink run only. A machine tick override. The default is the XY microstep mode's: 28160 Hz at 8 (the travel-move tick of the factory firmware), 56320 at 16, 112640 at 32, from `xy_microsteps` in the shared config. Accepted range 1000 to 165000; the driver holds `$110`/`$111` under what the tick carries. |
+| `GFSINK_DEPTH_MS` | A test hook, honored in a null-sink run only. The queue depth of the shipper. Default 200 ms, which is the feed-hold latency. Minimum 20. Maximum: half the stream ring at the selected rate. |
+| `GFSINK_LEAD_MS` | A test hook, honored in a null-sink run only. The lead of the producer over the ship cursor. Default 10 ms, range 2 to 10. The per-run debug line reports the measured minimum margin against it. The ceiling is enforced: above it a cycle that resumes while the kernel still drains keeps production ahead of the wall cursor, the re-base onto that cursor is skipped, and the overshoot is inherited by every cycle after it as dark pad the machine still has to play. |
+| `GFSINK_DUMP` | A test hook, honored in a null-sink run only. The file that receives the pulse stream. The CI harnesses read it. |
 | `GFSINK_ATTR_LOG` | Null-sink mode only. A null-sink controller writes no sysfs attribute; with this set it appends each write it would have made, as `<attribute> <value>`, to the file. The manual-home and lifecycle harnesses read it. |
 | `GF_PULSE_FD` | The inherited pulse-device descriptor, under the supervision of forgectrl. |
 | `FORGECTRL_PORT` | The port the cooling client reports to. |
-| `GFHOME_CONF` | The shared settings file that the controller reads its keys from, in place of `/data/forgefirm/forgefirm.conf`. The host harnesses point it at a file of their own. |
+| `GFHOME_CONF` | A test hook, honored in a null-sink run only. The shared settings file that the controller reads its keys from, in place of `/data/forgefirm/forgefirm.conf`. The host harnesses point it at a file of their own. |
 
-The driver reports a value that is out of range and uses the default. The
+The driver reports a value that is out of range and uses the default. With
+`GFSINK` set, as on a machine, the test hooks are ignored: an environment that
+reaches a machine's controller cannot change its tick, its depth (the lit tail
+a disarm leaves in the kernel) or its settings file. The
 `FFLOG_*` variables are the same as for forgectrl (below).
 
 As it starts, the controller logs one notice,
@@ -357,8 +360,8 @@ sets them.
 | `laser_power_model`, `laser_floor_analog` | Select the retired analog rendering and its duty floor, which exist only as the harness's conservatism reference ([the grblHAL driver](../technical/forgefirm/grblhal-driver.md#laser-control)). |
 
 The other variables the controller reads are the stand-in engine's
-`GFSINK_STALL_MS`, `GFSINK_WRITE_STALL_MS` and `GFSINK_LATCH_LOG`
-([Test](testing.md#the-null-sink-controller)).
+`GFSINK_STALL_MS`, `GFSINK_WRITE_STALL_MS`, `GFSINK_DRAIN_MS` and
+`GFSINK_LATCH_LOG` ([Test](testing.md#the-null-sink-controller)).
 
 ### forgectrl
 

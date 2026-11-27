@@ -34,8 +34,13 @@ from grblHAL's planner instead of from a cloud-generated file.
 Four threads carry the work:
 
 - **grbl protocol thread**: the parser, planner, and protocol loop. Grbl 1.1
-  protocol over raw TCP (`-p 23`, compatible with LightBurn, UGS, and cncjs)
-  or stdio.
+  protocol over raw TCP (`-p 23`, compatible with LightBurn, UGS, and gSender)
+  or stdio. Over TCP a telnet client's option negotiation (IAC sequences)
+  is dropped with no reply (a subnegotiation up to its end or 64 bytes,
+  whichever comes first; a stop byte inside a sequence goes with it, and
+  the next one lands), and so is `^F` (0x06), which on stdio asks for
+  the exit. A refused `$` command's error is not held against the next
+  G-code line; a refused G-code line's is, until an empty line.
 - **stepper producer thread** (`SCHED_FIFO`): replaces a hardware step
   timer. It runs the core's stepper interrupt callback against a virtual
   step clock (1000 x the machine tick), wall-clock paced, and maps each step
@@ -45,9 +50,12 @@ Four threads carry the work:
   It owns the kernel run/stop/streaming/underrun state machine and finds when
   the PIC hold currents are owed; the PIC writes themselves (the run currents
   at a start, the hold currents once the kernel idles) are the protocol
-  thread's, so no real-time thread waits on the PIC. It builds each chunk under
-  the engine's lock and writes it with the lock released, so a write that
-  blocks never holds the producer.
+  thread's, so no real-time thread waits on the PIC. The hold drop is owed
+  after a stream fault's reset too, once the kernel idles. It builds each
+  chunk under the engine's lock and writes it with the lock released, so a
+  write that blocks never holds the producer. At the controller's exit the
+  latch is locked first, and a kernel that still plays the last of a
+  stream is then waited for (2 s at most), dark, rather than halted.
 - **cooling reporter thread**: reports the job state to the forgectrl
   cooling engine at 1 Hz ([Cooling engine](cooling-engine.md)).
 
@@ -72,8 +80,8 @@ The tick scales with the mode so the ticks per step, and with them the
 top speed, stay the same. The stop ramp is Hz per second of tick
 frequency, so it scales with the tick in force to keep a controlled stop
 over the same distance. `$100`/`$101` are re-asserted from the mode on
-every settings dispatch, in RAM only, the way `$35` is: a `$100` typed by a
-sender is overwritten on the spot. `$110`/`$111` are held under the feed the
+every settings dispatch, in RAM only: a `$100` typed by a sender is
+overwritten on the spot. `$110`/`$111` are held under the feed the
 tick carries (one step per tick per axis), which only bites when the bench
 lowers the tick with `GFSINK_RATE`. These are pinned the same way:
 
@@ -88,19 +96,73 @@ lowers the tick with `GFSINK_RATE`. These are pinned the same way:
 | `$673` | 0 (no coolant on-delay) | `M8` and `M9` drive the fan profile here ([The cooling engine](cooling-engine.md#what-the-fans-do-and-when)), so a delay serves nothing. A hold's resume would wait it out in the hold, after the laser is restored and before the cycle starts, and a grace that ran out in that wait would close the window under the resume, which would then run on dark |
 | `$44`-`$46` | the core's defaults (`$44=4`, `$45=3`, `$46=0`) | the core keeps an axis homed only while a homing cycle names it, so a typed `$44` would drop the Z homed bit that the lens hold rests on; the driver's `$H` never runs them ([Homing handover](#homing-handover)) |
 
+A `$` write to a setting in this table answers `ok` and is put back, and the
+sender reads a line that names the setting first, for example
+`[MSG:Warning: $32 is set by the machine here: the write did not take]`. `$35` is
+loaded at every arm (and by `M102`), not on a write: a `$35` a sender types
+reads back in `$$` until then ([Laser control](#laser-control)).
+
+A `$` write is answered from the settings' RAM copy, and the settings file
+is written later, at Idle, one block in one write and one sync. A block the
+file does not take is retried at the next pass, and the fifth failed sync
+is reported as `[MSG:Warning: Settings write failed!]` and gives up the pending
+writes: the values hold in RAM until the controller restarts.
+
 **The rates and accelerations are bounded.** `$110`-`$112` are held at
 most at the board's values (12000, 12000 and 300 mm/min) and `$120`-`$122`
 at least at half of theirs (350, 295 and 25 mm/s²). A `$` write past a
 bound is refused before it is stored, with `error:52` and a line that
 names the bound (`$120 takes 350 mm/s^2 or more`); a value that reaches
-the settings another way (stored by an earlier firmware, written by a
-`G65 P1` line, or by a `$` line that writes the setting's number another
-way, such as `$0120=` or `$120.0=`, which the core stores as `$120` and
-answers `ok`) is held at the bound at the controller's start and on
-every settings write, in RAM as the pins above. A stop lasts the speed
-over the acceleration, and the cooling pause's first deceleration runs
-lit ([The cooling client](#the-cooling-client)), so the bounds hold the
-longest such stop to Y's at its floor, 200 mm/s over 295 mm/s², 0.68 s.
+the settings another way (stored by an earlier firmware, or by a `$` line
+that writes the setting's number another way, such as `$0120=` or
+`$120.0=`, which the core stores as `$120` and answers `ok`) is held at the
+bound at the controller's start and on every settings write, in RAM as the
+pins above. A stop lasts the speed over the acceleration, and the cooling
+pause's first deceleration runs lit ([The cooling client](#the-cooling-client)),
+so the bounds hold the longest such stop to Y's at its floor, 200 mm/s over
+295 mm/s², 0.68 s.
+
+**A G-code line writes no setting.** grblHAL's `G65 P1 Q<n>` reads setting
+`<n>`, and with an `S` word writes it, at parse time in any state but Alarm,
+E-stop and a jog: mid-job, in a hold and in check mode, with none of a `$` line's
+checks. A job could lower `$30` before its cuts and multiply their power
+(at `$30=100`, `M3 S100` fires on every tick), or change `$130`-`$132` and
+clear that axis's homed bit. The driver refuses the write in every state,
+with `error:20` and a line that says to use a `$` line; the read is taken.
+A `$` line writes a setting at Idle, and a job is at Idle at every sync
+point (a `G4 P0`, an M-code barrier), so a write of a power setting is
+refused while the armed window is open, with `error:8` and a line that
+names the setting: `$30` and `$31` (the scale), `$36` (the ceiling),
+`$35` (the floor) and `$33` (the PWM clock), the settings the power mapping
+reads when the arm or an `M102` computes it (`$34` is pinned). The number is
+read as the core reads it when it stores a setting, so `$030=`, `$30.0=`,
+`$30.0005=` (the core takes a number within 0.001 above a whole one as that
+whole one) and `$30x=` are all `$30`. A job cannot
+change the power under the press it already has. `$RST=$` and `$RST=*`,
+which restore those settings with the rest, are refused the same way;
+`$RST=&` and `$RST=#` touch none of them. A bare `$RST` names no form and
+answers `error:3`. With no window the write and the restore are taken.
+`M102` reloads the panel's laser keys (the floor, the curve, the gamma)
+inside a window; the driver leaves it open, since the setup's calibration
+burns use it. forgectrl's `POST /settings` locks only while the kernel
+is not idle ([forgectrl](forgectrl.md)), so at a sync point the panel can
+change the floor, the curve or the gamma, and a job's `M102` loads them.
+That change is the operator's own, made at the panel.
+
+**A jog past the bed stops at its edge.** After a home, a jog (`$J=`, the
+sender's and the [controller port](controller-port.md)'s) whose X or Y
+target lies past the work envelope is held to the envelope's edge on that
+axis before the core checks it, so a long relative jog runs to the edge
+instead of being refused. The hold applies on an axis only while the head
+stands inside the envelope on it, judged on the step grid: a head a
+fraction of a step past the edge, where a reset reads it after a jog held
+there, is still inside. An axis the jog does not name keeps its place. A
+head that stands outside the envelope (the bed check's open envelope
+reaches 30 mm past the axis travel, beyond a measured edge) gets the core's
+refusal, `error:15`, with no motion, for a jog that does not bring it back
+inside the bed on that axis, lens jogs included: jog back in far enough,
+or send a move onto the bed. A lens jog past its range is still refused
+with `error:15`, and a program move past the bed still raises `ALARM:2`.
 
 **Startup lines** (`$N0`, `$N1`) take modal-state words only: the plane
 (`G17`-`G19`), the units (`G20`, `G21`), the work coordinate system
@@ -124,9 +186,11 @@ Under the ForgeFIRM image the driver runs as a **supervised child of
 forgectrl** and receives `/dev/glowforge` as a broker-inherited file
 descriptor (`GF_PULSE_FD`). Handovers such as the `$H` homing session then
 never close the device or cycle the 40 V motor rail. Standalone (no
-`GF_PULSE_FD`), the driver opens the device itself, and every takeover runs
-a deliberate rail-off settle (`rail_settle_s`). The broker and the rail
-policy are described under [forgectrl](forgectrl.md).
+`GF_PULSE_FD`), the driver opens the device itself; a takeover that finds
+the motor rail off (the device disabled) waits out a settle period
+(`rail_settle_s`) before its enable powers the rail, and one that finds the
+rail up leaves it up, never cycling it. The broker and the rail policy are
+described under [forgectrl](forgectrl.md).
 
 ## From G-code to pulse bytes
 
@@ -143,9 +207,9 @@ The queue depth is the trade: deeper means more immunity to system load,
 shallower means a feed hold or a power override takes effect sooner. The
 default is 200 ms, and the machine tick is the microstep mode's: 28160 Hz at
 8, the same tick the factory firmware uses for travel moves, doubled at 16
-and quadrupled at 32 ([The XY scale](#the-xy-scale)). The environment
-variables that override the tick and set the depth are on
-[GRBL mode](../../usage/grbl-mode.md).
+and quadrupled at 32 ([The XY scale](#the-xy-scale)). The test hooks that
+override the tick and set the depth in a null-sink run are on
+[Building](../../developers/building.md).
 
 The controller live-streams: it keeps a fraction of a second of the job in
 the ring and refills it continuously, so a write that would overflow is
@@ -167,9 +231,12 @@ meet:
   ([The image and the BSP](image-and-bsp.md)).
 - The shipper's queue is bounded (default 200 ms) so a feed hold or a power
   override takes effect within that time.
-- The shipper logs only faults and warnings, through a raw write. The
-  shared `fflog` emitter uses a non-blocking socket, so a stalled log
-  daemon can never park a controller thread ([Logging](logging.md)).
+- The shipper and the producer log only faults and warnings, through a raw
+  write to a non-blocking descriptor of their own on stderr, the
+  supervisor's log relay: a line the relay's pipe has no room for is
+  dropped. The shared `fflog` emitter uses a non-blocking socket. So a
+  stalled log daemon or relay never parks a real-time thread
+  ([Logging](logging.md)).
 - A feed that does fall behind is detected as an underrun and treated as a
   fault, never as silent damage (see "Faults" below).
 
@@ -381,11 +448,10 @@ fails is tried three times, 10 ms apart. A lock that still fails is a stream
 fault (the window closes, the homing anchor drops, the job alarms), and an
 unlock that fails refuses the arm. While the cooling engine holds its own
 lock the kernel refuses every unlock: that one is not retried, and the arm
-is refused with words that say so. A run start unlocks only a lock this
-process wrote inside an open window with the fire gate open; a lock it did
-not write (the supervisor's, or the cooling engine's, which locks the
-controller's hold with its own) is never undone: the job plays dark and the
-verdict closes the window. Locking the latch also sets the
+is refused with words that say so. A run start writes no latch: a lock
+(the driver's, the supervisor's, or the cooling engine's, which locks the
+controller's hold with its own) stays until the arm that opens the next
+window, and a job under it plays dark. Locking the latch also sets the
 hardware button latch, which only a press taken with the lock released
 clears ([The safing chain](../machine/safing-chain.md#logic)), so every lock
 the software writes costs a new press by construction. The hardware safety
@@ -492,7 +558,13 @@ the window closed. The window belongs to the sender that asked
 for the press: a sender that changes during this wait cancels the job as a
 change during the button wait does (`sender changed during arm - job
 canceled`, `ALARM:3`, the reset), and the poll closes an open window whose
-sender is any other.
+sender is any other. The core reads no line while an arm waits, so a sender
+whose status polls carry a line end fills the receive ring in a long enough
+wait: an overrun there refuses the arm the same way (`laser arm canceled: the
+receive buffer filled during the button wait - press the button sooner, or
+poll status without a line end`, `ALARM:3`, the reset), never as the
+sender's flow control. The button wait's state reads `Idle`, and its press
+line is said again about every 30 s.
 
 **The window is per job, not per fire.** Once something has fired in it, it
 survives `S` changes and `M5`/`M3` toggles, so nothing re-prompts mid-job.
@@ -801,7 +873,10 @@ The operator's table of what each stop does is on
   for, the driver shuts the stream's fire gate and relocks the latch, so
   nothing the kernel plays from then on is lit. The rest takes effect once
   the core has reported the alarm (`ALARM:3`), which holds 100 ms: until
-  then the kernel plays its queue at the commanded rate, dark. Then the
+  then the kernel plays its queue at the commanded rate, dark. A reset asked
+  for inside one of the core's other blocking delays (a dwell's 50 ms step,
+  `$680`'s stepper enable delay) takes effect when that delay ends, at most
+  500 ms later, dark the same way. Then the
   kernel ramps the motion down (`cnc/stop`), and the driver drops the bytes that it had not
   shipped. When the ramp has ended, the driver clears from the ring what
   the ramp did not reach, and reads the position back from the kernel's
@@ -866,7 +941,10 @@ The operator's table of what each stop does is on
   driver raises `ALARM:17`, relocks the latch, invalidates the position,
   and asks for no run over what the ring still holds.
 - **After any stream fault** (an underrun, a stop by another writer, a
-  kernel fault, a refused run, a write error) the alarm is critical: `$X`
+  kernel fault, a refused run, a write error) the sender first reads a line
+  that names the cause and says that the reference went (`Stream fault: the
+  kernel stopped mid-run. Home before the coordinates are trusted.`), then
+  `ALARM:17`. The alarm is critical: `$X`
   is refused (error 79) until a
   soft reset. The reset acknowledges the fault: the kernel is stopped and
   re-armed, and what the ring still held is cleared. Then `$X` unlocks, and
@@ -940,7 +1018,12 @@ The operator's table of what each stop does is on
   (`run refused (state=idle)`). A soft reset's own stop never lands
   there: the driver writes it and its run request under one lock, so a
   request already made is ahead of the stop, which ends the run it
-  started, and none is made behind it.
+  started, and none is made behind it. A stream fault is ordered the same
+  way, though its writer does not take that lock (the armed clamp's stop
+  comes from the producer, which never waits on the shipper): no run is
+  asked for once the stream has failed, and a fault that lands while the
+  request is in the kernel gets a stop written behind the run, which ends
+  it as the clamp's own stop ends a run already playing.
 - **A controller crash or hang** is caught by forgectrl: it stops motion,
   relocks the latch, and restarts the controller ([forgectrl](forgectrl.md)).
 
@@ -976,16 +1059,26 @@ two channels ([The cooling engine](cooling-engine.md) owns both formats):
   (`POST /cool/state`: mode and armed, level-triggered at about 1 Hz, each
   with the secret the supervisor handed the controller at its spawn). GRBL
   mode omits the per-job fan duties, so the engine's configured run profile
-  applies. It also publishes `grbl.state` and `grbl.settings` under
-  `/run/forgefirm`, written atomically on change from the protocol thread;
-  forgectrl echoes them in its status ([forgectrl](forgectrl.md)).
+  applies. A report the engine does not answer with its 200 (a refusal, a
+  refused connection) is logged once, with the engine's status line, at
+  the start of an episode, and once when reports are answered again; a
+  secret that is not 32 hex digits is dropped and logged once, never its
+  value. It also publishes `grbl.state` and `grbl.settings` under
+  `/run/forgefirm`, written atomically on change from the protocol thread,
+  and `grbl.state` again on a 5 s heartbeat with a fresh `ts_mono`; a write
+  that fails is logged once and retried on the heartbeat until one
+  succeeds, which is logged too. No file is rendered inside a write that
+  waits on the full TX ring (the core's reporters share static buffers
+  with the line being written); the next pass does it. forgectrl echoes them in its status and
+  takes a `grbl.state` older than 10 s as unknown ([forgectrl](forgectrl.md)).
   `grbl.state` carries `alarm3_raised`, the count of the alarm-3 raises the
   driver made itself (a refused or canceled arm, the alarm owed after a
   standstill reset, the emission witness), which forgectrl's job runner
   reads to tell them from the alarm a soft reset in motion leaves.
 - **The verdict.** The driver reads the engine's published verdict file
   every 500 ms and enforces the cached flags on every poll. A missing or
-  stale verdict (older than 2 s) reads as fire-blocked and held. The
+  stale verdict (older than 2 s) reads as fire-blocked and held, and with
+  the window open or `M8` on a jog is canceled (grblHAL holds no jog). The
   window's opening (the arm and the re-arm) requires a fresh `fire_ok`
   verdict (over-temperature, the airflow floors on every fan, the lid-IR
   fire watch) and the engine's own `armed` acknowledgment; inside the open
@@ -1078,8 +1171,9 @@ two channels ([The cooling engine](cooling-engine.md) owns both formats):
       goes, ends the same way once its press is in: the latch relocks, the
       job stays held. The fail tier and a stale verdict end the job on the
       resume instead: the arm's refusal (above), `ALARM:3`, and the reset.
-- **The fire gate.** The stream engine masks the FIRE bit on every tick with
-  a gate the laser module publishes: the window, and the verdict's
+- **The fire gate.** The stream engine masks the FIRE bit of every tick it
+  ships with a gate the laser module publishes from the protocol thread,
+  sampled once per ship pass (10 ms): the window, and the verdict's
   `fire_ok`, held open through the pause tier's first deceleration under a
   fresh verdict and no longer than its bound. Every laser update the core
   sends for a segment (each one under `M4`, whose power follows the speed)
@@ -1126,9 +1220,11 @@ Beside the Grbl socket the driver serves a second, local channel,
 `/run/forgefirm/grbl.ctl`: forgectrl jogs and reads state through it without
 displacing the Grbl sender, and the panel's motor release and manual home go
 through it. Its only motion is `$J=`, the one motion the stream ships dark
-whatever the modal laser state is. The wire format, the two operation sets,
-and the sender-goes-first rule are on
-[The controller port](controller-port.md).
+whatever the modal laser state is. A port line runs clear of the error the
+core holds against the sender's next G-code line, and the sender has that
+error back after it. A port that cannot be made (its socket, its bind) is
+logged. The wire format, the two operation sets, and the sender-goes-first
+rule are on [The controller port](controller-port.md).
 
 ## The lens (Z)
 

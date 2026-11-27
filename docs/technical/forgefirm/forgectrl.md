@@ -1841,9 +1841,9 @@ emergency stop), and the final close locks the laser latch. The open itself has
 no rail side effect; the 40 V rail moves only on `cnc/enable` and
 `cnc/disable` writes. A client that disables and re-enables the rail around
 its own open cycles it on every handover, and a fast off-on bounce can leave
-the supply folded back (counters run, motors dead), which is why the
-`rail_settle_s` off-period guards every standalone takeover and why the
-broker exists.
+the supply folded back (counters run, motors dead), which is why a
+standalone GRBL takeover never cycles the rail (one that finds it off waits
+out `rail_settle_s` before it powers it) and why the broker exists.
 
 **The broker.** The forgectrl supervisor opens the device once (lazily, at
 the first managed spawn) and holds it for its lifetime, flock'd. Every
@@ -1886,7 +1886,8 @@ inherited fd; the real-time feed path is never proxied.
 - **Rail policy.** `cnc/enable` and `cnc/disable` are forgectrl's writes
   (the liveness ladder, diagnostics under its takeover rules). The ladder's
   off periods are its own (5, 15 and 30 s); `rail_settle_s` is the GRBL
-  controller's, observed only on a standalone takeover, and forgectrl does
+  controller's, a bench setting observed only on a standalone takeover that
+  finds the rail off, and forgectrl does
   not read it (the panel labels the field so). **The rail stays up while
   the machine is on; there is no idle-rail-off policy.** The stepper drivers
   can come out of any power-up unserviceable, so each cycle is a fresh
