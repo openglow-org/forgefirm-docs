@@ -47,10 +47,12 @@ listens on TCP port 23 at your machine's address, shown below as
    the tray, or above the floor with the tray out
    ([The crumb tray](../technical/forgefirm/grblhal-driver.md#the-crumb-tray)):
    a Z of 3 focuses on the top of 3 mm material, and the job's Z
-   moves the lens. The lens never moves without a reference: before a home,
-   any Z move is refused (a jog with an error, a job with the soft-limit
-   alarm), and after one, a Z beyond the lens's free travel is refused the
-   same way. The reach is on the control panel's Machine tab, under Lens.
+   moves the lens. The lens takes its reference at every controller start,
+   so Z moves work without a home
+   ([Homing](homing.md#running-unhomed)). A Z beyond the lens's free travel
+   is refused (a jog with an error, a job with the soft-limit alarm), and so
+   is any Z move in the rare case that the lens could not take its
+   reference. The reach is on the control panel's Machine tab, under Lens.
 7. Finish. If a stale device profile already exists, edit its IP instead of
    creating a new one.
 8. Device Settings (wrench icon): **S-Value Max = 1000** (matches `$30`).
