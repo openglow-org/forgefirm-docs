@@ -1260,6 +1260,24 @@ The engine runs the physical-evidence witnesses at its 1 Hz tick.
   motion. Z is never armed: gravity rides it, and the factory ships Z zero
   too. The registers, the threshold scale and the factory's own values are on
   [Sensors](../machine/sensors.md#the-head-accelerometer).
+  A kernel controlled ramp (a stop, a pause's backward run, a resume's
+  acceleration; the steps and the floor are on
+  [Kernel module](kernel-module.md#ramp_rate)) changes the step clock in
+  steps, and the abort has tripped on the bench reference, at its default
+  threshold, during a cloud pause's ramps. So a poll whose interval a ramp
+  touched, or a poll that began within 250 ms after a ramp ended
+  (`cnc/ramp_age_ms`), judges an IG2 event as an IG1 one: `BUMP`, whatever
+  the alert thresholds are, never `CRASH`. The sources latch over the whole
+  poll interval, so this holds for any IG2 event in it: one latched up to
+  about 1 s before the ramp began, under a lit cut included (a strike, then
+  the pause the operator presses for it, a cancel, another tier's hold, a
+  GRBL stop or reset), and one up to about 1.25 s after a ramp ended (after
+  a resume, into the lit cut). A real crash there is held as the pause tier
+  rather than failed, and the controller is not restarted: in cloud mode the
+  client locks the latch at its next pass, stops, backs up and waits; in GRBL
+  the hold decelerates with the laser on through its first deceleration,
+  then holds. An age that cannot be read judges the abort in full. The
+  250 ms settle margin has not been measured on the bench reference.
   The watch arms only inside the laser's armed window. The liveness probe and
   cloud homing read the accelerometer through `st_accel` in unarmed sessions,
   and the armed watch owns the part's ODR and full scale (`st_accel` leaves it

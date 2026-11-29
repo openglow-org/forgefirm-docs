@@ -375,6 +375,7 @@ services daemon, cloud mode) are on
     |---max_backtrack:       (RO) Longest backward run the ring can still play, in bytes
     |---motor_lock:          (RW) Disable step output per motor
     |---position:            (RO) Current axis positions and loaded program size/progress
+    |---ramp_age_ms:         (RO) ms since the last accel/decel ended; 0 while one runs, 4294967295 if none yet
     |---ramp_rate:           (RW) Accel/decel rate in Hz/s
     |---resume:              (WO) Resume paused program
     |---run:                 (WO) Run loaded program
@@ -845,7 +846,10 @@ frequency is ramped up or down during a controlled accel/decel (for example
 `stop`, `resume`). Default is 125,000. A value outside the range is refused
 with -ERANGE. The rate is kept in steps of 100 Hz/s, one step of frequency
 per 10 ms update, so it reads back rounded down to a multiple of 100.
-Independent of `step_freq`; the rate
+A deceleration falls to a 900 Hz floor and the run stops there at once; an
+acceleration starts at that floor. `ramp_age_ms` reads how long ago the
+last ramp ended (0 while one runs, 4294967295 when none has ended since the
+module loaded). Independent of `step_freq`; the rate
 is constant rather than scaling with the target speed. Cannot be changed
 while a program is running or starting (returns -EBUSY).
 
