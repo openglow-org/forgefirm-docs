@@ -876,13 +876,25 @@ that such a rule opens one port to one account and nothing else.
 ### A change of owner
 
 The forgotten-password reset ([Setup](../../usage/setup.md#a-forgotten-password))
-is where a machine changes hands, and the account step offers to take the
-extension tree with it: every package, everything under `data/` and
-`settings/`, and every key the last owner added. A package can hold that owner's tokens and
-credentials, and a key of theirs would go on making their packages install
-as community rather than as unverified. The offer is made only when there
-is something to take and is ticked by default; the account is made either
-way, and a wipe that fails is reported rather than refusing the account.
+is where a machine changes hands, and the account step makes two offers,
+each ticked by default. The first is the keys the last owner added (the
+`*.pub` files under `keys/`), made whenever `forgeext keys` lists one or
+cannot be asked, whether or not a package is installed: a key of theirs
+would go on making a package signed with it install as community rather
+than as unverified, with the typed phrase instead of the button. The
+second, made only when a package is installed, is the whole extension
+tree: every package, everything under `data/` and `settings/`, and those
+keys with it, so the key offer follows it while it is ticked. A package can
+hold that owner's tokens and credentials. The image's keys (the extension
+and index keys under `/etc/forgefirm/keys/ext/`) and the keys the verified
+index endorses (`index/keys/`) are neither listed nor removed. Either
+removal runs after the account is made, so the account is made either way,
+and a removal that fails is reported rather than refusing the account: the
+keys alone are removed one by one (`forgeext key-remove`, which takes none
+of the host's lock), a failure does not stop the keys after it, and a key
+that stays is listed on the Keys you trust card. A wipe that fails (it can
+stop before it reaches the keys) is followed by the keys alone, and the
+step says what each did.
 
 Everything under `data/` goes, not only the directories the state names: a
 package removed with its data kept leaves one behind, and it holds exactly

@@ -566,15 +566,20 @@ made before it keeps working. If you only forgot the password, make your
 [API tokens](control-panel.md#api-tokens) again and give your camera
 viewers the new key ([Cameras](cameras.md#watching-it)).
 
-**The extension packages, when there are any.** The account step offers to
-remove every [extension package](extensions/index.md) on the machine, its data,
-and every signing key the last owner added, and the offer is ticked. Take
-it when the machine is changing hands: a package can hold the last owner's
-tokens and credentials, and a key of theirs would go on making their
-packages install as trusted rather than as unverified. Clear it when you
-are the owner and only forgot the password. The account is made either way:
-if the packages cannot be removed, the step says so and the new account
-stands.
+**The last owner's keys and packages.** When the last owner added a
+signing key ([Keys you trust](extensions/index.md#keys-you-trust)), the
+account step offers to remove every such key, whether or not a package is
+installed, and the offer is ticked. When an
+[extension package](extensions/index.md) is installed, it also offers to
+remove every package and its data, which takes those keys with it, and that
+offer is ticked too. Take them when the machine is changing hands: a package
+can hold the last owner's tokens and credentials, and a key of theirs would
+go on making a package signed with it install with the typed phrase
+instead of the button. Clear them when you are the owner and only forgot
+the password. The OpenGlow extension key is never removed. The account is
+made either way. If the packages cannot be removed, the keys are still
+removed on their own, and the step says what was removed and what was not;
+the new account stands.
 
 ## The routes
 
@@ -587,7 +592,7 @@ stands.
 | `GET /advisories/<id>` | The text of one advisory; the `ETag` is its hash |
 | `POST /wiz/advisories/accept` | Confirm one document (`doc`, `hash`, `phrase`) |
 | `POST /wiz/advisories/press`, `POST /wiz/advisories/press/take`, `GET /wiz/advisories/press`, `POST /wiz/advisories/press/cancel` | Ask for the button press, take it once it came (the browser that asked, alone), read its state, withdraw it |
-| `POST /wiz/account` | Create the account (`name`, `password`; `wipe_extensions=1` after a reset also removes every extension package, its data, and the owner's keys). With no account, only the browser whose press was taken |
+| `POST /wiz/account` | Create the account (`name`, `password`; `wipe_extensions=1` after a reset also removes every extension package, its data, and the owner's keys; `wipe_keys=1` after a reset, without it, removes the owner's keys alone). With no account, only the browser whose press was taken |
 | `POST /wiz/preferences` | `ui_units`, `wifi_country`, `clock` |
 | `POST /wiz/machine` | `model`, `tec` |
 | `POST /wiz/cloud` | `enabled`, `phrase`, `homing_mode` (`gfcloud`, `manual`, or `none`; `gfcloud` when absent), `gfcloud_home_timeout_s`, `gf_serial`, `gf_password` |
