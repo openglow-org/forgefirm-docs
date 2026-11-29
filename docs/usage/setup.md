@@ -422,7 +422,9 @@ accepted advisories with their hashes and times, the account name, and the
 machine facts. It also holds each wizard's completed version, its results,
 its applied settings (each with the value before), and the flags. The
 record is on `/data`, outside the firmware slots, so it survives updates.
-It never holds the serial number, a network name, or a credential. It
+It never holds the serial number, a network name, or a credential: a
+serial number and password typed in the Cloud step go to the settings
+alone. It
 names the machine it was made on by the sheet id
 ([The sheet id](#the-sheet-id)): a record that reaches another machine (a
 development SD card moved to another board) asks the Your machine step

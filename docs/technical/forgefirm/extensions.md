@@ -334,7 +334,8 @@ At most **15** outbound destinations take effect for one service, the
 manifest's and the operator's together: the host's rule chain and the
 sandbox's port list each hold 16, one of which a DNS lookup may take. A
 manifest naming more is installed, and the ones past the fifteenth are
-dropped when the service starts.
+dropped when the service starts; `GET /v0/self` and a page's `self`
+answer list the fifteen that take effect.
 
 Three rules tie capabilities to the runtime. A `data` package holds none.
 `hold`, `job_time.run`, `net.outbound`, `net.outbound.operator`,
@@ -959,7 +960,10 @@ nothing: there would be nothing to load a second file with.
 
 `GET /ext/ui` hands the page to the panel **as a JSON string**. The daemon
 composes no markup out of a package's file; the panel is what builds the
-frame.
+frame. The daemon's relay of the host's answer is bounded at 4 MiB, which
+carries a page at the 512 KiB limit whole however JSON escapes it (six
+bytes for a control character); `tools/ffx` lints a page against the same
+512 KiB.
 
 **The page is a card on the panel's Extensions tab.** The tab is there while
 extensions are on, and it holds one card for each package that is turned on
@@ -1063,7 +1067,7 @@ Three rules govern it:
 
 | The page asks for | It needs | It gets |
 |---|---|---|
-| `self` | | its id, version, tier, the capabilities it may use, and the destinations its service may reach (the same lists `GET /v0/self` gives its service); and `units`, the panel's display units (`metric` or `imperial`, [Settings](../../usage/settings.md)), so the page shows lengths as the panel does while every value it exchanges stays in millimeters |
+| `self` | | its id, version, tier, the capabilities it may use, and the destinations its service may reach, at most 15 as the service's start caps them (the same lists `GET /v0/self` gives its service, as the host's `list` reports them); and `units`, the panel's display units (`metric` or `imperial`, [Settings](../../usage/settings.md)), so the page shows lengths as the panel does while every value it exchanges stays in millimeters |
 | `machine.status`, `machine.cool`, `machine.mode` | `machine.read` | the machine's own answer; the status without the button's level (`switches.button`) |
 | `settings.get`, `settings.set` | `settings.own` | its settings and their schema |
 | `camera.frame` | `camera.lid` or `camera.head` | the frame as bytes, taken as a background capture, so it yields to a viewer and is refused while a job is armed. It takes `camera`, and optionally `resolution` (`full` or `half`, the default), `quality` (1 to 100), and `lamp` (0 to 1023); a value outside those is refused by name, and nothing else in the message is carried |
@@ -1501,8 +1505,10 @@ the same way, in words that say it holds more than the bound.
 
 A service over its quota is **quarantined**: stopped, remembered as
 stopped across restarts once the quarantine is written
-([the rules of the supervisor](#the-extension-host)), and shown with the
-reason in the panel. The host
+([the rules of the supervisor](#the-extension-host)), and shown in the
+panel as set aside, with the reason the host gives (for a quota, the
+remedy too). The host keeps that reason until it restarts; a quarantine
+it remembers across a restart is shown as set aside with no reason. The host
 does not delete a package's data - that is the operator's, and there are
 two ways out: remove the package, which takes its data with it, or clear
 the data and enable the package again. The partition's root reserve
@@ -1630,8 +1636,9 @@ package the rest of them.
 the exception: that is a usage error, printed as plain text on standard
 error with exit 2. `key-add <name> -` reads the key from standard input.
 `forgeext --help` prints the whole of it, the global options (`--root`,
-`--fwup`, `--official-key`, `--firmware-key`, `--nft`, `--budget-mib`,
-`--core-version`, `--no-reserve`) and `run`'s own included.
+`--fwup`, `--holds-dir`, `--official-key`, `--index-key`, `--firmware-key`,
+`--nft`, `--budget-mib`, `--core-version`, `--no-reserve`) and `run`'s own
+included.
 
 | Command | Does |
 |---|---|
