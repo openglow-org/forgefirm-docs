@@ -607,13 +607,15 @@ makes the mode switch and the print necessary again.
 **The connect-time hunt is paid only where it is the subject.** A cloud
 client that the tool starts for anything else comes up under the
 `/run/gfcloud-nohunt` marker. That includes the real client back after the
-emulator, a mode that the runner switches to or hands back, a
-controller that it restarts, and forgectrl's start at the end of a
-takeover in cloud mode, but not a cloud client that follows a GRBL
-controller: forgectrl removes the marker before that spawn, so it hunts
+emulator, a controller that it restarts in cloud mode, and forgectrl's start
+at the end of a takeover in cloud mode, but not a cloud client that follows a
+GRBL controller: forgectrl removes the marker before that spawn, so it hunts
 ([Cloud mode](../technical/forgefirm/cloud-mode.md#starting-without-the-connect-time-hunt)).
-Its first
-settings report is the reconnect form, and the service keeps the head
+A switch into cloud mode from GRBL mode, the runner's or the hand-back's,
+therefore writes no marker and waits the hunt out (its end line in the
+client's log, up to 180 s) before anything reads the machine. A client
+started under the marker sends the reconnect form as its first settings
+report, and the service keeps the head
 position it has instead of a homing. The hunt tests (`cloud.mode-switch`,
 `cloud.service-protocol`) get their hunt, and so does the one real print.
 `enter_cloud` uses a running session again only when that client has hunted
@@ -682,7 +684,11 @@ sample of the run reads it set, the loop still open, and LASER_ON off; a
 reading that says otherwise relocks the latch and fails the test. The
 largest gap between two samples of each sampling loop is kept in the
 evidence (`sample_gap_ms`), as measured on the machine: between two
-samples nothing judges the run. Both are
+samples nothing judges the run. Phase R's backward run is also watched by
+the FIRE pad's own edge detector (GPIO2 pin 30, set to latch a rising edge
+with its interrupt masked, cleared once the stop has parked FIRE low, read
+at the run's end and put back as found), which catches a pulse of a
+microsecond that no sample can. Both are
 `operator` tests with a person present (`hands`), so they stay in the
 attended queue: every campaign needs the actuator's interlock channel or a
 person for `kernel.fire-line`, which is core. Every kernel drill ends with
