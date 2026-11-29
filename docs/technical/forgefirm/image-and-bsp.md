@@ -454,7 +454,7 @@ other interface.
 **What answers on the network.** The machine listens on TCP: the Grbl port
 (23), forgectrl's panel (80 and 443), sshd (22) when the panel turns it on,
 and a port an extension package with `net.listen` declares. forgetest, on
-the dev image, listens on the loopback alone (8090), reached over SSH. SYN cookies are on, so spoofed connection requests
+the dev image, listens on every address (8090). SYN cookies are on, so spoofed connection requests
 cannot keep a listener refusing every client. Time comes from ntpd as a
 client only: it takes several servers from the pool (`pool.ntp.org`), so one
 wrong server is outvoted, and it serves no time, peer, or query to another

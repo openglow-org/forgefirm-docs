@@ -389,8 +389,8 @@ catalog, the fingerprints, the campaigns, and the gate, is the
 
 ## Work on the acceptance tool
 
-`forgetest` is the daemon behind port 8090 on the loopback of the dev image,
-reached over SSH ([Run a campaign](acceptance.md#run-a-campaign)). It runs the
+`forgetest` is the daemon behind port 8090 of the dev image, on every
+address of the machine ([Run a campaign](acceptance.md#run-a-campaign)). It runs the
 catalog against the machine and keeps the append-only result log. It decides
 which results still apply to the image that runs. It exports the release
 artifact that the gate reads, and it serves the bench diagnostics page
@@ -426,7 +426,7 @@ but a fixed `PATH`, so these variables reach a daemon started by hand alone.
 |---|---|---|
 | `FORGETEST_DATA` | `/data/forgetest` | `results.jsonl`, `bench.jsonl`, the token, `export/` |
 | `FORGETEST_MANIFEST` | `/etc/forgefirm-manifest.json` | The image manifest. A result recorded under any other file is never inherited ([Acceptance](acceptance.md#campaigns)) |
-| `FORGETEST_PORT`, `FORGETEST_HOST` | 8090, 127.0.0.1 | The listener: the loopback, since the page carries the token every write needs |
+| `FORGETEST_PORT`, `FORGETEST_HOST` | 8090, `::` | The listener: every address of the machine, IPv4 and IPv6; `127.0.0.1` keeps it on the loopback |
 | `FORGETEST_BENCH_DIR` | `/usr/share/forgetest/bench` | The installed bench scripts |
 | `FORGETEST_BENCH_DATA` | `<FORGETEST_DATA>/bench` | Passed to the bench tools: the directory for their data files (with `GF_HOST=127.0.0.1` and the panel token in `GF_TOKEN`) |
 | `FORGETEST_MARKER` | `/run/forgetest.active` | The takeover marker; beside it, `<marker>.lock`, which one daemon at a time holds |

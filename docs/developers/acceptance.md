@@ -17,7 +17,7 @@ hardware are on [The bench](bench.md) page. The pipeline is on the
 
 | Piece | Where | What it does |
 |---|---|---|
-| **forgetest** | `forgetest/` in the `forgefirm` repository; on the dev image, a daemon on HTTP port 8090 of the loopback, reached over SSH | Runs the catalog against the machine from a self-contained web page. Keeps the append-only result log under `/data/forgetest/`. Exports the release artifact. Serves the bench diagnostics page. Never on a release image. |
+| **forgetest** | `forgetest/` in the `forgefirm` repository; on the dev image, a daemon on HTTP port 8090 of every address of the machine | Runs the catalog against the machine from a self-contained web page. Keeps the append-only result log under `/data/forgetest/`. Exports the release artifact. Serves the bench diagnostics page. Never on a release image. |
 | **The image manifest** | `/etc/forgefirm-manifest.json` in each image (`meta-forgefirm/classes/forgefirm-manifest.bbclass`, `forgefirm-image-manifest.bbclass`) | The inputs of the build. For each component: the revision of its checkout, and one `[path, blob-id]` pair for each source file the build compiled; the kernel's entry (`linux-fslc`) carries its pinned revision and the hash of the configuration built. Plus the platform identity: the machine, the kernel modules directory, the device tree hashes, the layer content hashes, the text of the kas configuration, and a mark on the debug-kernel image. A build section outside the identity records the state of each layer checkout and the hash of each file the components installed. |
 | **The artifact** | `releases/v<version>/acceptance.json` (with `acceptance.md`), committed to the `forgefirm` repository and attached to the GitHub release | The export of forgetest. For each catalog test: the PASS that counts, the fingerprint it ran under, whether it was inherited, and every other result on that fingerprint (each FAIL, ERROR, and ABORTED run, and each leftover charged to it, with the disposition that answered it). The last invalidate-all, with its place in the log. Signed with the bench key (below). |
 | **The gate** | `scripts/acceptance-gate.py`, called by `scripts/release.sh` | Checks the bench key's signature. Computes the fingerprint of each test again, from the manifest in the release rootfs. Requires that the recorded PASS agrees. |
@@ -431,11 +431,12 @@ a new bench key (below).
 ## Run a campaign
 
 1. Boot the dev image (`forgefirm-image-dev`) of the pins-only build on the
-   bench, as built, after a power cycle (see "The baseline"). Log in to the
-   machine as root over SSH with the daemon's port forwarded
-   (`ssh -L 8090:127.0.0.1:8090` and the machine's address), and open
-   `http://127.0.0.1:8090/`. The page carries the token that every write
-   needs, so the daemon listens on the machine's loopback alone.
+   bench, as built, after a power cycle (see "The baseline"). Open
+   `http://<the machine's address>:8090/`. The daemon listens on every
+   address of the machine, and the page carries the token that every write
+   needs, so anyone who can reach the page can drive the tool: the dev
+   image is for a bench whose network you trust (its root SSH takes no
+   password either).
 2. Read the banner. It shows the image, the manifest identity, and *Release
    authorized*. Tests marked **required** must run. Tests marked
    **inherited** do not.
