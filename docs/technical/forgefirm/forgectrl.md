@@ -533,7 +533,9 @@ It is served at `/` until the guided run ends, finished or set aside
 time. The advisories step ends with one press of the machine's button,
 requested by `POST /wiz/advisories/press`; the button breathes teal while
 it waits. A document that changes in a later release must be accepted
-again, so the page can ask for the press with a controller running. The
+again: the record keeps the hash each advisory was accepted at, and a
+new hash is asked again at the gate, so the page can ask for the press
+with a controller running. The
 ask is refused with 409 while a job waits for its press, runs or is paused
 (`job_takes_button`, in the words of the routes that take the button
 held), and it reserves the button for its whole wait

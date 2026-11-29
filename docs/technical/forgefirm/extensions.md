@@ -516,7 +516,9 @@ turn, so forgectrl's answers, a service stopped earlier in the same turn
 work of the turn before (a start's check of the package's files, a
 predecessor's removal, which only a turn whose window reads closed takes up,
 and a service set aside for its storage, whose group is waited for up to
-5 s) all come ahead of it. The measurement of the data directories runs on a
+5 s) all come ahead of it. While a wait of that kind holds the loop, the
+host rewrites no hold file: a hold that is required stands, and the job
+stays dark. The measurement of the data directories runs on a
 thread of its own and holds up no turn; the turn after it ends applies its
 verdict, to the start it measured and no later one. Until it is frozen a
 service runs as it does outside a window: in the idle class, inside its
@@ -967,7 +969,8 @@ composes no markup out of a package's file; the panel is what builds the
 frame. The daemon's relay of the host's answer is bounded at 4 MiB, which
 carries a page at the 512 KiB limit whole however JSON escapes it (six
 bytes for a control character); `tools/ffx` lints a page against the same
-512 KiB.
+512 KiB. The catalog route carries the index the same way while its
+indented form stays under 4 MiB; past that, it answers 502.
 
 **The page is a card on the panel's Extensions tab.** The tab is there while
 extensions are on, and it holds one card for each package that is turned on

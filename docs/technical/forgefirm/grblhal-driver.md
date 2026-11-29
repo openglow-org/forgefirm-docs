@@ -113,8 +113,8 @@ most at the board's values (12000, 12000 and 300 mm/min) and `$120`-`$122`
 at least at half of theirs (350, 295 and 25 mm/s²). A `$` write past a
 bound is refused before it is stored, with `error:52` and a line that
 names the bound (`$120 takes 350 mm/s^2 or more`); a value that reaches
-the settings another way (stored by an earlier firmware, or by a `$` line
-that writes the setting's number another way, such as `$0120=` or
+the settings another way (a value already stored, or one a `$` line
+writes under another form of the setting's number, such as `$0120=` or
 `$120.0=`, which the core stores as `$120` and answers `ok`) is held at the
 bound at the controller's start and on every settings write, in RAM as the
 pins above. A stop lasts the speed over the acceleration, and the cooling
