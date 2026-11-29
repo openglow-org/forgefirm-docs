@@ -441,7 +441,7 @@ forgetest/forgetest/         the package (standard library only)
   manifest.py                the manifest, the globs, the fingerprints, the coverage report
   catalog.py                 the @test registry, the catalog hash
   campaign.py                the rules (pure functions)
-  provenance.py              whether a result is earned on its pins as built
+  provenance.py              whether a result was earned on the unmodified build
   artifact.py                the export and the gate verification
   runner.py                  one run at a time, prompts, abort, takeover, queues
   baseline.py                the fresh-boot idle state around each run

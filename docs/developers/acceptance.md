@@ -305,7 +305,7 @@ For each test, in this order:
 4. Otherwise the test is **required**. The reason is `always`,
    `never-passed`, `domain-changed`, `failed-since` (a FAIL, an ERROR or a
    safety leftover after the last PASS), or `not-as-built` (it passed on
-   this fingerprint only on a build that was not its pins as built).
+   this fingerprint only on a modified build).
 
 "After" and "before" are places in the result log, never the records'
 clock times. Every record carries its place (`seq`) and the kernel's boot id
@@ -940,7 +940,7 @@ The gate requires:
 - the catalog in the tree identical to the catalog of the artifact;
 - for each test, a recorded PASS whose fingerprint equals the one
   recomputed from the release manifest;
-- each recorded PASS earned on its pins as built, whether it was inherited
+- each recorded PASS earned on the unmodified build, whether it was inherited
   or not: the release is a build of its own, so a PASS whose verdict is not
   clean, or that carries none, speaks for it no more than for another;
 - inherited results not core. Whether a result was inherited is read from
