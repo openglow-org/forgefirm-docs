@@ -105,8 +105,9 @@ interrupt takes one whose line reads asserted: the fault is latched and the
 driver goes to "fault" from any other state, stopping a run if one plays;
 an [`enable`](#enable) recovers it, since the line itself reads clear. A line that `ignored_faults` masks is refused (EPERM),
 as a masked line's edge is ignored, and a number past 2 is refused
-(EINVAL). The line is named in the log before its edge is taken. No
-release or dev image is built with it.
+(EINVAL). The line is named in the log before its edge is taken. Only the
+[debug-kernel dev image](../../developers/building.md#the-debug-kernel-variant)
+is built with it; the release and dev images are not.
 
 ### Fail-safe behavior
 

@@ -178,7 +178,9 @@ inherited by another build
 
 Do not ship the debug image. The options make the kernel slow. Boot the
 debug image one time to run the debug-kernel drills
-(`scripts/bench/debug_kernel_drills.py`), then flash the real image. The
+(`scripts/bench/debug_kernel_drills.py`) and the stepper fault path drill
+(`scripts/bench/fault_inject_drill.py`, which needs the module's
+`cnc/inject_fault`), then flash the real image. The
 drills cycle the 40 V rail, so the machine must be idle.
 
 `forgefirm-image-dev` is a strict superset of `forgefirm-image`. The debug
