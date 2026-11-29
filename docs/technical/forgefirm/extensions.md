@@ -508,15 +508,17 @@ session opens, before it waits for the cooling verdict. Beside it,
 milliseconds on the machine's monotonic clock, so each window has its own.
 A window that closes and opens again, or whose reports go stale for more
 than 5 s and then resume, is a new window. The freeze is as
-late as the host's next turn is. The host's one thread does everything in
+late as the host's next turn is. The host's main loop does its work in
 turn, so forgectrl's answers, a service stopped earlier in the same turn
 (its group is waited for up to 5 s, and each `nft` run up to 20 s), and the
-file work of the turn before (a start's check of the package's files, the
-measurement of the data directories every 10 s, and a predecessor's
-removal, which only a turn whose window reads closed takes up) all come
-ahead of it. Until it is frozen a service runs as it does outside a window:
-in the idle class, inside its group's limits, with what its capabilities
-give it.
+work of the turn before (a start's check of the package's files, a
+predecessor's removal, which only a turn whose window reads closed takes up,
+and a service set aside for its storage, whose group is waited for up to
+5 s) all come ahead of it. The measurement of the data directories runs on a
+thread of its own and holds up no turn; the turn after it ends applies its
+verdict, to the start it measured and no later one. Until it is frozen a
+service runs as it does outside a window: in the idle class, inside its
+group's limits, with what its capabilities give it.
 
 A window's first fire waits for the cooling engine's acknowledgment in
 both controller modes, and the engine gives it only on two words, read
@@ -1492,9 +1494,13 @@ mappings of its processes: a name is not what takes the space. The
 mappings of such files are bounded as the descriptors are, 8192 across
 the service's processes; past that the measurement does not complete
 and the service is set aside the same way, in words that say it holds
-more than the bound. The one hold the host cannot see is a descriptor in
-flight in a socket's queue, sent and never received; the partition's
-root reserve is the floor under that.
+more than the bound. Every mapping is read, whatever file it names, so the
+reading is bounded too: past 65536 mappings, or 16 MiB of their listing,
+across the service's processes, the measurement does not complete and the
+service is set aside the same way, in words that name the bound. The one
+hold the host cannot see is a descriptor in flight in a socket's queue,
+sent and never received; the partition's root reserve is the floor under
+that.
 
 The host also counts the entries: a service may hold one file or
 directory per 4 KiB of its quota (4096 for the default 16 MiB, 65536 for
