@@ -79,7 +79,8 @@ session ends, so a sender that waits for it waits the whole session while
 the status reports keep flowing.
 
 The runner is handed its share of the budget as a deadline on the monotonic
-clock the two processes share (`GFHOME_DEADLINE`): the budget less 30 s, or
+clock the two processes share (`GFHOME_DEADLINE`; the park's whole
+half-steps come the same way, as `GFHOME_PARK_HALF_STEPS`): the budget less 30 s, or
 half of a budget of 60 s or less, counted from the `$H`, so its own start-up
 counts against it. The runner ends its session by then and keeps the rest
 for its last steps: the lens moves, its stop and its socket close. Its

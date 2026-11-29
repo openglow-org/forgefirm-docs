@@ -5,7 +5,8 @@ title: The video pipeline
 # The video pipeline
 
 forgectrl owns both cameras, the one in the lid and the one in the print
-head, and serves them over plain HTTP from the control panel port. This
+head, and serves them on both of its listeners, HTTPS on port 443 (the
+control panel) and plain HTTP on port 80. This
 page describes the capture path, what ForgeFIRM sends and why it differs
 from what the sensors can do, the privacy gate, the encoders, the lighting,
 and how one camera path is shared.
@@ -24,16 +25,17 @@ imx-media pipeline:
 | Endpoint | Purpose |
 |---|---|
 | `GET /` | The control panel: stream toggle, head peek, snapshots, status ([The control panel](../../usage/control-panel.md)) |
-| `GET /cam/stream?cam=lid\|head&fps=1..15&lamp=0..1023` | Multipart MJPEG, half the capture size in each axis (1296x972 on a 5 MP machine); `fps` paces this viewer alone, `lamp` lights the camera while a stream watches |
+| `GET /cam/stream?cam=lid\|head&fps=1..15&lamp=0..1023&background=0\|1` | Multipart MJPEG, half the capture size in each axis (1296x972 on a 5 MP machine); `fps` paces this viewer alone, `lamp` lights the camera while a stream watches, `background=1` marks a program's stream: refused while a job is armed, and ended when one arms |
 | `GET /cam/h264?cam=lid\|head` | The same picture as H.264 in fragmented MP4 |
-| `GET /cam/snapshot?cam=lid\|head&res=full\|half&q=1..100` | Single JPEG, default full (2592x1944 on a 5 MP machine) |
+| `GET /cam/snapshot?cam=lid\|head&res=full\|half&q=1..100&lamp=0..1023&background=0\|1` | Single JPEG, default full (2592x1944 on a 5 MP machine); `lamp` lights the camera for this one image, `background=1` marks a program's capture: refused while somebody watches a camera or a job is armed |
 | `GET /cam/status` | JSON: running/cam/clients/frames/fps/fps_cap/encoder/buffers, the sensor, the frame sizes, the lid gate, the health counters, the stream's per-stage timing |
 | `GET /?action=stream` / `/?action=snapshot` | mjpg-streamer-compatible aliases (lid) |
 
 The stream demosaics each 2x2 BGGR quad to one pixel straight into YUV
 4:2:0 and encodes on the i.MX6 CODA960 VPU JPEG encoder: 15 fps at
-1296x972 on a 5 MP machine, sensor-limited. Snapshots use a bilinear
-demosaic and libjpeg, which is also the automatic fallback encoder. Each
+1296x972 on a 5 MP machine, sensor-limited. A full-resolution snapshot uses
+a bilinear demosaic, a half-resolution one the same 2x2 superpixel, both
+encoded with libjpeg, which is also the automatic fallback encoder. Each
 MJPEG part is closed by the delimiter that opens the next, so a viewer that
 finds a part's end by its boundary (a browser's image element) shows a frame
 as soon as it arrives rather than when the next one starts.
@@ -53,7 +55,8 @@ buffers with that copy throughout. `/cam/status` reports which as
 
 The capture pipeline is held open while clients are active and fully
 released after 10 s idle, so one-shot V4L2 users can still grab. The
-per-camera illumination LED is raised during capture and restored on idle.
+per-camera illumination LED is set to a working level during capture and
+restored on idle.
 
 ## The privacy gate
 
@@ -264,7 +267,8 @@ image without Mesa, a kernel without etnaviv, or any refused probe lands on
 the NEON path with the reason logged once. The two CODA engines are
 independent, so MJPEG and H.264 clients can be served concurrently; both
 encoder OUTPUT buffers are exported as dmabufs, and the IPU crops the GPU's
-picture into them. Snapshots always use the CPU bilinear demosaic. `/cam/status`
+picture into them. Snapshots always demosaic on the CPU (bilinear at full
+resolution, the superpixel at half). `/cam/status`
 reports the active choices (`convert`, `encoder`, `hw_fps_skip`, `h264`).
 H.264 viewers count toward engine arbitration and idle exactly like MJPEG
 viewers, and a joining H.264 viewer forces an IDR so it can start decoding
@@ -306,9 +310,9 @@ the stream's timing while a viewer watches:
 `withheld` counts the stream frames not published because a neighbor came
 back flagged. `timing` holds means over the last two seconds of streaming,
 zeros while nothing streams: capture end to publication, the demosaic (the
-GPU render or the processor's), the IPU crop, and the JPEG encode, with
-`skipped` counting the frames passed over because a newer one was already
-waiting.
+GPU render or the processor's), the IPU crop, and the JPEG encode.
+`skipped` is not a mean: it is a running total since the daemon started of
+the frames passed over because a newer one was already waiting.
 
 A nonzero `corrupt` on a machine that is otherwise working is a real signal
 (a marginal camera ribbon, a mistimed D-PHY), even though those frames never
@@ -322,8 +326,9 @@ settling, and a snapshot could otherwise be handed one.
 
 Each camera has its own lamp, and ForgeFIRM drives them around captures:
 
-- **While capturing**, the relevant lamp is raised to a fixed working level
-  and restored when the camera goes idle.
+- **While capturing**, the relevant lamp is set to a fixed working level
+  (132 on the raw 0 to 1023 scale, so a lid capture at the default idle
+  level below dims the bed light) and restored when the camera goes idle.
 - **At rest**, the lid lamp sits at the `lid_lamp_idle` setting (0 to 255,
   default 240), the bed light you normally see. It is asserted when the
   daemon starts, when you change the setting, and whenever a controller
@@ -357,16 +362,19 @@ Because only one camera can capture at a time, requests have to be
 arbitrated. The rule is **the newest request wins**, on the assumption that
 one person is standing at the machine:
 
-- **A new stream preempts the current one.** Existing viewers' streams end
-  cleanly (their picture freezes on the last frame) rather than being torn
-  mid-frame, and the mux switches.
+- **A new stream of the other camera preempts the current one.** Existing
+  viewers' streams end cleanly (their picture freezes on the last frame)
+  rather than being torn mid-frame, and the mux switches. A stream of the
+  camera already running joins it.
 - **A snapshot of the other camera borrows the path.** The stream pauses,
   the mux switches, one frame is taken, and it switches back; viewers see a
-  gap of a second or two. Snapshots do not fail because someone else is
-  watching.
+  gap of a second or two. A snapshot does not fail because someone else is
+  watching, except one marked `background=1`, which is refused then.
 - **The camera shuts down after 10 seconds** with nobody watching and no
   snapshot pending, so other software on the machine can use it. It shuts
-  down immediately, whoever is watching, if the lid opens.
+  down at once when the lid opens, unless it is the head camera and a local
+  viewer (the panel or an extension package) is watching
+  ([The privacy gate](#the-privacy-gate)).
 
 ## Who else uses the cameras
 

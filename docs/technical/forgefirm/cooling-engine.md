@@ -98,7 +98,8 @@ writes and publishes fire-blocked until the diagnostic finishes
 
 **If the engine itself is provably gone** while the laser is armed, the
 controller writes the factory run duties to the fans once, holds the job,
-and stands down. That is the single sanctioned exception to single-owner
+and stands down; the cloud client turns the loop heater off as well
+([Cloud mode](cloud-mode.md#how-a-job-runs)). That is the single sanctioned exception to single-owner
 control, and the duties are compiled in so that a lost configuration file
 cannot take the fans with it.
 
@@ -1551,8 +1552,11 @@ engine logs the first failure of such an episode with its cause, at
   armed window ([The operator's attention](#the-operators-attention)).
   `QUIET` and `BUTTON` block fire while the quiet hold or the reservation
   stands, and hold only inside an armed window.
-  Controllers key on the flags, not the name; an unknown name with
-  `hold=true` holds.
+  Controllers key the hold and the fire gate on the flags, and the fail
+  tier on the name: the GRBL controller ends its job on a fresh `FIRE`,
+  `CRASH`, `EMISSION`, `AIRFLOW` or `CRITICAL` inside an open window, and
+  the cloud client ends its print on `FIRE`, `CRASH`, `AIRFLOW` or
+  `CRITICAL`. An unknown name with `hold=true` holds.
 - `ack_wait` is true while a failure waits for the operator's Acknowledge,
   whatever the verdict's name: the name `ACK` is published only when no
   other verdict stands, so under a `COLD` or an `OVERTEMP` the field alone
@@ -1605,7 +1609,8 @@ engine logs the first failure of such an episode with its cause, at
   reporting at 1 Hz.
 - **Emergency fallback:** if the verdict goes stale while the laser is
   armed, the controller (besides gating fire and holding) writes the run fan
-  duties directly once, compiled-in factory values with no config
+  duties directly once (the cloud client also writes the loop heater off),
+  compiled-in factory values with no config
   dependency, then stands down. The one sanctioned exception to
   single-writer, taken only when the single writer is provably absent. The
   cloud client takes it once the verdict has been missing for 1 s past the

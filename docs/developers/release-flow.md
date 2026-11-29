@@ -170,7 +170,7 @@ committed. Refresh it only when you decide to.
 5. Tag `forgefirm` with `v<version>` on HEAD, locally, on the build host;
    the sign step prints the push. A sign step on another machine needs the
    tag in its own checkout, fetched from the build host's. The release version belongs to ForgeFIRM alone: the components
-   (`forgectrl`, `grblHAL-glowforge`, `kernel-module-glowforge`,
+   (`forgectrl`, `forgeext`, `grblHAL-glowforge`, `kernel-module-glowforge`,
    `python3-gfhardware`, `Glowforge-Utilities`) and the BSP layers keep their
    own version lines, and the pins record the revision of each that the
    release uses.
@@ -307,7 +307,8 @@ prints the publish commands only for a staging run that ran with
 The staging run's gates:
 
 - **The version.** `<version>` must be a version (`a.b.c`), since it names
-  directories the run empties and a tag.
+  directories the run empties and a tag. While the `forgefirm` README says
+  ForgeFIRM is in beta, it must also be a beta number (0.0.x).
 - **The installer key.** The public key in the installer must be the release
   key the image trusts
   (`meta-forgefirm/recipes-forgefirm/forgefirm-keys/files/forgefirm-release.pub`).
@@ -492,9 +493,12 @@ with the `series` file that gives their order, and the recipe with its
 includes. A recipe that gets its source from git is archived as a tar of
 the checkout at the pinned revision. `COPYLEFT_LICENSE_INCLUDE` in the
 overlay holds the license families that make source necessary, and
-`COPYLEFT_PN_INCLUDE` names the ForgeFIRM components, `forgeext` and the
-dev image's `forgetest` among them, which are MIT and travel with the
-release too.
+`COPYLEFT_PN_INCLUDE` names the ForgeFIRM components that are MIT and
+travel with the release too, `forgeext` and the dev image's `forgetest`
+among them. The layer's boot-time recipes it leaves out
+(`forgefirm-sandbox`, `forgefirm-inbound`, `forgefirm-data`,
+`forgefirm-persist`, `forgefirm-hostname`) reach the bundle in the layer
+copy under `metadata/`.
 
 `scripts/source-bundle.py` packs the bundle:
 

@@ -16,13 +16,15 @@ short on purpose.
 
 ## What protects you, and what does not
 
-The machine's own hardware still does the last-line work. The lid switches,
-the interlock plug on a Pro, and the big button are wired so that the laser
-cannot fire with the lid open, and cannot fire at all until a person presses
-the button. ForgeFIRM keeps every one of those. On top of them it adds its
+The machine's own hardware still does the last-line work. The lid switches
+and the big button are wired so that the laser cannot fire with the lid open,
+and cannot fire at all until a person presses the button. The interlock plug
+on a Pro works through ForgeFIRM: when its loop opens, ForgeFIRM's kernel
+driver sets the hardware block that keeps the laser from firing. ForgeFIRM
+keeps every one of those. On top of them it adds its
 own checks: it waits for your press before the first cut of a job, it holds
 the job when the coolant is too warm or too cold (it does not check that the
-coolant is flowing), it ends the job when the lid opens, and it watches for a
+coolant is flowing), it stops the job when the lid opens, and it watches for a
 fire and for a head crash.
 
 The software checks are software. Treat them as help, not as a guarantee.
@@ -35,7 +37,7 @@ safeguard that has to work.
 
 - Stay present for the whole job and watch the material. Small flare-ups
   happen with some materials. A flame that keeps burning is a fire.
-- Know how to stop before you start. Open the lid: the job ends at once.
+- Know how to stop before you start. Open the lid: the job stops at once.
   Press the button: the job pauses. Press Stop in your sender. Turn the
   machine off. If anything looks wrong, stop first and think second.
 - Keep a fire extinguisher in reach, and know how you will open the lid and
@@ -65,23 +67,32 @@ safeguard that has to work.
 ## What to expect from the safeguards
 
 - **The button, before the first cut.** The big button breathes white and
-  the machine waits for you to press it. One press covers one job. A long
+  the machine waits for you to press it. One press covers one job; in GRBL
+  mode, a job that ends without `M2` or `M30` leaves the laser armed while
+  the machine rests, for `laser_disarm_s` (60 s by default), and a job you
+  send in that time fires on the same press. A long
   pause or an idle wait relocks the laser, and the next cut asks for the
   press again ([GRBL mode](../usage/grbl-mode.md#arming-the-button-press-is-part-of-every-job),
   [Cloud mode](../usage/cloud-mode.md#pause-cancel-and-park)).
 - **The button, flashing red.** Firing is blocked by something you need to
   look at, and the control panel says what
-  ([The button](../usage/index.md#the-button)). After a fire, a crash, a fan
-  failure, coolant at the critical line, or anything still wrong when a job
-  ended, the panel asks you to press **Acknowledge** before the next job
-  fires. Turning the machine off and on clears that too, so it does not
-  protect you across a power cycle: find the cause before you run again
+  ([The button](../usage/index.md#the-button)). After a fire, a crash,
+  laser light with no job armed, a fan failure, or coolant at the critical
+  line, and after a flame, a bump, or a sensor fault still standing when a
+  job ended, the panel asks you to press **Acknowledge** before the next
+  job fires. A coolant temperature hold or an extension's hold never asks.
+  Turning the machine off and on clears it too, and so does a restart of
+  the machine's software, so it does not protect you across either: find
+  the cause before you run again
   ([The button flashes red](../usage/troubleshooting.md#the-button-flashes-red)).
 - **The button, during a job.** A press pauses the job. Another press
   resumes it.
 - **The lid and the interlock.** Opening the lid, or the interlock loop on a
-  Pro, during a job ends the job. The head returns to where the job started,
-  and the next job asks for the button again. Opening the lid does not stop
+  Pro, during a job ends the job by default. The head returns to where the
+  job started, and the next job asks for the button again. In GRBL mode you
+  can set the lid to hold the job instead: the laser locks, the job stops
+  where it is, and after you close the lid it goes on only with a new press
+  ([GRBL mode](../usage/grbl-mode.md#lid-interlock-and-button)). Opening the lid does not stop
   a jog: a jog runs with the lid open, and the beam is blocked in hardware.
 - **Cooling.** The machine holds a job, or refuses to start firing, when the
   coolant is too warm or too cold, when a fan is not moving air, or when it

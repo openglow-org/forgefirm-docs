@@ -29,6 +29,7 @@ Either way it reads as **Official**. It asks to:
 
 | Capability | For |
 |---|---|
+| Show a card of its own on the Extensions tab | the tool's page |
 | Read the machine's status | the position and the state above the video |
 | Use the head camera | the video |
 | Jog the head, laser off | the tool's moves and the jog pad |

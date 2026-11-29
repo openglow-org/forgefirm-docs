@@ -43,8 +43,8 @@ is on [Acceptance](../../developers/acceptance.md).
   releases. The Ed25519 private key lives on removable media, off the build
   host except while the release's sign step runs, and only that step reads
   it; GitHub is untrusted
-  hosting: machines verify signatures before applying. CI does compile
-  checks only, never artifacts.
+  hosting: machines verify signatures before applying. CI runs host tests
+  and builds no artifact.
 - **Reinstalling ForgeFIRM from factory = run the installer again.** The
   planned recovery refresh subsumes this.
 - **The recovery refresh is squashfs-only** in its first version: the
@@ -61,7 +61,10 @@ is on [Acceptance](../../developers/acceptance.md).
    already scheduled (forgectrl's `machine_job_free`), for an update job's
    start, a boot selection, a reboot, the reset of every setting, a
    downgrade's or an unsigned install's button, and the factory return's
-   write, selection and reboot. One flash operation at a time (the update
+   write, selection and reboot. A cloud print is a job from its arm or its
+   warm-up on: before that (its download, the priming of the ring, its
+   verdict wait) it reports idle with nothing armed, so these are taken
+   there and the print is lost. One flash operation at a time (the update
    lock, which `ffboot` takes for a switch too).
 3. Archive factory content before the write that would destroy the last
    copy of it (rootfs slots; boot0 and boot1 before a recovery refresh).
@@ -106,9 +109,11 @@ is on [Acceptance](../../developers/acceptance.md).
 ## Slot-agnostic images and ffboot
 
 One image boots unmodified from p1, p2, or SD, steered only by the saved
-U-Boot environment: `mmcargs` takes `root=${mmcroot}` from the env, and
-`/boot/uEnv.txt` carries only entries that are not per-location (`fdt_file`
-and the like). No flash path mounts the slot to edit it.
+U-Boot environment: `/boot/uEnv.txt` carries one entry, `mmcargs`, which
+takes `root=${mmcroot}` from the env, so nothing in the image names a slot;
+the device tree is the one the bootloader picks by the board's revision
+([Image and BSP](image-and-bsp.md#the-machine)). No flash path mounts the
+slot to edit it.
 
 `ffboot` performs the atomic env flip (invariant 4) and the slot inventory:
 `ffboot -l` lists every candidate (eMMC p1 and p2, legacy p4, SD) by
@@ -275,15 +280,14 @@ publishes the dev image beside the release image
 **Cloud-mode compatibility baseline.** The cloud client's connect-time probe
 records `{latest_gf_version, tested_against_gf}` to
 `/data/forgefirm/gf-latest.json`, and forgectrl's panel warns when the live
-Glowforge service has moved past the tested version (cloud mode may break).
+Glowforge service publishes a version other than the tested one (cloud mode may break).
 `tested_against_gf` is the cloud client's configured firmware version
 (`FACTORY_FIRMWARE.FW_VERSION`, the same value it advertises to the
 service). It is **not** release metadata: neither `release.sh` nor the `.fw`
 meta carries such a field ([Cloud mode](cloud-mode.md)).
 
-GitHub Actions run per-push compile checks for grblHAL-glowforge and
-forgectrl (minutes, no Yocto), and an optional `workflow_dispatch`
-cold-Yocto reproducibility build whose only product is a checksum.
+GitHub Actions run each repository's host tests on every push, with no
+Yocto build ([Test](../../developers/testing.md)).
 
 ## The update manager
 

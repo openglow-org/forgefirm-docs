@@ -85,7 +85,8 @@ layout is on [The step engine](step-engine.md).
 
 The body may be gzip-compressed; a compressed body's uncompressed length is in
 the gzip ISIZE trailer. The header names the serial number the job is locked to
-(`MCsn`) and the pulse-data format (`PDfm`).
+(`MCsn`; 0 locks it to no machine, and every captured header carries 0) and the
+pulse-data format (`PDfm`).
 
 A header carries the job's own machine tick (`STfr`), its X and Y motor
 currents, and its fan duties. In the captured headers hunts run at a 10 kHz
@@ -251,7 +252,7 @@ enclosure and the tube after the last one. The service assumes both have
 happened, so a machine that skips them is running hardware nobody looked after.
 
 In ForgeFIRM, `MOTION.WARM_UP_DELAY` and `MOTION.COOL_DOWN_DELAY` carry the
-seconds and default to the factory's measurements. 0 skips either, deliberately,
+seconds and default to 3 s and 10 s. 0 skips either, deliberately,
 and a skipped period says so in the log rather than passing in silence: a
 config that carries explicit zeros keeps them until someone changes them. The
 configuration file is described on [Cloud mode](../forgefirm/cloud-mode.md).

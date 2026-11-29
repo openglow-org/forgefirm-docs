@@ -70,7 +70,11 @@ ForgeFIRM all use it:
 - **The cloud password** is `HW_OCOTP_SRK0` through `SRK7`, the eight words
   concatenated as 8-digit hexadecimal.
 
-They are readable at `/sys/fsl_otp/` ([Cloud mode](../forgefirm/cloud-mode.md)).
+The factory kernel shows them at `/sys/fsl_otp/`. ForgeFIRM's kernel has no
+such driver and reads them through nvmem, at
+`/sys/bus/nvmem/devices/imx-ocotp0/nvmem`: one 32-bit word per fuse, bank
+after bank, so `HW_OCOTP_MAC0` is at byte 136 and `SRK0` at byte 96
+([Cloud mode](../forgefirm/cloud-mode.md)).
 The hostname is what the control panel's header shows, whatever cloud identity
 override is set, and none of the three can be rotated: a fuse is burned once.
 That is why ForgeFIRM's log export masks all three by default

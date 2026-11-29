@@ -236,7 +236,11 @@ each change is evaluated in two ways:
 1. Which host test proves the change? If none does, add a case to the test
    that owns the rule. A host test proves behavior. It does not pin message
    wording, help text, field order, or markup unless the text is the
-   contract, and it does not prove a rule a second time.
+   contract, and it does not prove a rule a second time. Where a log line
+   is the only observable of a rule, the test asserts its text (forgectrl's
+   `cool_engine_test` and `super_test` do), and an assertion that a line is
+   absent is always anchored by a positive assertion of the same text or by
+   another observable.
 2. Does an acceptance test exercise the changed behavior on the hardware? If
    it does, the `covers` map of that test names the files that you touched.
    Widen it in the same change. Never add or extend an acceptance test for

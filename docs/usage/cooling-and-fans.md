@@ -55,8 +55,9 @@ the built-in values, shown as placeholders.
 
 The shipped fan floors are 55 percent of the steady speed each fan reaches at
 the cut profile on the bench reference (exhaust 11640, intakes 4160, air
-assist 11050 rpm); the recommended bands are 50 to 60 percent. A machine whose
-fans read differently sets its own floors.
+assist 11050 rpm); the recommended bands are 50 to 60 percent. The setup's
+Airflow check sets each floor from the machine's own fans, held inside
+the recommended band ([Setup](setup.md#the-checks)).
 
 ### The other gate settings on the Machine tab
 
@@ -71,7 +72,7 @@ each gate does.
 | `cool_temp_min` | 5 °C | 0 to 40 °C | 3 to 8 °C | 0 | Coolant floor, a fire gate; it clears 1 °C above itself. |
 | `cool_temp_start` | 16 °C | 0 to 40 °C | 12 to 20 °C | 0 | Warm-up gate: a session opening under it holds with the loop heater on until the coolant reaches it. Kept above the floor. |
 | `cool_tec_present` | 0 | 0 or 1 | | | Whether a thermoelectric cooler (a Pro's chiller) is fitted. The line has no readback, so this is the operator's word; leave it 0 on a Basic or a Plus. The setup's **Your machine** step sets it from your answer ([Setup](setup.md#the-first-run)). |
-| `cool_temp_offset_c` | 0 | -5 to 5 C | | | Added to both coolant readings after the conversion, a per-machine correction. No setup step writes it: the coolant and the air in the case are not at one temperature on a machine that has been on for a while, so a room thermometer is not a reference for it. Set it by hand only when a known-good reading says the sensors are off. |
+| `cool_temp_offset_c` | 0 | -5 to 5 C | | | Added to both coolant readings after the conversion, a per-machine correction. No setup step writes it: the coolant and the air in the case are not at one temperature on a machine that has been on for a while, so a room thermometer is not a reference for it. Set it by hand only when a known-good reading says the sensors are off: the Machine tab has no field for it, so write it with `POST /settings` ([Settings](settings.md)). |
 | `cool_tec_on_c` | 20 °C | 6 to 32 °C | 18 to 24 °C | never | TEC on threshold (upstream coolant reading). Kept above `cool_tec_off_c`. |
 | `cool_tec_off_c` | 18 °C | 5 to 31 °C | 16 to 22 °C | never | TEC off threshold. The TEC runs only while the fans run, and never within a degree of the coolant floor. |
 | `cool_fire_q1_alert` | 275 | 0 to 1023 | 250 to 450 | 0 | Flame watch, lowest sorted lid-IR reading: the pause tier. |
@@ -125,7 +126,9 @@ waiting for new firmware.
 A gate that is off is not a gate that is forgotten. The panel flags any value
 outside its recommended band beside the field and says "this gate is OFF" at
 the far end; the Status tab shows a standing banner while any gate is off; the
-engine logs one line per gate setting at every run start, and with the ceiling
+engine logs the settings in force at every run start, in one line, with a
+warning line of its own for each gate that is off or set outside its band,
+and with the ceiling
 off it still logs the first reading in a job that would have tripped the
 default. `/status` and `/cool/status` carry the off gates as `gates_off`.
 Nothing about it reaches the cloud service.

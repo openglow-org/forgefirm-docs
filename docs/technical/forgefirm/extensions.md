@@ -405,7 +405,8 @@ next reboot.
 **What the host knows about the machine** it reads and never writes: the
 armed window from `GET /cool/status`, the controller mode from `GET /mode`,
 a running diagnostic from `GET /status`, and a firmware flash from
-`GET /update/status`, all on forgectrl's read-only loopback port. What it
+`GET /update/status`, all over plain HTTP on forgectrl's port 80 from
+the loopback, where forgectrl answers every route. What it
 cannot read it takes the careful side of: an armed window it cannot see is
 open, and a machine it cannot ask is not ready for a new process. A root
 that a package's account cannot walk to (a directory on the way to
@@ -432,13 +433,17 @@ of the package runs, the new process:
 - starts with no signal blocked and none ignored, as any program started
   anew;
 - holds no descriptor but `/dev/null`, its log pipe, and, when its package
-  has a page, the listening socket of [its page's calls](#a-page-and-its-own-service)
-  at 4, with limits of no core file, 256 descriptors, 64 processes, and
+  has a page, answers M-codes or holds `wizard`, the listening socket of
+  [its calls](#a-page-and-its-own-service) at 4, with limits of no core file, 256 descriptors, 64 processes, and
   1 GiB of address space;
 - has the package's pool account (`ffx0` to `ffx31`) and no group but its
   own, and can gain nothing by exec (`no_new_privs`);
-- sees of the file tree only the system's read-only parts, its package
-  (read and execute), and its data directory (landlock);
+- opens of the file tree only the system's read-only parts, its package
+  (read and execute), and its data directory (landlock). Landlock governs
+  opens and executes: a `stat`, a `readlink`, an `O_PATH` open, an inotify
+  watch and a connect to a pathname socket still reach whatever the file
+  modes allow, and the data directory's missing execute right does not keep
+  an interpreter from running a script stored there;
 - connects and binds only on the TCP ports it declared (landlock), and
   sends only where its chain in the image's rule table allows, which is
   never the machine itself
@@ -467,7 +472,7 @@ environment is fixed: `PATH`, `LANG`, `HOME` (the data directory),
 `TMPDIR`, `FFX_ID`, `FFX_PKG`, `FFX_DATA`, `FFX_API` (its
 [API socket](#the-extension-api)), `PYTHONDONTWRITEBYTECODE`, and
 `PYTHONUNBUFFERED`, and `FFX_CALL_FD` for a service whose package has a
-page ([its page's calls](#a-page-and-its-own-service)). A service's output goes
+page, answers M-codes or holds `wizard` ([its calls](#a-page-and-its-own-service)). A service's output goes
 to the `forgeext` logger under the package's id, at most 60 lines in 10
 seconds, with a count of what was dropped.
 
@@ -645,7 +650,9 @@ names none, one that could not read it keeps what was named), `quiet`
 (true when no service runs and none is waiting to start, or none runs
 with extensions off: the host starts nothing while its file says so),
 `not_ready`, `events` (`connected`, and `wanted`: the running services
-that hold the `events` capability), and per service `id`, `state`
+that hold the `events` capability), `mcodes` (`code` and `id` for each
+M-code a running service answers now, which forgectrl reads and tells the
+GRBL controller), and `services`, per service `id`, `state`
 (`stopped`, `running`, `waiting`, `quarantined`), `account`, `pid`,
 `frozen`, `job_limited`, `healthy`, `hold` (`required` or `advisory`, when
 it has one), and `reason`.
@@ -1006,9 +1013,10 @@ theme set against the browser's own preference.
 **Where a frame may go is the panel page's to say, not the frame's.** A
 frame's own policy governs what it loads; it does not stop the page
 navigating its frame to another address, carrying what it was shown in the
-URL. Every page forgectrl serves therefore sends
+URL. Every panel page therefore sends
 `Content-Security-Policy: frame-src 'none'`: no frame of the panel may
-navigate anywhere. A `srcdoc` frame still renders under it, and the panel
+navigate anywhere. The pages that hold no frame (the certificate page,
+the licenses page, the setup record's printable summary) do not send it. A `srcdoc` frame still renders under it, and the panel
 frames nothing else.
 
 **The proof is a browser harness**, because what it tests is the browser:
@@ -1078,6 +1086,7 @@ it is a way out for either side. The page still reaches nothing but the
 bridge, and the service is still reached by nothing but the host.
 
 **The socket is the host's.** For a service whose package asks for `ui`,
+an `mcode`, or `wizard`,
 the host binds `/run/forgefirm/ext/call/<id>.sock`, root's socket at mode
 `0600` in a directory that is root's alone (`0700`), and hands the service
 only the listening end, at descriptor 4, named in its environment as

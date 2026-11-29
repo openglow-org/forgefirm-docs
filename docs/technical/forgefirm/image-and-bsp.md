@@ -14,7 +14,7 @@ choices. How to build it is on [Build](../../developers/building.md).
 
 | Layer | Repository | What it holds |
 |---|---|---|
-| `meta-forgefirm` | [forgefirm](https://github.com/openglow-org/forgefirm) | The ForgeFIRM layer: the `forgefirm` distro, the two images, the ForgeFIRM components (`forgectrl`, `grblhal-glowforge`, `forgefirm-app`, `forgefirm-keys`, `forgefirm-logging`, `forgetest`, `ffboot`, `slotmigrate`), and the supporting recipes (`fwup`, `ulfius` with `orcania` and `yder`, `libmicrohttpd`, `gnutls`, `rsyslog`, `firmware-imx`) |
+| `meta-forgefirm` | [forgefirm](https://github.com/openglow-org/forgefirm) | The ForgeFIRM layer: the `forgefirm` distro, the two images, the ForgeFIRM components (`forgectrl`, `grblhal-glowforge`, `forgeext`, `forgefirm-app`, `forgefirm-keys`, `forgefirm-logging`, `forgetest`, `ffboot`, `slotmigrate`), the boot-time recipes (`forgefirm-sandbox`, `forgefirm-inbound`, `forgefirm-users`, `forgefirm-hostname`, `forgefirm-banner`, `forgefirm-persist`, `forgefirm-data`), the supporting recipes (`fwup`, `ulfius` with `orcania` and `yder`, `libmicrohttpd`, `gnutls`, `rsyslog`, `firmware-imx`), and the appends to `openssh`, the Python recipes (`python3-gfhardware`, `python3-gfutilities`, `python3-urllib3`), the kernel (`linux-fslc`) and `kernel-module-glowforge` |
 | `meta-glowforge-bsp` | [meta-openglow](https://github.com/openglow-org/meta-openglow), branch `scarthgap` | Machine `glowforge`: the factory NXP i.MX6 control board (kernel, device tree, U-Boot, board recipes, the `kernel-module-glowforge` recipe, `python3-gfhardware`) |
 | `meta-openglow-core` | [meta-openglow](https://github.com/openglow-org/meta-openglow), branch `scarthgap` | Distro-neutral recipes shared by the images built on it: the Glowforge service utilities (`python3-gfutilities`), base-files, networking |
 
@@ -112,10 +112,17 @@ The release image installs, on top of the BSP base:
   runtime; without them forgectrl falls back to the NEON path.
 - `firmware-imx-lic`: the NXP firmware EULA text at
   `/usr/share/licenses/firmware-imx/EULA`, next to the VPU blob.
+- `forgeext` and `forgefirm-sandbox`: the extension host and what holds a
+  package ([The extension sandbox](#the-extension-sandbox)).
+- `forgefirm-inbound`: the inbound filter ([The network](#the-network)).
+- `forgefirm-users`, `forgefirm-hostname`, `forgefirm-banner`,
+  `forgefirm-persist`, and `forgefirm-data`: what the read-only root keeps
+  on `/data` and sets at boot
+  ([The read-only root filesystem](#the-read-only-root-filesystem)).
 
-The factory cloud client `gfui-client` is removed (it connects to
-Glowforge's servers; its role is filled locally by forgectrl and the
-controllers). The `python3` meta-package is removed; each Python recipe
+The image does not carry the factory cloud client `gfui-client` (it
+connects to Glowforge's servers; its role is filled locally by forgectrl
+and the controllers). The `python3` meta-package is removed; each Python recipe
 declares the standard-library module packages it imports. `python3-asyncio`
 is installed on top of those: no ForgeFIRM program imports it, and it is there
 for extensions, which run on the image's interpreter. `nano` is trimmed
@@ -325,8 +332,9 @@ unmounted, and before anything reads `/data/forgefirm`. It does two things:
   without its account's file as a machine with no account. A wipe
   cut short by a power loss finds the marker at the next boot and runs
   again. A wipe in which a removal failed keeps the marker and logs
-  `the reset is not complete: the request stays, and the next boot clears
-  the rest`. A `card-failed` boot runs no reset: the folder it shows is the
+  `the reset is not complete: the request stays, and the control panel
+  withdraws it when it starts`: forgectrl withdraws the marker at its
+  start, so no later boot finishes the wipe. A `card-failed` boot runs no reset: the folder it shows is the
   eMMC's, read-only, and not that boot's to clear, so a marker there waits
   for a boot that uses the eMMC's folder. The logs and `/data/forgetest`
   are not in the folder and stay. What that keeps and removes for the operator is on
@@ -375,9 +383,13 @@ FIFO or a file, that another account planted there.
 Machine `glowforge` is the i.MX6 Solo SOM in the Basic, the Plus, and the
 Pro (`MACHINEOVERRIDES =. "mx6:mx6dl:"`, tuned for the Cortex-A9). The
 kernel is `linux-fslc` 6.12 (mainline LTS, from meta-freescale) and the
-device tree is `nxp/imx/glowforge.dtb`. The legacy `linux-glowforge`
-4.14.98 recipe (the factory vendor kernel) is kept for reference only and is
-not built. U-Boot builds from `glowforge_defconfig` for reference only; the
+device tree is `nxp/imx/glowforge.dtb`. The image installs it under the
+two names the factory bootloader looks for on a board of major revision 20
+or 2 (`imx6dl-glowforge-v20.dtb` and `imx6dl-glowforge-v2.dtb`), so those
+are the boards it boots on; on any other revision the installer stops with
+the boot selection unchanged
+([The slot installer](install-and-update.md#the-slot-installer)). The bench
+reference reads revision 20.1. U-Boot builds from `glowforge_defconfig` for reference only; the
 factory bootloader stays on the eMMC in every install flow
 ([Boot and storage](../machine/boot-and-storage.md)). The serial getty is
 on `ttymxc0`; the kernel has no virtual console (no display), so there is no

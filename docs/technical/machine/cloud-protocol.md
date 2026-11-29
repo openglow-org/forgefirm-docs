@@ -142,7 +142,7 @@ through a single dispatch table shared by `gfcloud` and `gfhome`:
 | `print` | Full print lifecycle (gfcloud only; gfhome refuses prints). |
 | `lid_image` | Lid-camera capture + upload. |
 | `head_image` | Head-camera capture + upload. |
-| `lidar_image` | Head captures with the distance-measuring laser (per-shot settings arrive as a list). |
+| `lidar_image` | One head-camera capture + upload, taken with the first entry of the action's settings (the service sends a list, one entry per shot); that entry's `HCil` lights the distance-measuring laser for it. |
 | `user_image` | User-requested snapshot: a lid-camera capture, lid closed. Same as `lid_image` in the factory too, name apart. |
 | `factory_reset` | Refused with `factory_reset:failed` and **never acted on**: a cloud command must not wipe a ForgeFIRM machine. |
 | `update_check` | Answered with `update_check:completed` once the firmware probe answers, `update_check:failed` when it does not (no answer, or not a version document); see the firmware policy on [Cloud mode](../forgefirm/cloud-mode.md). |

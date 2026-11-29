@@ -92,8 +92,12 @@ The `?action=` pair exists because a lot of software (print-server dashboards,
 camera widgets, anything written against mjpg-streamer) assumes those exact
 URLs. Point such a client at `http://<machine-ip>/` and it works.
 
-Every one of them answers **`409`** with the lid open, so a client that checks
-status codes can tell "close the lid" apart from "the camera is broken".
+With the lid open, a capture the lid rule covers answers **`409`** naming the
+lid. A 409 also answers a capture device that is busy, held by another
+viewer or process, and a `background=1` capture refused while a job is armed
+or somebody watches; so a client reads the answer's words to tell "close the
+lid" apart, not the code alone. `/cam/status` answers 200 whatever the
+camera's state.
 
 **Access.** Reading the camera needs no login by default. The read-only
 routes answer any client on your network, over plain HTTP on port 80 or
@@ -101,7 +105,10 @@ over HTTPS. A browser request must not be cross-site; that is what stops a
 hostile page in another tab from reaching into your machine. The setting
 `panel_open_reads=0` closes the reads to logged-in sessions and the machine
 itself ([Settings](settings.md)). Anything that *changes* machine state
-needs a login ([The control panel](control-panel.md#access)).
+needs a login ([The control panel](control-panel.md#access)), with one
+exception: a camera read may carry `lamp=`, which lights that camera's
+lamp while it captures, so any client that can read the camera, the camera
+key included, can set the lamp for its own capture.
 
 **The camera key.** A program with no login, a Grbl sender or a stream viewer,
 reads the cameras with the machine's camera key. Press **Camera URL** on
@@ -124,7 +131,7 @@ motion over the Grbl connection; the two coexist.
 | Live stream | 1296 × 972 | 1632 × 1224 |
 | Full snapshot | 2592 × 1944 | 3264 × 2448 |
 | Half snapshot | 1296 × 972 | 1632 × 1224 |
-| Stream formats | MJPEG (quality 75 by default) and H.264 (about 1.5 Mbit/s by default) | same |
+| Stream formats | MJPEG (quality 75 by default) and H.264 (about 1.5 Mbit/s by default) | MJPEG only: the H.264 encoder takes at most 1088 lines |
 | Frame rate | **15 fps** sustained | not measured; no 8 MP machine has been tested ([The cameras](../technical/machine/cameras.md)) |
 
 Measured on a 5 MP machine: 15.0 fps with a viewer attached, which is the rate
@@ -157,21 +164,23 @@ switches is not making, the same condition that would stop the laser firing,
 so it is worth investigating rather than working around.
 
 **A black or nearly black picture.** The scene is not lit: the exposure is
-fixed, so the camera cannot compensate. Check the `lid_lamp_idle` setting
-([Settings](settings.md)), and remember snapshots can carry their own
-`lamp=0..1023` level for one image.
+fixed, so the camera cannot compensate. A capture lights its lamp at a fixed
+working level; a snapshot or a stream can set a brighter one with its own
+`lamp=0..1023` level.
 
 **The stream stops on its own.** Either the lid opened (the panel says so), or
-someone else (another browser tab, LightBurn, the panel) asked for the other
-camera, or for a stream, and preempted yours. Reload; the panel does this
-automatically and says which it was.
+someone else (another browser tab, a Grbl sender, an extension package's page)
+asked for the other camera and preempted yours; a viewer of the same camera
+joins your stream instead of ending it. The panel retries the lid camera's
+stream by itself; when the head camera took the path, it says so and turns
+**Live** off. Press **Live** again once the other viewer is done.
 
 **"camera switch timed out".** A viewer would not let go within the grace
 period. Close the other viewer and retry.
 
-**A snapshot returns 503.** The camera could not start. The usual cause is
-another process holding the capture device; the daemon's log names the failing
-step ([Logging](logging.md)).
+**A snapshot returns 503.** The camera could not start; the daemon's log names
+the failing step ([Logging](logging.md)). A capture device another process
+holds answers 409 instead, with "busy" in its words.
 
 **`/cam/status` reports `"sensor": "unknown"`.** No camera was found on that
 bus, or a sensor bound that this firmware has no profile for. On an 8 MP

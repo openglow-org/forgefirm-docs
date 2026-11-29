@@ -176,8 +176,8 @@ shows the reason beside the pad for a few seconds. While the X and Y motors are 
 
 The Status tab shows a standing banner while any cooling gate is turned off
 ([Cooling and fans](cooling-and-fans.md)), and a compatibility warning when the
-Glowforge service has moved past the firmware version cloud mode is tested
-against ([Cloud mode](cloud-mode.md)). While the setup's gate holds the
+Glowforge service reports a firmware version other than the one cloud mode
+is tested against ([Cloud mode](cloud-mode.md)). While the setup's gate holds the
 controllers (a required step of the setup is not done), the tab shows a
 banner that says which, with a link to the setup
 ([Setup](setup.md#the-gate)). While the motion check waits
@@ -361,19 +361,21 @@ else the world rules; a selected country pins it. The setting applies
 immediately and at every boot.
 
 Every machine tunable, shared, cloud-override, and GRBL-mode, has a home in
-one of these tabs, with one exception: `cool_aa_offset_counts` is written by
-the air-assist offset diagnostic's Apply button.
+one of these tabs, with three exceptions: `cool_aa_offset_counts` is written
+by the air-assist offset diagnostic's Apply button, and
+`cool_temp_offset_c` and `panel_open_reads` have no field: write them with
+`POST /settings` ([Settings](settings.md)).
 
 ## The routes an operator uses
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /status` | Machine operational status as JSON (state, position when homed, fans, coolant, switches, `gates_off`, the `grbl` state block while a GRBL controller runs, the `diag` flag) |
+| `GET /status` | Machine operational status as JSON (state, position whenever the step counters read, whether the machine is homed, fans, coolant, switches, `gates_off`, the `grbl` state block while a GRBL controller runs, the `diag` flag) |
 | `GET /settings` | Current settings as JSON (plus `machine_id`, the fuse-derived identity, the firmware version, `tls_fingerprint`, and the `gates` table: range, recommended band, off end and state per gate setting) |
 | `POST /settings?key=value&...` | Set any subset of known keys ([Settings](settings.md)) |
 | `GET /mode` | Supervisor state: mode, controller (`running`, `stopped`, `standby`, `waiting` with `why` naming what is open, `motion-fault`, or `gated` with `why`), pid, motion verdict, `stepper_fault` (a motion fault stands and the kernel reads `fault`: retried through `POST /controller/start`) |
 | `POST /mode?controller=grbl\|cloud` | Live idle-gated mode switch; also the retry lever after a motion fault |
-| `GET /extensions` | The Extension packages page |
+| `GET /extensions` | The built-in extensions (cloud mode among them) as JSON: each one's state, settings and roles; the packages are `GET /ext/status` |
 | `GET /ext/status` | What is installed, what is running, and the keys you trust ([Extensions](extensions/index.md)) |
 | `POST /ext/package` | Enable, disable, remove, remove and keep data, or mark one package's hold required or advisory |
 | `POST /ext/upload` | Stage an archive and read back what it is: its tier, what it asks for, and what consent it takes |
@@ -412,10 +414,12 @@ routes ([Updating](../install/updating.md)).
 ### Access
 
 The panel has two listeners. HTTPS on port 443 serves everything. HTTP on
-port 80 serves only the read-only routes to your network. Those are
-`GET /status`, the camera routes, `/settings`, `/grbl/settings`, `/mode`, `/cool/status`,
-`/diag/status`, `/curve/status`, `/curve/ladder.gcode`, `/slots`,
-`/update/status`, `/wiz`, `/wiz/advisories/press`, and `/advisories/<id>`.
+port 80 serves only the read-only routes to your network: among them
+`GET /status`, the machine's event stream (`/events`), the camera routes,
+the setup checks' status and the cameras check's last picture
+(`/wiz/dark`, `/wiz/shot`), and
+`/settings` ([forgectrl](../technical/forgefirm/forgectrl.md#http-api)
+lists every one).
 A request over HTTP that changes state is answered only from the machine
 itself; every other client is redirected to HTTPS.
 

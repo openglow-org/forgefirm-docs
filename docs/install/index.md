@@ -57,7 +57,9 @@ their build rather than this one: get it from the source
 ## What you need
 
 - A stock Glowforge Basic, Plus, or Pro. The control board is common to all
-  three, and nothing on it is modified.
+  three, and nothing on it is modified. The installer checks the board's
+  revision and stops on one the image has no device tree for
+  ([Image and BSP](../technical/forgefirm/image-and-bsp.md#the-machine)).
 - Recommended: the [gantry stops](gantry-stops.md), installed first.
 - [Serial console](serial-access/index.md) access. The factory firmware does not
   offer SSH and does not support installing firmware that is not signed by 

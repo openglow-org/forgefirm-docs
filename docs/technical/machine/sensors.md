@@ -161,7 +161,13 @@ minus 5, passive at hot minus 10, so **85 C passive** and **90 C critical** on
 this part. The passive trip is bound to `cpufreq-cpu0` (996, 792 and 396 MHz
 operating points; `performance` is the only governor built, so the core sits
 at 996 MHz until the trip lowers it) and to both GPU cooling devices. The
-critical trip is the kernel's orderly power-off. A throttle slows the step
+critical trip is the kernel's orderly power-off. The board has no power-off
+handler, so the power-off ends in a halt, and WDOG1 then resets the board
+within 128 s (the watchdog driver's shutdown sets its longest period); a
+watchdog reset boots the factory recovery
+([Boot and storage](boot-and-storage.md)). That sequence is read from the
+code (the kernel and the device tree), not measured on the bench reference.
+A throttle slows the step
 producer, the camera and the protocol thread before it slows the step stream,
 because the ring is already in hand.
 
@@ -267,7 +273,8 @@ off, about 628 with it on.
 ## Head sensors
 
 - **Lens hall sensor** (`head/hall_sensor`, 0 or 1): the lens position
-  reference. 1 = home, read from an edge low in the lens's travel (13
+  reference. 0 = home (the carriage over the sensor), read from an edge low
+  in the lens's travel (13
   half-steps above the bottom stop on the bench reference's head) up to the top
   stop; the edge's height varies from unit to unit. The factory's hunt steps
   4 full steps down from the edge to its zero, and its prints count up from

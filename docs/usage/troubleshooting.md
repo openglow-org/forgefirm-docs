@@ -144,7 +144,7 @@ when; this is what you do.
 | The mode switch is refused | The switch is idle-gated: no job, no diagnostic | Wait for idle. |
 | A standing banner says a gate is off | A cooling gate setting sits at the off end of its range | Intended if you set it. Otherwise set the value back ([Cooling and fans](cooling-and-fans.md)). |
 | A field is flagged outside its recommended band | The value is legal but outside the band measured on the bench reference | Fine if your machine's loop or fans read that way. |
-| A compatibility warning in cloud mode | The Glowforge service has moved past the firmware version cloud mode is tested against | Cloud mode may still work; watch for changed behavior. Update ForgeFIRM when a newer release exists. |
+| A compatibility warning in cloud mode | The Glowforge service reports a firmware version other than the one cloud mode is tested against | Cloud mode may still work; watch for changed behavior. Update ForgeFIRM when a newer release exists. |
 
 ## Cloud mode
 

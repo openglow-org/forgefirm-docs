@@ -27,11 +27,14 @@ The card's button shows you the Extensions advisory and asks you to type
 records which version of it you read. Until then no package runs, and a
 package you have installed sits idle.
 
-Turning extensions off again stops every package within seconds. So does
-**safe mode**: make the file `/run/forgefirm/ext-safe` at the console (as
-root, `touch /run/forgefirm/ext-safe`), and no package runs until you
-remove it or the machine reboots. Neither exit depends on the extension
-host being healthy.
+Turning extensions off again ends every package's hold at once and stops
+every package within seconds. So does **safe mode**: make the file
+`/run/forgefirm/ext-safe` at the console (as root,
+`touch /run/forgefirm/ext-safe`), and no package runs until you remove it
+or the machine reboots. The end of the holds is the machine's own and
+does not depend on the extension host. Stopping the packages is the
+host's work: a host that has stopped answering leaves its packages
+running until it ends, and when it ends, every package it ran is stopped.
 
 ## Installing a package
 
@@ -52,9 +55,11 @@ unless it is signed with the OpenGlow extension key.
 
 Some of what a package asks for needs a grant from you for that one
 package, and the card shows those as tick boxes: holding a job, running a
-program as the sender, keeping running while a job is armed, asking for a
-press of the machine's button (no laser job starts while it asks), and
-keeping its page running while you are on another tab. A package
+program as the sender, disconnecting the Grbl sender while it uses the
+machine, keeping running while a job is armed, asking for a press of the
+machine's button (no laser job starts while it asks), listening on a
+network port, and keeping its page running while you are on another tab.
+A package
 gets nothing you do not tick. An update that asks for more shows you what
 is new.
 

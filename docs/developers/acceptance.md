@@ -18,7 +18,7 @@ hardware are on [The bench](bench.md) page. The pipeline is on the
 | Piece | Where | What it does |
 |---|---|---|
 | **forgetest** | `forgetest/` in the `forgefirm` repository; on the dev image, a daemon on HTTP port 8090 of the loopback, reached over SSH | Runs the catalog against the machine from a self-contained web page. Keeps the append-only result log under `/data/forgetest/`. Exports the release artifact. Serves the bench diagnostics page. Never on a release image. |
-| **The image manifest** | `/etc/forgefirm-manifest.json` in each image (`meta-forgefirm/classes/forgefirm-manifest.bbclass`, `forgefirm-image-manifest.bbclass`) | The inputs of the build. For each component: the revision of its checkout, and one `[path, blob-id]` pair for each source file the build compiled. Plus the platform identity: the machine, the kernel revision and configuration hash, the device tree hashes, the layer content hashes, the text of the kas configuration, and a mark on the debug-kernel image. A build section outside the identity records the state of each layer checkout and the hash of each file the components installed. |
+| **The image manifest** | `/etc/forgefirm-manifest.json` in each image (`meta-forgefirm/classes/forgefirm-manifest.bbclass`, `forgefirm-image-manifest.bbclass`) | The inputs of the build. For each component: the revision of its checkout, and one `[path, blob-id]` pair for each source file the build compiled; the kernel's entry (`linux-fslc`) carries its pinned revision and the hash of the configuration built. Plus the platform identity: the machine, the kernel modules directory, the device tree hashes, the layer content hashes, the text of the kas configuration, and a mark on the debug-kernel image. A build section outside the identity records the state of each layer checkout and the hash of each file the components installed. |
 | **The artifact** | `releases/v<version>/acceptance.json` (with `acceptance.md`), committed to the `forgefirm` repository and attached to the GitHub release | The export of forgetest. For each catalog test: the PASS that counts, the fingerprint it ran under, whether it was inherited, and every other result on that fingerprint (each FAIL, ERROR, and ABORTED run, and each leftover charged to it, with the disposition that answered it). The last invalidate-all, with its place in the log. Signed with the bench key (below). |
 | **The gate** | `scripts/acceptance-gate.py`, called by `scripts/release.sh` | Checks the bench key's signature. Computes the fingerprint of each test again, from the manifest in the release rootfs. Requires that the recorded PASS agrees. |
 
@@ -90,7 +90,11 @@ Each test declares, in code (`forgetest/forgetest/suite/*.py`):
   opened chain ("The kernel drills that unlock the latch", below). A start
   that the precheck refuses is not a result. The page
   says why. A queue skips the test with the reason and continues. Nothing is
-  recorded. A precheck never names a setting the operator should change: a
+  recorded. A precheck names a setting the operator should change in one
+  case: a machine whose own setup holds the controllers (the intake fan
+  count not set, `intakes_counted` on the `setup.check-*` tests) is
+  refused, since putting an unset count back would close the setup gate
+  on every test after it. Otherwise a
   test that needs a setting, a record, or an account makes it itself and
   puts the found state back at the end, so every test starts from the page
   as the machine is, and a queue runs through.
@@ -550,9 +554,11 @@ The cloud tests split by what they prove:
   real print, `cloud.pause-resume`. The print covers the progress, the
   button wait, and the limits of the job that reach the engine.
 - **The print behavior of the machine** runs under the **offline service**.
-  That behavior is the lid and interlock aborts, the button-wait cancel,
-  and a paused print ended by the lid. It also includes a print longer than
-  the ring, with the cancel from the app.
+  That behavior is the lid and interlock aborts (`cloud.lid-interlock-abort`)
+  and a print longer than the ring, with the cancel from the app
+  (`cloud.oversize-stream`). The button-wait cancel and a paused print ended
+  by the lid are proven by the cloud client's host tests; on the hardware, a
+  paused job ended by the lid is GRBL mode's `laser.pause-resume-lid-cancel`.
   `enter_offline` restarts the cloud client with the `/run/gfcloud-offline`
   marker: no account, no network. The test hands it a synthesized job over
   `/run/gfcloud-offline.sock` and reads the events of the machine back (see
@@ -643,12 +649,13 @@ run, those steps come in turn, in one of four forms:
   into ([The bench](bench.md), "The bench actuator"). A `fixture` that
   covers a channel does the action instead of the notice, and a test reads
   the same either way.
-- A **confirm** is a yes or no that the evidence cannot answer. Two are left
-  in the catalog. One is the mark that `laser.emission-witness` leaves on
+- A **confirm** is a yes or no that the evidence cannot answer. Three are
+  left in the catalog. One is the mark that `laser.emission-witness` leaves on
   the scrap. That mark is the once-per-campaign calibration of the sensor
   witnesses: the beam detector of the head, the HV current, the LASER_ON
-  count of the kernel. The other is the own display of the app in
-  `cloud.pause-resume`. Sensors replaced the other confirms. The head
+  count of the kernel. The others are the own display of the app: in
+  `cloud.pause-resume`, and the completed print in
+  `cloud.service-protocol`. Sensors replaced the other confirms. The head
   accelerometer answers "did the gantry move". The button LEDs answer "is
   the button dark". The lid lamp, toggled between two snapshots, answers
   "is the camera live".
@@ -889,9 +896,10 @@ and after each takeover.
 **Power-cycle before a campaign.** forgetest takes a **fresh-boot
 reference** once for each boot (`/data/forgetest/boot-<boot_id>.json`),
 only in the first ten minutes after boot, after the supervisor settles. It
-is the whole idle picture of this machine as the image boots it. It is the
-check on the fixed values, and the record that a leftover is judged
-against. Take
+is the whole idle picture of this machine as the image boots it. The fixed
+values (`FIXED_SYSFS` in `baseline.py`) are compared with it and each
+difference is logged; a leftover is judged against the fixed values
+themselves, not against it. Take
 it after a **power cycle**, not after a warm `reboot`. The true fresh state
 of the machine is the powered-on one. That state is the own lamp and sensor
 defaults of the PIC, with the start-up writes of forgectrl on top.

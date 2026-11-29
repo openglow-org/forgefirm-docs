@@ -44,8 +44,11 @@ for example `$J=G91X40F1200`.
 
     Under ForgeFIRM the controller `grblHAL_glowforge` is a supervised child
     of `forgectrl`, which hands it the pulse device. You do not start it
-    yourself. For bench or debug work it can run standalone, once the
-    supervisor has released the device (`POST /controller/stop`):
+    yourself. For bench or debug work it can run standalone once forgectrl
+    is stopped (`/etc/init.d/forgectrl stop`): forgectrl holds the device for
+    as long as it runs
+    ([Pulse-device ownership](../technical/forgefirm/forgectrl.md#pulse-device-ownership)),
+    so a standalone start beside it cannot open the device:
 
     ```sh
     GFSINK=/dev/glowforge grblHAL_glowforge -p 23 -e /data/forgefirm/EEPROM-glowforge.DAT
@@ -195,7 +198,7 @@ under an `S` above zero that it sent since, ends it with alarm 3 and
 | Press the button mid-job | Pause; press again to resume (below). |
 | Open the lid or the interlock loop | The job is **canceled**, not paused (below). |
 | Ring runs dry (underrun) | Motion stops instantly. Under a playing stream it is a fault, armed or not: alarm, latch relocked, position invalidated; re-home before trusting coordinates. Outside the armed window, an underrun as motion starts raises no alarm and the job goes on, but the position is invalidated all the same: re-home before trusting coordinates ([Homing](homing.md)). |
-| Cooling verdict, pause tier (`OVERTEMP`, `COLD`, `WARMUP`, `SENSOR`, `FLAME`, `BUMP`, or a verdict gone stale) | Feed hold with the cut airflow on (a `WARMUP` holds with the fans idle); the deceleration runs lit and the stop is dark. A `SENSOR` for a shorted coolant sensor while a job cuts, past its warm-up ("a short"), is not a pause: the machine stops the motion, locks the laser and restarts the motion controller, as for `FIRE` and `CRASH`, so the job ends; home again before the next job ([The cooling engine](../technical/forgefirm/cooling-engine.md#low-temperature-the-floor-and-the-warm-up-hold)). When the verdict clears, the job resumes on its own. A job you paused yourself before the verdict (`!` or the button), or with `!` while the verdict holds it, stays paused: send `~` or press again once the verdict clears. A press of the button while the verdict holds the job is a resume, refused under the verdict; it pauses nothing, so a job that only the verdict held still resumes by itself when the verdict clears. If the grace closed the window during the pause, the button breathes white first and your press resumes the job. A press or `~` while the verdict still stands is refused, and the job stays held where it stopped: `laser fire blocked: a cooling gate is closed - the job stays held`. It does not keep the window open either. A `SENSOR`, `FLAME`, or `BUMP` that still stood when the window closed needs your **Acknowledge** on the control panel once it clears: the job stays held until then, and after it the button breathes white and your press resumes the job. A press or `~` before the Acknowledge is refused the same way: `laser fire blocked: a fault waits for its Acknowledge on the control panel - the job stays held`. If the cooling service is not answering, a resume over a closed window ends the job with alarm 3. |
+| Cooling verdict, pause tier (`OVERTEMP`, `COLD`, `WARMUP`, `SENSOR`, `FLAME`, `BUMP`, `EXT`, or a verdict gone stale) | Feed hold with the cut airflow on (a `WARMUP` holds with the fans idle); the deceleration runs lit and the stop is dark. A `SENSOR` for a shorted coolant sensor while a job cuts, past its warm-up ("a short"), is not a pause: the machine stops the motion, locks the laser and restarts the motion controller, as for `FIRE` and `CRASH`, so the job ends; home again before the next job ([The cooling engine](../technical/forgefirm/cooling-engine.md#low-temperature-the-floor-and-the-warm-up-hold)). When the verdict clears, the job resumes on its own. A job you paused yourself before the verdict (`!` or the button), or with `!` while the verdict holds it, stays paused: send `~` or press again once the verdict clears. A press of the button while the verdict holds the job is a resume, refused under the verdict; it pauses nothing, so a job that only the verdict held still resumes by itself when the verdict clears. If the grace closed the window during the pause, the button breathes white first and your press resumes the job. A press or `~` while the verdict still stands is refused, and the job stays held where it stopped: `laser fire blocked: a cooling gate is closed - the job stays held`. It does not keep the window open either. A `SENSOR`, `FLAME`, or `BUMP` that still stood when the window closed needs your **Acknowledge** on the control panel once it clears: the job stays held until then, and after it the button breathes white and your press resumes the job. A press or `~` before the Acknowledge is refused the same way: `laser fire blocked: a fault waits for its Acknowledge on the control panel - the job stays held`. If the cooling service is not answering, a resume over a closed window ends the job with alarm 3. |
 | Cooling verdict, fail tier (`FIRE`, `CRASH`, `EMISSION`, `AIRFLOW`, `CRITICAL`) | The machine stops the motion and locks the laser itself; nothing resumes the job, and the button flashes red. `FIRE`, `CRASH` and `EMISSION` restart the motion controller: home again. `AIRFLOW` and `CRITICAL` end the job with alarm 3 or alarm 17: home again after alarm 17. A held job whose window has closed ends the same way when you resume it under one of these. Resolve the verdict, press **Acknowledge** on the control panel, `$X`, start again ([Cooling and fans](cooling-and-fans.md)). |
 | A move past the bed, after `$H` | Alarm 2 before any motion for a program move; a jog stops at the edge of the bed. A Z jog past the lens's range is refused with error 15. After a home the bed is the limit ([Homing](homing.md)). |
 | Controller crash or hang | The daemon stops motion and relocks the latch, then restarts the controller. |
@@ -277,8 +280,10 @@ nothing. The control panel shows the lid.
 ## Homing, and running unhomed
 
 The homing method is a setting, `homing_mode`, chosen in the web panel:
-`gfcloud` (camera homing through the Glowforge service), `switches` (the
-planned limit-switch cycle, not available), or `none` (`$H` is rejected).
+`gfcloud` (camera homing through the Glowforge service), `manual` (you put
+the head against the gantry stops by hand, and `$H` sets the home there),
+`switches` (the planned limit-switch cycle, not available), or `none` (`$H`
+is rejected).
 [Homing](homing.md) has the procedure.
 
 **The machine cuts fine unhomed.** Without a reference, coordinates are

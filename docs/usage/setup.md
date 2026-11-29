@@ -114,8 +114,9 @@ and the record keeps the values before and after.
 2. **Sensors.** Ten seconds of readings at rest: both coolant temperatures
    within 1.5 C of each other and within 0 to 40 C, the chassis and the
    processor in range, the lid infrared sensors under the fire watch's
-   alert tier, no accelerometer event, the laser supply power-good, no HV
-   current, the fans turning at idle. A coolant sensor, a lid infrared
+   alert tier, no accelerometer event, the laser supply power-good, and no
+   HV current. The fans' idle readings are recorded, not judged (the fans
+   are off at idle); the Airflow check proves the fans. A coolant sensor, a lid infrared
    sensor, the power-good or the HV current that gives no reading fails
    the check by name. When the accelerometer could not be watched (a job's
    crash watch had it), the check's log says so.
@@ -124,7 +125,11 @@ and the record keeps the values before and after.
    the floors: 55 percent of steady for `cool_tach_exhaust_min_rpm`,
    `cool_tach_intake_min_rpm`, `cool_tach_air_assist_min_rpm`, and
    `cool_purge_min_current`, and the slowest spin-up plus 5 s for
-   `cool_fan_grace_s`. A fan under 1000 rpm fails the check. Some machines
+   `cool_fan_grace_s`, each held inside that setting's recommended band
+   ([Cooling and fans](cooling-and-fans.md#settings)): an intake that
+   runs at 2400 rpm gets a floor of 2100, and the grace is 5 to 30 s. A
+   machine with two intakes takes its intake floor from the slower one. A
+   fan under 1000 rpm fails the check. Some machines
    are built with one intake fan
    ([One intake fan or two](../technical/machine/coolant-and-airflow.md#one-intake-fan-or-two)):
    the check goes by the machine's count from the Intake fans step. When

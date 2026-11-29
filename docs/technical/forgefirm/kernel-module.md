@@ -131,8 +131,10 @@ I2C, is not written, so a measuring laser or a UV LED lit then stays lit
 through the reset until the module's next load makes the head safe.
 
 On a dead man's switch trip the head is put in its safe state (measure laser
-and UV LED off, lens motor de-energized) and the thermal loop de-energizes its
-heat sources (loop heater and TEC). Everything airflow- and
+and UV LED off, lens motor de-energized), the thermal loop de-energizes its
+heat sources (loop heater and TEC), and the PIC driver writes every PIC
+output to zero: the X and Y stepper current DACs, the lid LED and the
+button LEDs. Everything airflow- and
 circulation-related is deliberately left as it is: the head fans, the white
 LED, the coolant pump, and the exhaust and intake fans belong to the cooling
 engine and the camera respectively. Airflow and coolant circulation after an
@@ -383,9 +385,9 @@ services daemon, cloud mode) are on
     |---stop_requests:       (RO) Stop requests (stop, halt, disable, dead-man close) since module load
     |---streaming:           (RW) Live-feed mode: end-of-data mid-run is an underrun, not completion
     |---underruns:           (RO) Streaming underruns since module load
-    |---x_decay:             (RW) Enable/Disable X-Axis decay
+    |---x_decay:             (RW) X-Axis current decay mode (0 to 2)
     |---x_mode:              (RW) X-Axis Micro-stepping mode
-    |---y_decay:             (RW) Enable/Disable Y-Axis decay
+    |---y_decay:             (RW) Y-Axis current decay mode (0 to 2)
     |---y_mode:              (RW) Y-Axis Micro-stepping mode
     |---z_step:              (WO) Single step Z-Axis
 
@@ -665,10 +667,11 @@ AND-gate. forgectrl's `/status` reports bit 3 as `laser_locked`.
 
 ### Debug surface
 
-Six attributes have no consumer in ForgeFIRM and no acceptance test:
-`cnc/interlock_latch_reset` (the same line as bit 4 of `interlock_circuit`),
-`head/accel_irq`, and the PIC `id`, `hv_voltage`, `errors` and `resyncs`.
-They are a debug surface for the bench, and all six are read-only.
+Two attributes have no consumer in ForgeFIRM and no acceptance test:
+`cnc/interlock_latch_reset` (the same line as bit 4 of `interlock_circuit`)
+and `head/accel_irq`. A third, `cnc/sdma_context`, is read by one bench tool
+alone (`scripts/bench/bench_phase2.py`). They are a debug surface for the
+bench, and all three are read-only.
 
 ### interlock_latch_reset
 
@@ -702,7 +705,7 @@ State of the laser-enable (FIRE) drive line.
 Write, ASCII, 0-1
 
 The controller's lock of the laser lockout latch. 1 = LOCK: LATCH_RESET goes
-high (the button latch sets) and the LASER_ON drive line is put in high
+high (the button latch sets) and the FIRE (laser-enable) drive line is put in high
 impedance (the SDMA stream cannot enable the laser). 0 = UNLOCK: LATCH_RESET
 goes low and the line is restored as a driven output under SDMA control
 (never while a run or ramp is in flight). Only `0`, with one optional
@@ -801,6 +804,8 @@ not the other: the two Y motors move one gantry, so they lock together or
 not at all. A write is refused with EBUSY while a program is running or
 starting. A fresh open of the pulse device keeps the lock
 ([Pulse feeder contract](pulse-feeder-contract.md#the-device-devglowforge)).
+A read whose channel-0 transfer fails answers 0, the same as no axis
+locked ([Safety functions](#safety-functions)).
 
 A program streamed with a bit set counts that axis's steps and never makes
 them (with bit 3 set, a print burns every line at one height). Each
@@ -837,7 +842,10 @@ Read/Write, ASCII, 10000-500000
 
 Controlled acceleration/deceleration rate in Hz/s: how fast the step
 frequency is ramped up or down during a controlled accel/decel (for example
-`stop`, `resume`). Default is 125,000. Independent of `step_freq`; the rate
+`stop`, `resume`). Default is 125,000. A value outside the range is refused
+with -ERANGE. The rate is kept in steps of 100 Hz/s, one step of frequency
+per 10 ms update, so it reads back rounded down to a multiple of 100.
+Independent of `step_freq`; the rate
 is constant rather than scaling with the target speed. Cannot be changed
 while a program is running or starting (returns -EBUSY).
 
@@ -859,13 +867,14 @@ The current CNC state:
 | `running` | A program is in progress |
 | `disabled` | Steppers are disabled, no program in progress. A run is refused here: `enable` first |
 | `fault` | Stepper driver fault. Recoverable via `enable` once every non-ignored fault line has physically cleared |
-| `underrun` | A streaming feeder (see `streaming`) let the pulse buffer run dry mid-run. The stop is instantaneous (no deceleration), so steps can be skipped at speed and the reported position can no longer be trusted. New runs are refused until the underrun is acknowledged by writing "1" to `stop` or `halt`; a feeder treats this as an alarm and re-homes before it continues |
+| `underrun` | A run with `streaming` set (see `streaming`) ran out of pulse data while still running: a feeder let the pulse buffer run dry mid-run, or a controlled `stop`'s ramp outlasted the bytes left in a short queue. The stop is instantaneous (no deceleration), so steps can be skipped at speed and the reported position can no longer be trusted. New runs are refused until the underrun is acknowledged by writing "1" to `stop` or `halt`; a feeder treats this as an alarm and re-homes before it continues |
 
 ### step_freq
 
 Read/Write, ASCII, 1000-200000
 
-Step frequency in Hz. Default is 10,000. Immutable while running or
+Step frequency in Hz. Default is 10,000. A value outside the range is
+refused with -ERANGE. Immutable while running or
 starting (-EBUSY); see
 [Pulse feeder contract](pulse-feeder-contract.md#fixed-byte-density).
 
@@ -956,14 +965,15 @@ Indicates if the head accelerometer set its IRQ.
 
 Read/Write, ASCII, 0-1023
 
-Air assist fan PWM period. 0: Off, 1023: Full speed. The factory firmware
+Air assist fan PWM duty. 0: Off, 1023: Full speed. The factory firmware
 never sets this below 204, so the fan is never off.
 
 ### air_assist_tach
 
-Read, ASCII, 64-bit
+Read, ASCII, 0-65535
 
-Period between tach pulses, in nanoseconds (0 when no pulse has arrived).
+Period between tach pulses, in microseconds, as the head's 16-bit register
+holds it (0 when no pulse has arrived).
 The RPM conversion is on
 [Sensors](../machine/sensors.md).
 
@@ -1027,11 +1037,11 @@ beam detector's own verdict. The sensors logger records it every beat.
 
 Read, ASCII, 0-1
 
-Output from the lens position sensor.
-0: Not at home position
-1: At home position
+The lens position sensor's bit, raw, as the head reports it.
+0: The lens carriage is over the sensor (home)
+1: It is not
 
-Home reads 1 from an edge partway up the lens's travel to the top stop. Where
+Home reads 0 from an edge partway up the lens's travel to the top stop. Where
 that edge sits differs from head to head, and it is the one per-head number
 for Z. The Glowforge service's "hunt" program steps the lens 4 full steps down
 from the edge; that point is its zero, and its prints count full steps up from
@@ -1308,8 +1318,11 @@ reads them ([Cooling engine](cooling-engine.md#the-fire-watch)).
 
 Read/Write, ASCII, 0-1023 (0 = OFF, 1023 = FULL)
 
-Lid LEDs. Not intended to be set directly. Set it through the
-`/sys/class/leds/lid_led` interface instead ([LEDs](#leds)).
+Lid LEDs, the raw register. forgectrl writes it directly for the lid
+lamp's idle level and a capture's working level; the cloud client sets the
+lamp through the `/sys/class/leds/lid_led` interface, whose fade and gamma
+sit in front of this register ([LEDs](#leds),
+[The video pipeline](video-pipeline.md#lighting)).
 
 ### means
 
@@ -1394,9 +1407,10 @@ In service forgectrl is the only writer of this group: the cooling engine,
 and the coolant flow watch, which borrows the heater when an owner turns it
 on ([Cooling engine](cooling-engine.md#coolant-flow)). The one exception is
 a controller's own fallback, once, when the engine's verdict goes stale
-with the laser armed: the GRBL controller and the cloud client write
-`heater_pwm` 0 and the run duties to `exhaust_pwm` and `intake_pwm`
-themselves, the writes no engine is left to make. Bench tools write
+with the laser armed: both controllers write the run duties to
+`exhaust_pwm` and `intake_pwm` (and the head's `air_assist_pwm`)
+themselves, the writes no engine is left to make, and the cloud client
+writes `heater_pwm` 0 with them. Bench tools write
 the heater for their drills: `critical_tier_drill.py` (it turns the flow
 watch off for its run), and `offset_probe.py` and the dead-man drill of
 `platform_drills.py`, with forgectrl stopped
@@ -1414,7 +1428,7 @@ error and changes nothing.
 
 Read/Write, ASCII, 0-65535
 
-Water heater PWM period. 0: Off, 65535: Full power. The heater sits in the
+Water heater PWM duty. 0: Off, 65535: Full power. The heater sits in the
 coolant loop between the two water temperature sensors, so heat it puts in
 shows up as a difference between them. The cooling engine's warm-up hold and,
 when an owner turns it on, its coolant flow watch use it.
@@ -1451,20 +1465,22 @@ took; a write the PWM refuses fails with the PWM's error and changes nothing.
 
 ### tach_exhaust
 
-Read, ASCII, 0-65535
+Read, ASCII, 64-bit
 
-Period between exhaust fan tach pulses, in nanoseconds. The RPM conversion
+Period between exhaust fan tach pulses, in nanoseconds: under 100,000,000,
+or 0 when the last pulse or the last period is that long (a fan under 10
+pulses a second, or stopped). The same holds for both intake tachs. The RPM conversion
 is on [Sensors](../machine/sensors.md).
 
 ### tach_intake_1
 
-Read, ASCII, 0-65535
+Read, ASCII, 64-bit
 
 Period between intake fan 1 tach pulses, in nanoseconds.
 
 ### tach_intake_2
 
-Read, ASCII, 0-65535
+Read, ASCII, 64-bit
 
 Period between intake fan 2 tach pulses, in nanoseconds.
 
@@ -1502,7 +1518,7 @@ Turns the water pump on or off. 0: off, 1: on.
 
 ## LEDs
 
-### /sys/class/leds/button_led_X, /sys/class/leds/lid_led_X
+### /sys/class/leds/button_led_X, /sys/class/leds/lid_led
 
 Interface to control the button LEDs and the lid LEDs, driven by the
 `ledtrig_smooth` trigger. It carries four attributes:

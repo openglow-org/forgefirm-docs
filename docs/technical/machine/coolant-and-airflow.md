@@ -113,11 +113,14 @@ and the setup airflow check measures your machine's own
 
 ## What the kernel does on its own
 
-On a dead man's switch trip, and on module removal, the kernel de-energizes
-the **heat sources only**, the loop heater and the TEC, and touches nothing
-else. The pump, the exhaust and intake fans and the head airflow belong to the
-cooling engine and stay as they are, deliberately: see
+On a dead man's switch trip the kernel de-energizes only the **heat sources**
+of the cooling hardware, the loop heater and the TEC. The pump, the exhaust
+and intake fans and the head airflow belong to the cooling engine and stay as
+they are, deliberately: see
 [the kernel module](../forgefirm/kernel-module.md#fail-safe-behavior) for why.
+A removal of the module takes the same steps and then releases the exhaust
+and intake PWMs, which stops those two fans; the pump and the head airflow
+stay as they are.
 
 The attribute reference for every control above is on
 [the kernel module](../forgefirm/kernel-module.md).

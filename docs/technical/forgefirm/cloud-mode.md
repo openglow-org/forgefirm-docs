@@ -284,8 +284,13 @@ buffered at once, not how long a job may be (below).
 ### How a job runs
 
 - The pulse file at `motion_url` is downloaded and written into the kernel
-  pulse-device ring, then run. The dead-man flock is held on one fd for the
-  whole job; process death fires the kernel dead man's switch
+  pulse-device ring, then run. Under forgectrl the job runs on the
+  descriptor the supervisor holds and hands down, which the client never
+  closes, so the client's death is no close of the device: the supervisor's
+  stop and latch lock when it reaps the client are its dead man
+  ([forgectrl](forgectrl.md#pulse-device-ownership)). Run standalone, the
+  client holds its own descriptor under the dead-man flock for the whole
+  job, and its death fires the kernel dead man's switch
   ([The pulse-feeder contract](pulse-feeder-contract.md)).
 - The job is supervised the way the factory firmware supervises it. The
   hardware chain kills the beam on the lid and the interlock loop by itself;
@@ -702,7 +707,9 @@ list of 4-character tags. The tag table and each tag's disposition are on
 [The factory firmware](../machine/factory-firmware.md). What ForgeFIRM does
 with it:
 
-- **Refuses on** `MCsn` (the serial the job is locked to) and `PDfm` (the
+- **Refuses on** `MCsn` (the serial the job is locked to: a nonzero serial
+  that is not this machine's, or a header with no `MCsn`; 0 locks the job to
+  no machine, [The factory firmware](../machine/factory-firmware.md)) and `PDfm` (the
   pulse-data format), both checked before a byte reaches the ring. A
   mismatch is `refusing the job:` in the log and a cancel to the service.
 - **Applies** the step frequency, the stepper currents (running and idle),
@@ -768,7 +775,7 @@ doing, and why the pulse header's lifecycle keys are not their source are on
 [The factory firmware](../machine/factory-firmware.md#a-prints-warm-up-and-its-rest).
 
 `MOTION.WARM_UP_DELAY` and `MOTION.COOL_DOWN_DELAY` carry the seconds and
-default to the factory's measured periods. 0 skips either, deliberately, and a
+default to 3 s and 10 s, a little under the factory's measured periods. 0 skips either, deliberately, and a
 skipped period says so in the log rather than passing in silence: a
 configuration that carries explicit zeros keeps them until someone changes
 them.
@@ -787,9 +794,9 @@ ForgeFIRM **never downloads or installs factory firmware.**
   `{latest_gf_version, tested_against_gf}` to
   `FACTORY_FIRMWARE.STATUS_FILE` (`/data/forgefirm/gf-latest.json`).
 - forgectrl reads that file and shows a **compatibility warning** whenever
-  the live service has moved past the tested baseline, regardless of whether
-  a newer ForgeFIRM exists, plus an **upgrade recommendation** only when one
-  does. The factory `.fw` is never offered.
+  the version the live service publishes differs from the tested baseline,
+  with a link to the System tab to check for a ForgeFIRM update; it does not
+  look for a newer release itself. The factory `.fw` is never offered.
 - `tested_against_gf` is `FACTORY_FIRMWARE.FW_VERSION` from the client's
   configuration: the factory firmware version this build advertises as
   `MCov` and is tested against. There is no separate release-side field: the
@@ -812,7 +819,7 @@ The operator's procedure for the credentials and the panel fields is on
 | Where | Keys |
 |---|---|
 | `/data/forgefirm/gfhome.conf` (seeded from `/etc/gfhome.conf.sample`) | `SERVICE.*` (server and status URLs, and `USER_AGENT`: the User-Agent the service sees, default `ForgeFIRM/<version>` with the version from `/etc/forgefirm-version`), `FACTORY_FIRMWARE.CHECK` / `STATUS_FILE`, `FORGECTRL.URL`, `LOGGING.SAVE_SENT_IMAGES` (default off) and `LOGGING.CAPTURE_DIR` (default `/data/forgefirm/captures/<app>`), `MOTION.*` (including `WARM_UP_DELAY` and `COOL_DOWN_DELAY`). No `THERMAL` key is read: the coolant limits are the cooling engine's. |
-| `/data/forgefirm/forgefirm.conf` (managed from the forgectrl UI) | `controller_mode` (`grbl` / `cloud`, read by the forgectrl supervisor, which spawns exactly one controller at boot and on every mode switch; the init scripts defer to it), `homing_mode`, identity overrides `gf_serial` / `gf_password` (a serial override re-derives the hostname), the pause pair `cloud_pause_backtrack_ticks` / `cloud_resume_lead_ticks`, the cooling-hold bound `cloud_hold_max_s`, the download guards `pulse_warn_threshold_bytes` / `pulse_reject_threshold_bytes` (bytes of compressed body held in memory, unset = 32 MiB warn and 128 MiB refuse, 0 lifts either), and the log levels `log_gfcloud_disk` / `log_gfcloud_remote` and `log_gfhome_*` (each `off`..`debug`; read at process start, so applied at reboot). |
+| `/data/forgefirm/forgefirm.conf` (managed from the forgectrl UI) | `controller_mode` (`grbl` / `cloud`, read by the forgectrl supervisor, which spawns exactly one controller at boot and on every mode switch; the init scripts defer to it), `homing_mode`, identity overrides `gf_serial` / `gf_password` (a serial override re-derives the hostname), the pause pair `cloud_pause_backtrack_ticks` / `cloud_resume_lead_ticks`, the cooling-hold bound `cloud_hold_max_s`, the download guards `pulse_warn_threshold_bytes` / `pulse_reject_threshold_bytes` (bytes of compressed body held in memory, unset = 32 MiB warn and 128 MiB refuse, 0 lifts either), and the log levels `log_gfcloud_disk` / `log_gfcloud_remote` and `log_gfhome_*` (each `off`..`debug`; read when the process starts: gfcloud's at each start, so a mode switch or a respawn applies them, and gfhome's at every `$H`). |
 
 ### The gfutilities configuration file
 
@@ -838,15 +845,19 @@ is supported within a section.
 | | `bypass_homing` | Experimental: start with the homing cycle skipped. |
 | | `material_thickness` | Selects which canned head image to return. |
 | `[LOGGING]` | `file`, `level`, `console_level` | Log file path and log levels (the example's handlers). |
-| | `save_sent_images`, `dir` | Optional debug capture of uploaded images, written under `dir` (off by default). |
+| | `save_sent_images`, `dir` | Optional debug capture of uploaded images, written under `dir` (off by default). On the machine the clients set `dir` from `LOGGING.CAPTURE_DIR`, whatever the file says. |
 | `[MOTION]` | | Additional tunables read from the config file. |
 
 ### The machine credentials
 
 `serial` and `password` are derived from the i.MX6 OCOTP fuses on a real
 Glowforge: the serial from `HW_OCOTP_MAC0`, and the password from
-`HW_OCOTP_SRK0..7` (each read from `/sys/fsl_otp/`, the eight SRK words
-concatenated as 8-digit hexadecimal). The hostname is the identifier shown
+`HW_OCOTP_SRK0..7` (the eight SRK words concatenated as 8-digit
+hexadecimal). ForgeFIRM reads them through the kernel's nvmem interface
+([Boot and storage](../machine/boot-and-storage.md)), or from
+`/sys/fsl_otp/` under a factory kernel; the cloud client takes them from
+`/etc/gfhardware-id.conf` (`[MACHINE]` `serial` and `password`) on a
+machine whose fuses cannot be read. The hostname is the identifier shown
 at the command prompt, in capitals. Reading them needs
 [serial access](../../install/serial-access/index.md) to the board. On a ForgeFIRM
 machine the clients read the fuse identity themselves, and `gf_serial` /
@@ -874,8 +885,8 @@ downstream of dispatch is the object graph the service drives; the service
 itself is what is absent.
 
 This is the lever the acceptance tests use to exercise the machine's print
-behavior (the lid and interlock aborts, the button-wait cancel, a paused
-print ended by the lid, a print longer than the ring) without an account, a
+behavior (the lid and interlock aborts, a print longer than the ring)
+without an account, a
 network, or a job designed in the app; the service protocol is proven
 separately, by a real print and by the emulator
 ([Acceptance](../../developers/acceptance.md)). The marker is under `/run`,
@@ -1022,7 +1033,7 @@ actions. The emulator handles each and replies with the appropriate events
 | Action | Emulator behavior |
 |---|---|
 | `settings` | Sends the full machine settings report (below). |
-| `update_check` | Ignored. |
+| `update_check` | Answered as the machine answers it: the service's current firmware is probed, and the action answered `update_check:completed`, or `update_check:failed` when the probe fails; nothing is installed. |
 | `hunt` | Downloads the focus-homing pulse file; emits `hunt:starting` / `hunt:completed`. |
 | `lid_image` / `head_image` / `lidar_image` | "Captures" a canned JPEG and **uploads it to the presigned storage URL** supplied in the action's `endpoint` field; emits `:capture:*` and `:upload:*` events. |
 | `motion` | Downloads and parses the motion pulse file; emits `motion:starting` / `motion:completed`. |
@@ -1038,14 +1049,17 @@ Glowforge-Utilities/
 │   ├── configuration.py       # INI config parsing, get_cfg / set_cfg
 │   ├── service/
 │   │   ├── authentication.py  # machine sign-in (HTTPS)
+│   │   ├── dispatch.py        # dispatch_action: the action table both services share
 │   │   ├── gfuiservice.py     # GFUIService: connect + action dispatch loop
+│   │   ├── offline.py         # the offline service: a local socket in place of the web service
 │   │   └── websocket.py       # WSS client, HTTP helpers, image upload, pulse download
 │   ├── device/
 │   │   ├── basemachine.py     # BaseMachine abstract base + action threads
 │   │   ├── emulator.py        # Emulator: canned-image / pulse-file machine
 │   │   └── settings.py        # MACHINE_SETTINGS schema + settings report
 │   └── puls/
-│       └── pulsedata.py       # decode_all_steps, generate_linear_puls
+│       ├── pulsedata.py       # decode_all_steps, generate_linear_puls
+│       └── source.py          # PulseSource: a pulse file's header and body, inflated in bounded steps
 ├── examples/
 │   ├── gf-machine-emulator.py         # runnable emulator entry point
 │   ├── gf-machine-emulator.cfg.sample # configuration template
@@ -1061,7 +1075,7 @@ Glowforge-Utilities/
 | Component | Responsibility |
 |---|---|
 | `GFUIService` ([service/gfuiservice.py](https://github.com/openglow-org/Glowforge-Utilities/blob/master/gfutilities/service/gfuiservice.py)) | Top-level connector: authenticates, probes firmware, opens the WSS channel, and runs the action-dispatch loop. |
-| `authenticate_machine` ([service/authentication.py](https://github.com/openglow-org/Glowforge-Utilities/blob/master/gfutilities/service/authentication.py)) | Signs the machine in over HTTPS (with retry and back-off) and stores the auth and WS tokens. |
+| `authenticate_machine` ([service/authentication.py](https://github.com/openglow-org/Glowforge-Utilities/blob/master/gfutilities/service/authentication.py)) | Signs the machine in over HTTPS (connect errors retried with back-off) and stores the auth and WS tokens. |
 | `WsClient` + helpers ([service/websocket.py](https://github.com/openglow-org/Glowforge-Utilities/blob/master/gfutilities/service/websocket.py)) | `websocket-client` control channel plus HTTP helpers: `firmware_check` (version probe only; factory firmware is never downloaded), `img_upload`, `load_motion`, `send_wss_event`. |
 | `BaseMachine` ([device/basemachine.py](https://github.com/openglow-org/Glowforge-Utilities/blob/master/gfutilities/device/basemachine.py)) | Abstract base implementing the action lifecycle and threading; concrete machines override the `_initialize`, `_head_image`, `_lid_image`, `_hunt`, `_motion`, `_button_wait`, and `_shutdown` hooks. |
 | `Emulator` ([device/emulator.py](https://github.com/openglow-org/Glowforge-Utilities/blob/master/gfutilities/device/emulator.py)) | The reference `BaseMachine` implementation used by the example. |

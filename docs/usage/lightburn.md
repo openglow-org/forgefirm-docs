@@ -41,7 +41,8 @@ listens on TCP port 23 at your machine's address, shown below as
    itself works and is selected by the `homing_mode` setting in the machine's
    web control panel: `gfcloud` (Glowforge web-service vision homing; X/Y home
    to the factory corner, Z to the hall sensor; requires a signed-in Glowforge
-   session), `switches` (physical limit switches, planned), or `none` (`$H` is
+   session), `manual` (you put the head against the gantry stops by hand,
+   then `$H`), `switches` (physical limit switches, planned), or `none` (`$H` is
    rejected). Run `$H` deliberately from the Console tab when you want a true
    machine origin ([Homing](homing.md)). Z is the focal point's height above
    the tray, or above the floor with the tray out

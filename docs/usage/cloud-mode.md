@@ -29,8 +29,8 @@ The Glowforge protocol is undocumented and can change without notice. Each
 ForgeFIRM release validates cloud mode against one specific factory
 service/firmware version, the version it advertises to the service
 (`2.6.0-2228`). The panel shows a **compatibility warning** when the live
-service has moved past that baseline, and an **upgrade recommendation** only
-when a newer ForgeFIRM exists. ForgeFIRM never downloads or installs factory
+service reports a different version, with a link to check for a ForgeFIRM
+update. ForgeFIRM never downloads or installs factory
 firmware, and the factory firmware is never offered
 ([Cloud mode internals](../technical/forgefirm/cloud-mode.md)).
 
@@ -106,18 +106,10 @@ from the i.MX6 OCOTP fuses: the serial from `HW_OCOTP_MAC0`, the password from
 in capitals. In a Python shell on the machine:
 
 ```python
-def read_file(filename):
-    with open(filename) as f:
-        return f.read()
+from gfhardware import id
 
-# the serial
-int(read_file('/sys/fsl_otp/HW_OCOTP_MAC0'), 16)
-
-# the password
-password = ''
-for x in range(8):
-    password += "%08x" % int(read_file('/sys/fsl_otp/HW_OCOTP_SRK%d' % x), 16)
-print(password)
+print(id.serial())    # the serial
+print(id.password())  # the password
 ```
 
 ## Configuration

@@ -219,9 +219,9 @@ the machine is already restarting.
 The cloud client records, at connect time, the firmware version that the
 Glowforge service publishes and the version ForgeFIRM is tested against
 (the firmware version the cloud client advertises to the service), in
-`/data/forgefirm/gf-latest.json`. The panel warns when the live service
-has moved past the tested version: cloud mode may break until a ForgeFIRM
-release catches up ([Cloud mode](../usage/cloud-mode.md)).
+`/data/forgefirm/gf-latest.json`. The panel warns whenever the version the
+live service publishes differs from the tested one: cloud mode may break
+until a ForgeFIRM release catches up ([Cloud mode](../usage/cloud-mode.md)).
 
 ??? note "The HTTP routes behind the tab"
 

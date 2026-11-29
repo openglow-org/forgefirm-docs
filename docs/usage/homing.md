@@ -23,7 +23,7 @@ controller re-reads it on every `$H`.
 
 | Value | What `$H` does |
 |---|---|
-| `gfcloud` | Camera-referenced homing through the Glowforge web service, the same cycle the factory machine runs. The method that works; set it on the Machine tab, since a fresh install leaves `homing_mode` unset. |
+| `gfcloud` | Camera-referenced homing through the Glowforge web service, the same cycle the factory machine runs. It needs cloud mode: turning cloud mode on in the Setup page's Cloud step offers it, and the Machine tab offers it only while cloud mode is on ([Setup](setup.md#cloud-mode)). |
 | `manual` | You put the head against the gantry stops by hand and `$H` sets X0 Y0 there, or at the offset you set. No account, no service, no camera ([Manual homing](#manual-homing)). |
 | `switches` | The planned limit-switch cycle. Not available. |
 | `none` | `$H` is rejected (error 5). |

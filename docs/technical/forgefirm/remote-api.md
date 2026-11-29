@@ -59,7 +59,7 @@ token from the URL.
 
 | Capability | Routes |
 |---|---|
-| `machine.read` | `GET /status`, `GET /cool/status`, `GET /mode`, `GET /grbl/settings`, `GET /motion/state`, `GET /job` |
+| `machine.read` | `GET /status`, `GET /cool/status`, `GET /cool/flow`, `GET /mode`, `GET /grbl/settings`, `GET /motion/state`, `GET /job` |
 | `events` | `GET /events` ([the event stream](forgectrl.md#the-event-stream)): three streams in all, one per address |
 | `camera.lid`, `camera.head` | `GET /cam/snapshot`, `GET /cam/stream`, `GET /cam/h264` for the camera named by `cam` (the lid camera when absent); `GET /cam/status` with either |
 | `motion.jog` | `POST /motion/jog`, `POST /motion/cancel`: a bounded jog with the laser off, beside a connected Grbl sender, and its cancel ([the controller port](controller-port.md)) |

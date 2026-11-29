@@ -223,7 +223,9 @@ committed. Refresh it only when you decide to.
   the i.MX6 BSP installs; what the EULA covers and where its text goes are
   under [Licenses](index.md#licenses).
 - Each `LICENSE` string in the layers (`meta-forgefirm`, `meta-glowforge-bsp`,
-  `meta-openglow-core`) is an SPDX identifier. A recipe for a third-party
+  `meta-openglow-core`) is an SPDX identifier, except `TI-TSPA`, TI's
+  license for part of the `wlconf` sources, whose text the BSP layer carries
+  in `files/custom-licenses/`. A recipe for a third-party
   component with more than one license (`wlconf`, `python3-gfhardware`)
   declares each license with a checksum of its license text.
 - The kernel is `linux-fslc`. The device tree, the configuration fragment,
@@ -365,7 +367,8 @@ The other variables the controller reads are the stand-in engine's
 
 ### forgectrl
 
-forgectrl builds with CMake. It links against ulfius, libjpeg, and zlib. The
+forgectrl builds with CMake. It links against ulfius, libmicrohttpd,
+jansson, GnuTLS, libcrypt, libjpeg, and zlib. The
 target needs Linux with imx-media, the coda VPU driver, and v4l-utils
 (`media-ctl`, `v4l2-ctl`). The `meta-forgefirm` recipe builds it for the
 image and installs the sysvinit script from `init/`.

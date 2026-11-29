@@ -235,7 +235,9 @@ nothing.
 The firmware installs, the reset and the factory return ask more before
 the press: the kernel idle, no Grbl sender connected, and no restart
 already scheduled ("the machine is restarting": a reboot, the reset or the
-factory return scheduled one); the reboot route and the reset hold the
+factory return scheduled one: a reboot that was scheduled and never came,
+its command failed, keeps these refused until forgectrl restarts); the
+reboot route and the reset hold the
 machine's lease from that check to the reboot's schedule, as the factory
 return's job does, so no update job starts in between. The press the
 reset takes is its consent's, used once: a firmware install that names
@@ -371,6 +373,7 @@ costs one bounded error, never a pinned thread.
 | `GET /tokens`, `POST /tokens` (`name`, `caps`), `POST /tokens/revoke` (`id`) | Scoped tokens ([below](#scoped-tokens)): the list, a new token (answered once, as `{"id", "token"}`), a revoke. Write class; no scoped token reaches them |
 | `GET /ext/status`, `POST /ext/package` (`id`, `action`) | Extension packages ([the operator's door](extensions.md#the-operators-door)): what is installed and how the extension host is doing, and one action on one package (`enable`, `disable`, `remove`, `remove-keep-data`, `hold-required`, `hold-advisory`), answered with the new status. `disable` and the two removals end the package's ask for a press and refuse its next ones from the request on: while the host is asked, and, once the host has taken the action, until `enable` or a new install through these routes; a host that refuses or does not answer lifts that refusal, and the error then ends "the package is still on" (409) or "the package may still be on" (502); a package turned on again by the host's command line stays refused until it is turned off and on here ([A package asks for a press](cooling-engine.md#a-package-asks-for-a-press)). The logged-in operator's and no scoped token's; taken at any time, a job included. `400` for an id or an action that has no such form, `409` with the host's own words when the host refuses, `502` when the host cannot be asked. |
 | `POST /ext/upload` (multipart file), `POST /ext/install` (`grants`, `phrase`, `digest`, `consent`), `POST /ext/upload/discard` | Installing a package ([the operator's door](extensions.md#installing-through-the-panel)): the upload stages one archive (32 MiB at most) and answers with the extension host's `inspect` of it, its `digest`, and the `consent` its tier takes (`login`, `typed`, `button`); the install names the capabilities the operator grants, as a comma-separated list, the digest of the archive it was shown, and the consent (for `button`, its dialog's consent, [above](#http-api)). It installs that archive or nothing. The machine idle and no lease in the way, as for a firmware upload. `400` for an archive the host will not take (it is not kept), for grants that have not the form of capability names, for a digest that is not 64 hex digits, and for a missing phrase; `409` for a staged archive that is not the one shown ("upload it again"), for the host's refusal, for a press not made for this install, for a job that could take the press (whatever the package's tier, [above](#http-api)), and with nothing staged. The log names each install's package, version, digest and peer. |
+| `POST /ext/dest` (`id`, `action`, `dest`), `GET /ext/ui`, `GET /ext/settings`, `POST /ext/settings`, `POST /ext/call` | A package's operator-named destinations, and the panel's own routes for a package's page, its settings, and its page's calls to its service ([the operator's door](extensions.md#the-operators-door)) |
 | `GET /ext/catalog`, `POST /ext/catalog/refresh`, `POST /ext/catalog/get` (`id`) | The catalog ([the operator's door](extensions.md#the-catalog)): the signed index the extension host keeps, judged against this firmware, a fresh one fetched and verified, and the version of one listed package that the host offers fetched into the staging file, held to the size and SHA-256 the index names, and answered with the host's `inspect` as an upload is. Only these reach the network, and only when the operator asks. `502` when a fetch fails, `409` for the host's refusal, for bytes that are not the listed archive, for a package with no version this firmware runs, and with no index kept, `404` for an id the index does not list. |
 | `POST /ext/key` (`name`, `key`, `consent`), `POST /ext/key/remove` (`name`) | The owner's keys ([the operator's door](extensions.md#the-owners-keys)): a key is added only on a press of the machine's button made for its own dialog's consent ([above](#http-api)), as unsigned firmware is installed, with the machine idle and no lease in the way, and it is written through the extension host, which parses it before it lands. `400` for a name or a key with no such form, `409` under a lease, on a machine that is not idle, for a press not made for this key, for a job that could take the press ([above](#http-api)), and for the host's refusal. The log names each key added, its id and the peer. Both answer with the new status. |
 | `POST /job`, `GET /job`, `POST /job/abort` | The job runner ([below](#the-job-runner)): a G-code program run with the daemon as the machine's one sender |
@@ -379,6 +382,7 @@ costs one bounded error, never a pinned thread.
 | `GET /slots`, `POST /boot`, `GET /update/release`, `POST /update/check`, `POST /update/dismiss`, `POST /update/download`, `POST /update/apply`, `POST /update/upload`, `GET /update/status`, `POST /restore/factory`, `POST /restore/factory-return?confirm=1`, `POST /system/reboot` | The update manager ([Install and update](install-and-update.md#the-update-manager)) |
 | `GET /system/ssh`, `POST /system/ssh?enable=0` or `=1` | SSH state, and the switch that turns it on until the next reboot; off at every boot, kept on by a development image |
 | `POST /system/reset?confirm=1&consent=<id>` | Every setting back to a fresh install: on a press of the machine button made for its own dialog's consent ([above](#http-api)), an idle machine, no lease and no update job, it leaves `reset-requested` in `/data/forgefirm` and reboots; the boot step `forgefirm-data` carries it out ([Image and BSP](image-and-bsp.md#the-read-only-root-filesystem)); what the operator keeps and loses is on [The control panel](../../usage/control-panel.md#system). The 409 refusals are answered before any press is taken, in this order: a lease, a machine that is not idle, a job that could take the press ([above](#http-api); the panel says so for a job that waits for the press before it asks for the press), an update job, and a next boot set to another slot than the one booted, "the next boot is set to the other slot: set it back to this one first", since the request is the next boot's to carry out. That rule holds for every boot, a boot from the SD card included, and an inventory (`ffboot -l`) that names no booted slot refuses, "the next boot cannot be read". Then the press: 403 with none made for its consent yet, the answer carrying `"button": "not pressed"`, on which the panel's dialog stays open, and 409 for a consent that is not this reset's ([above](#http-api)). At every start forgectrl withdraws a request that no boot carried out and logs `update: a reset of every setting was requested and not carried out at this boot; the request is withdrawn`; one it cannot withdraw (a read-only data folder) is logged as an error, `... and it cannot be withdrawn (<error>): a later boot of this data folder carries it out` |
+| `GET /cert`, `GET /cert.pem`, `GET /licenses`, `GET /system/licenses`, `GET /system/licenses/manifest` | The certificate page and the certificate in PEM form, and the licenses page, the license bundle and its manifest: read routes, on plain HTTP too ([above](#http-api); [Licenses](../../developers/index.md#licenses)) |
 | `GET /system/camera-key`, `POST /system/camera-key?rotate=1` | The per-machine camera key (`/data/forgefirm/camera.key`, 128 bits) with the stream and snapshot URLs that carry it, and its rotation. A valid key, as the `key` query parameter or the `X-ForgeFIRM-Camera-Key` header, authorizes any read-only route on either listener, origin checks included, and never a write |
 
 Settings persist in `/data/forgefirm/forgefirm.conf`, shared with the grblHAL
@@ -603,8 +607,12 @@ cleared, and the steps a head change names are recommended again, since
 each was measured elsewhere. The log says
 `wiz: the record was made on another machine: the machine step is asked again, and the lens window measured there is cleared`.
 
-The button LED during the setup (`led.c`, written only while no controller
-runs; [The button's light](#the-buttons-light) has every pattern and its writer):
+The button LED during the setup (`led.c`; [The button's light](#the-buttons-light)
+has every pattern and its writer), written while no controller runs, with
+two exceptions: the acceptance press's teal is lit whatever runs, and the
+amber of a wait for the lid to close in the Cameras and Bed size checks,
+which run with the GRBL controller up, shows only until the controller
+next writes the light:
 breathing teal for the acceptance press; solid white while a wizard holds
 the machine with the controller stopped (`wiz_controller_stop` in
 `wizdark.c` sets it, `wiz_controller_start` hands the LED back dark before
@@ -1543,7 +1551,11 @@ forgectrl at a halt or a reboot); they remain the manual emergency lever.
   then names the restart, not the drivers' fault lines, since no Retry can
   clear it. A controller that outlives its SIGKILL for 5 s waits in the
   kernel, where no signal reaches it: that is logged once, and the kills
-  and the safing pair go on every 5 s. A kernel that reads `underrun`
+  and the safing pair go on every 5 s. The stop does not end until the
+  controller does, so whatever asked for it (a mode switch, the operator's
+  stop, the daemon's own shutdown) waits with it; a controller that never
+leaves the kernel is ended only by a restart of the
+  machine ends it. A kernel that reads `underrun`
   is acknowledged at once with `cnc/stop`, logged at notice level, and the
   respawn goes ahead in the same pass once the stop is taken. A stop the
   kernel refuses (a fault that landed after the read) holds the respawn,
@@ -1835,7 +1847,10 @@ What asks the lease, and which holders refuse it:
 **One owner may run under a holder.** The cooling wizards run a diagnostic
 inside their own hold, and the laser burns a job: the inner owner names the
 wizard it runs under, the lease lets it in under that holder and no other,
-and it releases before the wizard does. A release takes the named owner
+and it releases before the wizard does. A diagnostic started from the
+diagnostics route while a cooling wizard holds the machine goes in under
+that wizard the same way, refused only when an owner already runs under
+the wizard (the lease holds two at most). A release takes the named owner
 out at whichever level it holds: an outer owner that ends first (a
 package's claim on the sender ended while that package's own job runs
 under it, a wizard that ends while its diagnostic still runs) leaves the

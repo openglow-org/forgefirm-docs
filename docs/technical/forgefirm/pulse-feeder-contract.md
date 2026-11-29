@@ -32,8 +32,11 @@ two from 1 to 1024, default 32. An invalid value is logged and the default
 is used. The ring must fit the cnc reserved-memory pool (`cnc-pulsebuf` in
 the device tree), a size-aligned no-map pool of 32 MiB that the device tree
 reserves for it; the pool is described on
-[Image and BSP](image-and-bsp.md#the-reserved-motion-memory-pool). For
-longer cloud-mode jobs, raise both the pool and `ring_mb`.
+[Image and BSP](image-and-bsp.md#the-reserved-motion-memory-pool). A
+`ring_mb` larger than the pool fails the ring's allocation, and with it the
+stepper driver's probe: the driver does not bind. The ring bounds no job's
+length: a cloud-mode job longer than the ring is fed as it drains
+([Pacing and backpressure](#pacing-and-backpressure)).
 
 A writer must leave 32 KiB of ring unwritten behind the play head. The gap
 is retained history: 32 KiB is 3.2 s at the 10 kHz print tick, and it
@@ -60,6 +63,8 @@ data ([Kernel module](kernel-module.md#probe-bind-and-remove)).
 | 0 | Clear program data, byte counters, and position counters |
 | 1 | Clear program data and byte counters |
 | 2 | Clear position counters |
+
+A seek is refused with `-EPERM` while a program is running.
 
 Locking the file (`flock LOCK_EX`) arms the **dead man's switch**: if the fd
 is closed while locked and a program is running, the device performs an
@@ -236,7 +241,9 @@ Write, ASCII, -268435455 to 268435455
   the laser.
 
 The byte count is a 28-bit waypoint counter; magnitudes at or above 2^28^
-are rejected with EINVAL rather than silently truncated.
+are rejected with EINVAL rather than silently truncated. A negative count
+may also be written in its 32-bit two's-complement form: `4294967295` is
+-1.
 
 A write whose head sync fails is refused with EIO, as a [`run`](#run) is,
 and a resume or a backward run is refused with EIO while the engine's
@@ -354,8 +361,10 @@ fixed-tick stream). `step_freq` is immutable while running or starting
 The script's per-byte execution time is about 6 µs: above about 165 kHz the
 EPIT outruns the script and the effective consumption rate saturates
 (measured on hardware: 164.6 kHz sustained at `step_freq=200000`). Plan
-machine ticks at or below 100 kHz; 20 to 50 kHz covers realistic kinematics
-with a large margin.
+machine ticks well under that ceiling: the grblHAL driver's default tick is
+112640 Hz, at 32 microsteps
+([The XY scale](grblhal-driver.md#the-xy-scale)), and 20 to 50 kHz covers
+realistic kinematics with a large margin.
 
 ### Power bytes
 
@@ -401,8 +410,13 @@ the previous stream's normal end into an underrun.
 
 ### Pacing and backpressure
 
-Writes either commit fully or fail -ENOMEM (no partials; 32 KiB of ring is
-reserved as a backtrack gap). Do not poll `free` for pacing: every read
+Writes commit whole or not at all (no partials; 32 KiB of ring is
+reserved as a backtrack gap): `-ENOMEM` when the ring has no room,
+`-EBUSY` while a backward run plays, and the channel-0 read's error when
+the play head cannot be read. One error comes after the commit: during a
+run, a write whose tail publish fails answers that error with its bytes in
+the ring, and leaves the engine's state unknown, so they never play
+([`run`](#run)). Do not poll `free` for pacing: every read
 costs two channel-0 SDMA transactions. Pace by wall clock
 (`enqueued_target = elapsed * step_freq + queue_depth`) and treat -ENOMEM as
 "back off". Keep the queue depth **bounded** (50 to 200 ms) so feed and

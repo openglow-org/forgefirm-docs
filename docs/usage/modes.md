@@ -88,9 +88,10 @@ switching ([Homing](homing.md)).
 
 The route behind the selector is `POST /mode?controller=grbl|cloud`, and
 `GET /mode` reports the supervisor state: the mode, the controller state
-(`running`, `stopped`, `standby`, `waiting`, or `motion-fault`), the
-controller's pid, the motion-liveness verdict (`verified`, `unverified`, or
-`fault`), and `why`: what is open while the machine waits, or the reason
+(`running`, `stopped`, `standby`, `waiting`, `motion-fault`, or `gated`
+while the setup holds the controllers), the controller's pid, the
+motion-liveness verdict (`verified`, `unverified`, or `fault`), and `why`:
+what holds a gated machine, what is open while the machine waits, or the reason
 behind an unverified or faulted verdict
 ([The control panel](control-panel.md)).
 

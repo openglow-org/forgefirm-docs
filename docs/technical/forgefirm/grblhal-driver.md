@@ -444,7 +444,7 @@ close of the pulse device ([The kernel module](kernel-module.md#laser_latch)).
 The driver writes the controller's hold, `cnc/laser_latch`, and has one
 writer for it in the process: every lock and unlock goes through the stream
 engine, which records which way this process last wrote it. A write that
-fails is tried three times, 10 ms apart. A lock that still fails is a stream
+fails is tried again up to three times, 10 ms apart. A lock that still fails is a stream
 fault (the window closes, the homing anchor drops, the job alarms), and an
 unlock that fails refuses the arm. While the cooling engine holds its own
 lock the kernel refuses every unlock: that one is not retried, and the arm
@@ -498,6 +498,14 @@ arm flow on the protocol thread:
    pauses the job** until the operator presses the physical button. The
    sender keeps getting status reports, so it does not time out; the `ok`
    for the line that armed the laser follows the press.
+
+The press consents to the job that is waiting for it, whichever sender sent
+that job. A sender takes the session only from an idle one, never while a
+job waits for the press ([One sender at a time](#the-protocol-loop-paces-on-the-file-descriptors)),
+and a sender change during the wait cancels the job, so a job the press
+starts is the connected sender's. A job held when its sender went is the
+exception: it stays held, and a press (or the next sender's `~` and then a
+press) resumes it, whoever is connected then.
 
 The hardware button latch is what the press clears. The software wait exists
 so the job does not start streaming FIRE bits into a blocked gate. A press
@@ -601,7 +609,11 @@ It closes, relocking the latch, when any of these happens:
   asks for nothing and leaves the job held and dark (`laser not armed -
   hold and resume again to re-arm`). A hold's resume inside the grace
   starts its cycle with no wait after the laser is restored (`$673` is
-  pinned to 0).
+  pinned to 0). A program's own pause is such a hold: `M0` and `M60` pause
+  as a feed hold does, and `M1` does only while optional stop is on, which
+  `$O` toggles and which is off when the controller starts; a cycle start
+  resumes. `$60` stays the sender's: a bit field of what a program end
+  (`M2`, `M30`) puts back, bit 0 the overrides and bit 1 `G54`.
   Only a cycle, or a laser the core left on in a job parked in Door, keeps
   the window open, and only while the cooling verdict allows fire. While
   the verdict blocks fire the grace counts whatever the machine does: a
@@ -1288,7 +1300,9 @@ cannot be read back, a soft reset during the
 web-service homing session, a new homing session) turns them off again
 ([Homing](homing.md#the-position-after-a-home)). In practice Z is referenced from the
 start: forgectrl sweeps the lens onto its hall edge before the controller
-exists, and the driver takes that reference as it loads its settings, which
+exists, and the driver takes that reference on its first protocol pass
+outside Alarm, once the core has loaded its settings and settled the
+position, which
 opens the envelope to the head's free travel (the found stops, a half-step
 of slack at each end). The daemon steps the lens over GPIO, which the kernel
 counters never see, so the driver re-zeroes them at the reference and
