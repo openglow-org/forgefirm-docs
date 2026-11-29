@@ -19,9 +19,10 @@ short on purpose.
 The machine's own hardware still does the last-line work. The lid switches
 and the big button are wired so that the laser cannot fire with the lid open,
 and cannot fire at all until a person presses the button. The interlock plug
-on a Pro works through ForgeFIRM: when its loop opens, ForgeFIRM's kernel
-driver sets the hardware block that keeps the laser from firing. ForgeFIRM
-keeps every one of those. On top of them it adds its
+on a Pro is part of the hardware safety chain: its latch blocks the laser in
+hardware, and only a closed loop can clear it. When the loop opens,
+ForgeFIRM's kernel driver sets that latch. ForgeFIRM keeps every one of
+those. On top of them it adds its
 own checks: it waits for your press before the first cut of a job, it holds
 the job when the coolant is too warm or too cold (it does not check that the
 coolant is flowing), it stops the job when the lid opens, and it watches for a

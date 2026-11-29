@@ -31,10 +31,11 @@ in the lid, so raising it swings the camera up to face the room; the enclosure
 being shut is the condition for a lid camera image to exist at all.
 
 **The head camera looks straight down at the bed**, so it sees only the bed
-and the material even with the lid open. The panel can still show it with the
-lid open, and so can an extension package that has the head camera
-permission, such as the [alignment tool](extensions/alignment.md), which lets
-you place material while you watch where the laser will hit. Everyone else
+and the material even with the lid open. With the lid open it still answers
+your login, and an extension package that has the head camera permission.
+The panel itself shows only the lid camera; the head camera is shown by an
+extension package's page, such as the [alignment tool](extensions/alignment.md),
+which lets you place material while you watch where the laser will hit. Everyone else
 gets the lid rule for the head camera too: cloud mode's image actions, the
 mjpg-streamer aliases, a Grbl sender's camera view, and any program that
 reads with the camera key or the open reads.
@@ -45,9 +46,9 @@ refused capture never raises the lamps.
 | Situation | What happens |
 |---|---|
 | Lid camera snapshot or stream requested with the lid open | `409` naming the lid; no image data |
-| Head camera, lid open, from the panel or an extension package | the picture, as with the lid closed |
+| Head camera, lid open, under your login or from an extension package | the picture, as with the lid closed |
 | Head camera, lid open, from anyone else | `409` naming the lid; no image data |
-| Lid opened while a stream is running | the stream ends cleanly, unless it is the head camera and the panel or an extension package is watching |
+| Lid opened while a stream is running | the stream ends cleanly, unless it is the head camera, watched under your login or by an extension package |
 | Lid state unreadable | treated as open |
 | Cloud service asks for an image with the lid open | refused, and reported back as a failed action rather than left hanging |
 | Lid closed again | everything works immediately; nothing to restart |

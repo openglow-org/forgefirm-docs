@@ -24,7 +24,7 @@ imx-media pipeline:
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /` | The control panel: stream toggle, head peek, snapshots, status ([The control panel](../../usage/control-panel.md)) |
+| `GET /` | The control panel: the lid camera's stream toggle and snapshots, status ([The control panel](../../usage/control-panel.md)) |
 | `GET /cam/stream?cam=lid\|head&fps=1..15&lamp=0..1023&background=0\|1` | Multipart MJPEG, half the capture size in each axis (1296x972 on a 5 MP machine); `fps` paces this viewer alone, `lamp` lights the camera while a stream watches, `background=1` marks a program's stream: refused while a job is armed, and ended when one arms |
 | `GET /cam/h264?cam=lid\|head` | The same picture as H.264 in fragmented MP4 |
 | `GET /cam/snapshot?cam=lid\|head&res=full\|half&q=1..100&lamp=0..1023&background=0\|1` | Single JPEG, default full (2592x1944 on a 5 MP machine); `lamp` lights the camera for this one image, `background=1` marks a program's capture: refused while somebody watches a camera or a job is armed |

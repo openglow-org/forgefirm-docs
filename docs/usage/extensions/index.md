@@ -31,7 +31,9 @@ Turning extensions off again ends every package's hold at once and stops
 every package within seconds. So does **safe mode**: make the file
 `/run/forgefirm/ext-safe` at the console (as root,
 `touch /run/forgefirm/ext-safe`), and no package runs until you remove it
-or the machine reboots. The end of the holds is the machine's own and
+or the machine reboots. The settings are locked while the machine is busy,
+a job included, so turning extensions off can be refused then; safe mode,
+and **Turn off** on one package's card, are taken at any time. The end of the holds is the machine's own and
 does not depend on the extension host. Stopping the packages is the
 host's work: a host that has stopped answering leaves its packages
 running until it ends, and when it ends, every package it ran is stopped.
@@ -138,8 +140,10 @@ never interrupts you: while you are watching a camera, its capture waits.
 **A package that can jog can move the head while you have your hands in the
 machine** - the jog is bounded and never fires the laser, and it is still
 motion you did not ask for. A package you granted `motion.job` can start a
-job, which then waits for the button and stands under every gate your own
-jobs do. A package you granted `sender.keep_out` can disconnect your Grbl
+job, which stands under every gate your own jobs do: a job that fires waits
+for the button before its first cut, and a job that never fires moves the
+head without asking for it, as your own does. It can also stop a job it
+started itself. A package you granted `sender.keep_out` can disconnect your Grbl
 sender and keep it out while it uses the machine, only when the machine is
 idle; the panel shows a banner, and **Let the sender back in** ends it at
 any time. A package that answers an M-code (one of M160 to M179, which you
@@ -154,11 +158,14 @@ No package reaches the laser, the motion hardware, the cooling hardware,
 the cameras, the machine's settings, the firmware, or your login directly.
 **While a job is armed every package is frozen**, unless you granted one
 the right to keep running, and that one runs under tighter limits for the
-length of the job. The lid, the interlock, the armed window and its
+length of the job. A package's own page is not frozen, since it runs in
+your browser; while a job is armed the machine refuses the page's jog,
+camera stream, and picture, and its calls to a frozen package. The lid,
+the interlock, the armed window and its
 button, the cooling gates, and the limits on motion work the same with
-extensions on: the most a package can do to a job is hold it, or, with
-your grant to ask for a press of the button, keep a laser job from starting
-while it asks.
+extensions on: the most a package can do to a job of yours is hold it, or,
+with your grant to ask for a press of the button, keep a laser job from
+starting while it asks.
 
 ## Places you name for a package
 

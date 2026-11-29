@@ -452,7 +452,9 @@ of the package runs, the new process:
   package that named a destination by DNS name rather than by address is
   given port 53 as well, to the resolvers of `/etc/resolv.conf` and over
   UDP and TCP, and that file is handed in as one more read-only path: a
-  name it cannot look up is a destination it cannot reach;
+  name it cannot look up is a destination it cannot reach. A resolver
+  passes a question about any name on, so port 53 is also a narrow channel
+  to whatever host answers for a name the package chooses;
 - cannot make the system calls a package has no business making, and can
   open only UNIX, IPv4, and IPv6 sockets (seccomp). Among the refused:
   SysV IPC, a namespace by `clone()` (`clone3()` answers `ENOSYS`, and the
