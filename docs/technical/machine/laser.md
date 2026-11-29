@@ -147,10 +147,14 @@ what solves it ([the grblHAL driver](../forgefirm/grblhal-driver.md)).
 ## What actually lets the beam out
 
 The fire bit is a *request*. Emission additionally requires the hardware
-safing chain to agree: the lid switches, the remote interlock loop, HV good,
-the supply rails, the charge-pump watchdog the kernel feeds only while a
-program is playing, and the physical button latch. The chain is described on
-[The safing chain](safing-chain.md). On top of that, ForgeFIRM keeps the
+safing chain to agree. Its inputs are the lid switches, the button, the
+remote interlock loop, and the lines the SoC drives: FIRE, the laser
+latch's lock, the interlock latch's set line, and the charge pump, which
+the kernel feeds only while a program is playing and without which the
+supply's high-voltage enable drops. The supply's power-good line
+(LASER_PGOOD, J1_14, read on GPIO4_21) is a readback, not an input, and
+these pages do not describe what happens inside the supply. The chain is
+described on [The safing chain](safing-chain.md). On top of that, ForgeFIRM keeps the
 kernel's **laser latch** locked except inside an operator-armed job window, and
 the kernel relocks it whenever the pulse device is closed.
 

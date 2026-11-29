@@ -72,10 +72,12 @@ which needs no terminal, to any local process that can run it. Anyone who
 holds that account's password can therefore unlock the laser latch and
 write the pulse device directly, outside every software check: the armed
 window (one press for one job, the latch locked again once the job is
-idle), the coolant fire gates, the holds, and the remote-interlock cut,
-which is the kernel's drive of the interlock latch when the loop opens (an
-open loop by itself only stops the latch from clearing). What holds in
-hardware alone is the lid and the button latch. An open lid takes away the
+idle), the coolant fire gates, the holds, and the kernel's drive of the
+interlock latch: root can hold INTERLOCK_RESET low, so that an opened loop
+never sets the latch. An interlock latch already set still blocks in
+hardware, and root cannot clear it without a closed loop. What holds in
+hardware alone, whatever root does, is the lid, the button latch, and an
+interlock latch already set. An open lid takes away the
 supply's high-voltage enable and sets the button latch, and the button
 latch, which the laser latch's lock also sets, is cleared only by a
 person's press of the button, made with the lid closed after the lock was

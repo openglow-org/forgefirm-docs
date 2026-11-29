@@ -293,8 +293,9 @@ buffered at once, not how long a job may be (below).
   job, and its death fires the kernel dead man's switch
   ([The pulse-feeder contract](pulse-feeder-contract.md)).
 - The job is supervised the way the factory firmware supervises it. The
-  hardware chain kills the beam on the lid and the interlock loop by itself;
-  the client decides what motion and the job do, reacting on the switch
+  hardware chain kills the beam on the lid by itself, and on the interlock
+  loop through the interlock latch, which the kernel sets when the loop
+  opens and only a closed loop can clear; the client decides what motion and the job do, reacting on the switch
   edge (the switch thread wakes the run loop; the level read every 100 ms is
   the backstop). The client takes no `EVIOCGRAB` on the switch device. The
   device must name itself `switches` (`EVIOCGNAME`): one of another name, or

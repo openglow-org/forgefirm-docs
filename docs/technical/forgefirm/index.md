@@ -99,8 +99,12 @@ the ring size, and what the size means for each mode are described under
 ## Laser safety
 
 The hardware chain is the safety boundary, and it stays that way:
-`LID_SW1 & LID_SW2 & INTERLOCK & HV_OK & supplies-OK -> OK_2_FIRE`, and
-`FIRE & OK_2_FIRE -> LASER_ON`. `LASER_ON` is never a bare GPIO. The chain
+`LASER_ON = FIRE & !Q1 & !Q2`, where Q1 is the button latch (set by an
+open lid or the laser latch's lock, cleared by a press of the button) and
+Q2 is the interlock latch (set by INTERLOCK_RESET, which the kernel
+raises while the loop reads open, and cleared only by a closed interlock
+loop), and the supply's high-voltage enable is
+`DOORS_OK & charge-pump watchdog`. `LASER_ON` is never a bare GPIO. The chain
 is described under [The safing chain](../machine/safing-chain.md); the gates
 as the operator meets them are in [Safety](../../safety/index.md) and
 [GRBL mode](../../usage/grbl-mode.md).
