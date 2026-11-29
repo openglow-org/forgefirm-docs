@@ -448,7 +448,13 @@ of the package runs, the new process:
 - connects and binds only on the TCP ports it declared (landlock), and
   sends only where its chain in the image's rule table allows, which is
   never the machine itself
-  ([the extension sandbox](image-and-bsp.md#the-extension-sandbox)). A
+  ([the extension sandbox](image-and-bsp.md#the-extension-sandbox)). The
+  host checks that table at every start, before it writes the package's
+  chain, and starts nothing unless the table is loaded and refuses all
+  that a pool account sends to the machine (127.0.0.0/8, `::1` and the
+  machine's own addresses, on every port) ahead of any other rule for
+  those accounts, with its refusal chain exactly the image's two rules
+  (a TCP reset, then a drop, neither with a condition). A
   package that named a destination by DNS name rather than by address is
   given port 53 as well, to the resolvers of `/etc/resolv.conf` and over
   UDP and TCP, and that file is handed in as one more read-only path: a

@@ -77,7 +77,10 @@ package:
 - `packages/<id>/<version>.json`, the version's record. A repository that
   uses forgeext's shared workflow publishes it with each release
   ([A repository for your package](extensions.md#a-repository-for-your-package)).
-  Otherwise `ffx index record` writes it from the signed archive, after it
+  A package repository under a GitHub owner other than openglow-org gets
+  no secret in the shared workflow's signing job, so it signs with a
+  workflow of its own.
+  Without the shared workflow, `ffx index record` writes it from the signed archive, after it
   checks the signature against your key and judges the package as
   `ffx lint` does. It reads the archive as a machine does, through its
   entries in order from the first byte, and refuses one whose central
