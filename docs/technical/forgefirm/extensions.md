@@ -1129,6 +1129,23 @@ frozen service, and a disabled package's refusal, forgectrl's
 `extpkg_test` the relay, and the frame-isolation harness that a page's call
 is its own package's whatever the message names.
 
+**A page's calls are bounded.** Each call and each read or change of a
+package's settings through `/ext/settings` runs the host's command line,
+a fork of forgectrl, so forgectrl bounds them, across every page in every
+browser, and refuses past a bound at once, before the host runs: no call
+waits in a queue. Four run at once across every package and three for one
+package; past either, the answer is 503, as it is while 16 other packages
+hold an entry each (a package keeps its entry while a call of its runs and
+until its budget is whole again, at most 2 s after its last call). One
+package has a budget of 10,
+given back at 5 a second; past it, the answer is 429. The page gets the
+refusal as the call's error, in words. A frozen service's call still runs
+the host, and the host's refusal comes back as above. Nothing else shares
+these bounds: the operator's own routes, an install, the M-code relay and
+the Setup page's package checks run whatever the pages do. forgectrl's
+`extpkg_test` proves each bound, and that an operator's action, the M-code
+relay and a Setup page check run while the pages are at theirs.
+
 ### A package's jog
 
 A jog is the one call in this API that **moves the machine**, and it is
