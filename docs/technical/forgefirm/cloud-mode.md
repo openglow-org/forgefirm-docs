@@ -530,8 +530,25 @@ buffered at once, not how long a job may be (below).
       starts a deceleration tail behind the one the retrace was sized on;
       where it needs more than was retraced, one more backward run, dark
       like the first, for the shortfall and the overlap, makes the room,
-      and the lead is sized again on the window it leaves. There is never
-      a third. A backward run that ends short of its waypoint (a stop
+      and the lead is sized again on the window it leaves. Every byte of
+      the overlap plays at the power its own place in the job sets: a
+      backward run applies no power byte and a resume keeps the duty in
+      force ([Power bytes](pulse-feeder-contract.md#power-bytes)), so the
+      resume starts at the power the print stopped at, and the lead plays
+      its own power bytes, dark. Where the overlap holds a power byte and
+      the lead does not, the same extra backward run reaches back to the
+      last power byte before the point the beam comes back on, so the lead
+      replays it; the feeder keeps each 256-byte block's first and last
+      power byte for this. That run reaches at most 32 KiB behind where the
+      first one ended (about 3.3 s at 10 kHz, 1.2 s at 28160 Hz): a power
+      byte further back cancels the print at the pause, before any extra
+      run, so a print that held one power longer than that and changed it
+      in the overlap (50 bytes and the backward run's deceleration tail,
+      behind where the stop's own deceleration ended) is canceled, whether
+      it was preloaded or live-fed. There is never a
+      third. The lid and the interlock loop are watched under every
+      backward run as under the run: an opening locks the latch, stops the
+      motion and cancels the print, with no resume. A backward run that ends short of its waypoint (a stop
       another writer made under it, such as an init script's stop) is a
       failed retrace, the button pause's and a hold's alike: the print is
       canceled there, with the latch locked, no unlock, no resume and no
@@ -579,9 +596,12 @@ buffered at once, not how long a job may be (below).
       and leads a little; one whose history is shorter than the lead, whose
       backtrack is refused, on two reads of the history, whose resume
       window still needs more than was retraced after the extra backward
-      run (or whose history cannot hold that run), or whose tick cannot be
-      read, cancels the print at the pause, before anything is asked of the
-      operator. For a stream with no power bytes, that is a pause in about
+      run (or whose history cannot hold that run), whose lead does not
+      reach, even after the extra backward run (or with a history that
+      cannot hold that run, or with that power byte more than 32 KiB
+      behind), the last power byte before an overlap that holds one, or
+      whose tick cannot be read, cancels the print at the pause, before anything
+      is asked of the operator. For a stream with no power bytes, that is a pause in about
       the first 139 ms of a 10 kHz print, or about 279 ms at 28160 Hz. A
       pause key stored outside 500 to 30000,
       or one that is not a number, is ignored and its default used, as the

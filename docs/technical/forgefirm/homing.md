@@ -136,7 +136,11 @@ refuses a FIRE byte before the ring. It leaves the button lamp to the GRBL
 controller, in its start, its motions and their ends, and the lid lamp's
 level and the rail to forgectrl: its images go through forgectrl's snapshot,
 the only capture path, and a snapshot forgectrl does not deliver fails the
-action. It writes no `cnc/enable` and
+action. It leaves the controller's step settings (tick, ramp,
+microstepping, decay and currents) standing at its start, and writes its
+own only for a motion the service asks it to play, just before that
+motion's feed; the driver writes the controller's again when the session
+ends. It writes no `cnc/enable` and
 starts only from an idle kernel: a stepper fault met there is not the
 session's to clear, and the session fails
 ([forgectrl](forgectrl.md#pulse-device-ownership)). Run by hand with no
