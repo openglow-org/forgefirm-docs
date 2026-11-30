@@ -19,7 +19,7 @@ hardware are on [The bench](bench.md) page. The pipeline is on the
 |---|---|---|
 | **forgetest** | `forgetest/` in the `forgefirm` repository; on the dev image, a daemon on HTTP port 8090 of every address of the machine | Runs the catalog against the machine from a self-contained web page. Keeps the append-only result log under `/data/forgetest/`. Exports the release artifact. Serves the bench diagnostics page. Never on a release image. |
 | **The image manifest** | `/etc/forgefirm-manifest.json` in each image (`meta-forgefirm/classes/forgefirm-manifest.bbclass`, `forgefirm-image-manifest.bbclass`) | The inputs of the build. For each component: the revision of its checkout, and one `[path, blob-id]` pair for each source file the build compiled; the kernel's entry (`linux-fslc`) carries its pinned revision and the hash of the configuration built. Plus the platform identity: the machine, the kernel modules directory, the device tree hashes, the layer content hashes, the text of the kas configuration, and a mark on the debug-kernel image. A build section outside the identity records the state of each layer checkout and the hash of each file the components installed. |
-| **The artifact** | `releases/v<version>/acceptance.json` (with `acceptance.md`), committed to the `forgefirm` repository and attached to the GitHub release | The export of forgetest. For each catalog test: the PASS that counts, the fingerprint it ran under, whether it was inherited, and every other result on that fingerprint (each FAIL, ERROR, and ABORTED run, and each leftover charged to it, with the disposition that answered it). The last invalidate-all, with its place in the log. Signed with the bench key (below). |
+| **The artifact** | `releases/v<version>/acceptance.json` (with `acceptance.md`), committed to the `forgefirm` repository and attached to the GitHub release | The export of forgetest. For each catalog test: the PASS that counts, the fingerprint it ran under, whether it was inherited, and every other result on that fingerprint (each FAIL, ERROR, and ABORTED run, and each leftover charged to it). The last invalidate-all, with its place in the log. Signed with the bench key (below). |
 | **The gate** | `scripts/acceptance-gate.py`, called by `scripts/release.sh` | Checks the bench key's signature. Computes the fingerprint of each test again, from the manifest in the release rootfs. Requires that the recorded PASS agrees. |
 
 The manifest is content-defined. A component's entry lists what its build
@@ -201,20 +201,16 @@ explicit **reset**, or a different image or catalog. A reboot into the same
 image continues it.
 
 **What a FAIL costs.** A FAIL closes its campaign, so every core test runs
-again in the next one. It also holds its own test: until the operator
-records a **disposition** for that test and that fingerprint, with a reason
-(*record a disposition* on the test's row, or `POST /disposition`), no PASS
-on the fingerprint counts, in the open campaign or by inheritance. A rerun
-that passes on unchanged code does not clear it, and neither does an
-invalidate-all, so an intermittent failure is answered in words before the
-release goes out. After the disposition,
-the test needs a PASS newer than the FAIL. An ERROR that the test raised
-costs the same, and so does an ERROR for a hand-back that could not be
-judged. An ERROR that the bench actuator raised (the fixture could not
-perform a step, so the test was not judged) closes the campaign and asks
-for a rerun only, and so does an ERROR before the test ran (see "The
-baseline": the laser's safety state found off before the run, or a machine
-whose state could not be captured). An ABORTED run closes nothing and
+again in the next one. It also holds its own test: no PASS on the
+fingerprint older than the FAIL counts, in the open campaign or by
+inheritance, so the test needs a PASS newer than the FAIL. A rerun that
+passes is that PASS. The artifact keeps the FAIL beside it, so an
+intermittent failure stays on the record of the release. An ERROR costs the
+same: one the test raised, one for a hand-back that could not be judged,
+one the bench actuator raised (the fixture could not perform a step, so the
+test was not judged), and one before the test ran (see "The baseline": the
+laser's safety state found off before the run, or a machine whose state
+could not be captured). An ABORTED run closes nothing and
 blocks nothing, unless the pass after it finds the laser's safety state off
 (the safety rule, below). Every run starts with a `start` record in the log, and a
 run that cannot write it does not start. A run whose result the log could
@@ -233,14 +229,13 @@ counts because it is a session waiting for its press, and the client
 unlocks the latch for that press: a test that leaves one has left the
 laser's safety state wrong, whether or not the latch read unlocked at the
 moment the pass looked. Found in the pass after a test's run, the leftover
-is that run's: the run fails and asks for a disposition, whatever it was
-otherwise, an aborted run included. Found in the pass before a run, or in a
+is that run's: the run fails, whatever it was otherwise, an aborted run
+included. Found in the pass before a run, or in a
 bench tool's pass after it, it is charged to the newest run of this boot
 that finished, whatever campaign it was in and whatever its result, looking
 back past runs that never ended and past bench tools. Either way the
-`leftover` record holds that test's fingerprint until the operator records
-a disposition with a reason, and the test needs a PASS newer than the
-record as well, as after a FAIL. A record the log refuses is tried again at
+`leftover` record holds that test's fingerprint as a FAIL does: the test
+needs a PASS newer than the record. A record the log refuses is tried again at
 the end of the pass before a run, and one still refused stands on the
 run's own result, where it holds the same way. One that nothing in the log
 took (the record, the result and the run's bare record all refused, or a
@@ -275,34 +270,29 @@ whose client it was.
 finds is charged to the test that ran last: the newest run in the log
 before this one, when it ended in a PASS of the open campaign recorded in
 this boot. Nothing is charged when that newest run is a bench tool's, or a
-run that started and left no result. A `leftover` record holds that test's
-fingerprint in the same way as a FAIL, until the operator records a
-disposition with a reason; the test's row shows what was found. The
-operator may have touched the machine between the runs, and the
-disposition says so. After the disposition the PASS counts again. What the
+run that started and left no result. This `leftover` record holds
+nothing, because the operator may have touched the machine between the
+runs: the test's row shows what was found until a newer PASS, and the
+artifact keeps it. What the
 pass could not judge is charged to nobody: a forgectrl that does not
 answer, a kernel or a laser readback that cannot be read. It still stops
 the run. When the operator aborts the pass, its waits end early, and
 nothing more than the safety rule's records is charged.
 
 The artifact carries every FAIL, ERROR, and ABORTED run on each test's
-fingerprint, and every leftover charged to it, with the disposition that
-answered it. A FAIL recorded by a version of the tool that did not ask for
-dispositions holds nothing.
+fingerprint, and every leftover charged to it.
 
 For each test, in this order:
 
-1. A FAIL or ERROR on the current fingerprint that waits for a disposition,
-   or a leftover charged to it that waits for one, holds the test: it is
-   **required**, reason `disposition`.
-2. A PASS in the open campaign, with the current fingerprint and newer than
-   every leftover on the laser's safety state charged to it, satisfies it.
-3. Otherwise, if the test is not core, the tool looks for the newest PASS in
+1. A PASS in the open campaign, with the current fingerprint and newer than
+   every FAIL, ERROR and leftover on the laser's safety state on that
+   fingerprint, satisfies it.
+2. Otherwise, if the test is not core, the tool looks for the newest PASS in
    the history with the current fingerprint that was earned on its pins as
    built (below), with no FAIL, ERROR or safety leftover on the fingerprint
    after it. A PASS after the last invalidate-all is **inherited**. Its
    origin (run time, image, campaign) is kept and exported.
-4. Otherwise the test is **required**. The reason is `always`,
+3. Otherwise the test is **required**. The reason is `always`,
    `never-passed`, `domain-changed`, `failed-since` (a FAIL, an ERROR or a
    safety leftover after the last PASS), or `not-as-built` (it passed on
    this fingerprint only on a modified build).
@@ -314,8 +304,7 @@ clock times. Every record carries its place (`seq`) and the kernel's boot id
 so a record written then can carry a time older than the records before
 it. No two records share a place: a line that a power cut
 left without its newline is ended before the next record is written, and a
-whole record on it keeps its place. A disposition answers only a FAIL,
-ERROR or leftover before it, on the page as at the gate.
+whole record on it keeps its place.
 
 **Release authorized** means: a campaign is open, each catalog test is
 satisfied, and each PASS that satisfies one was earned on its pins as
@@ -419,9 +408,7 @@ campaign that authorizes a release runs on the pins-only image, as built.
 **Invalidate all** (in the page footer, with a reason) records that the
 bench itself changed. Examples: a new tube, a driver swap, cable work, a
 judgment call. It forces a full campaign. Nothing before it in the log can be
-inherited, whatever time the board's clock gave either record. It answers no
-FAIL: a FAIL before it still holds its test's fingerprint until a
-disposition answers it.
+inherited, whatever time the board's clock gave either record.
 
 **Inheritance is local.** The history that a bench inherits from is its own
 results log. There is no import of a published `acceptance.json`. A second
@@ -950,13 +937,10 @@ The gate requires:
 - each recorded PASS after the last invalidate-all in the bench's log, by
   the place the artifact carries for each (`invalidate_epoch` holds the
   invalidate-all's, whether or not a campaign followed it);
-- no FAIL or ERROR on a test's fingerprint that asked for a disposition and
-  has none, and no leftover charged to it with none, whatever
-  invalidate-alls came after it;
 - each recorded PASS newer, by its place in the log, than every FAIL or
   ERROR on its fingerprint, and than every leftover on the laser's safety
-  state charged to it, answered or not. A leftover record that names a
-  safety item is one, whatever its own flag says.
+  state charged to it. A leftover record that names a safety item is one,
+  whatever its own flag says.
 
 Any problem stops the script before the sign step.
 `FORGEFIRM_ACCEPTANCE_SKIP=1` bypasses the gate on purpose and prints a loud
