@@ -102,7 +102,8 @@ catalog publishes as `keys/forgefirm-ext.pub`, and forgefirm's
 `catalog-ci` and the catalog's own check compare the two files. The
 [signed index](#the-signed-index) has a key of its own, the OpenGlow index
 key (`/etc/forgefirm/keys/ext/forgefirm-index.pub`, published as
-`keys/forgefirm-index.pub`, which the catalog's check compares with the
+`keys/forgefirm-index.pub`, which forgefirm's `catalog-ci` and the
+catalog's own check compare with the
 image's): it signs no package, and the extension key signs no index, so
 the repositories that sign OpenGlow's packages never hold what signs the
 catalog.

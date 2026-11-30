@@ -103,8 +103,8 @@ These couplings cross the repositories:
   to either reaches them with the lock change that takes it, and a lock
   that names a layer without them fails them.
 - The `catalog-ci` workflow of `forgefirm` and the check of
-  `forgefirm-extensions-catalog` each compare the extension key and the
-  catalog's address with the other repository at the head of its default
+  `forgefirm-extensions-catalog` each compare the extension key, the index
+  key and the catalog's address with the other repository at the head of its default
   branch ([Continuous integration](testing.md#continuous-integration)). A
   change to either fails the CI of whichever is pushed first. Push the two
   together. The release's host-test gate does not require `catalog-ci`, so
@@ -395,8 +395,10 @@ The staging run's gates:
   authenticated `gh`.
 - **The source bundle.** Each recipe of the image whose license makes
   source necessary must have its source in the bundle (see below). The
-  deploy directory's `sources/` is emptied before the build, and only an
-  archive of the recipe's own version answers for it.
+  deploy directory's `sources/` is emptied before the build, with the
+  stamps and shared-state manifests that record its archives as deployed,
+  so the build deploys every archive again, and only an archive of the
+  recipe's own version answers for it.
 
 A problem in a gate stops the script, and leaves nothing staged. The sign
 step's own checks, the first four before it reads any key:
