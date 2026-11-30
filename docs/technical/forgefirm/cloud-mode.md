@@ -297,7 +297,10 @@ buffered at once, not how long a job may be (below).
   loop through the interlock latch, which the kernel sets when the loop
   opens and only a closed loop can clear; the client decides what motion and the job do, reacting on the switch
   edge (the switch thread wakes the run loop; the level read every 100 ms is
-  the backstop). The client takes no `EVIOCGRAB` on the switch device. The
+  the backstop). The level reads go through a descriptor of their own, never
+  the switch thread's, which keeps an edge that has not been read yet
+  ([Switches and button](forgectrl.md#switches-and-button)). The client
+  takes no `EVIOCGRAB` on the switch device. The
   device must name itself `switches` (`EVIOCGNAME`): one of another name, or
   one whose name cannot be read, is not read, and the lid reads open. The
   switch thread counts the lid and interlock openings, and only the job side

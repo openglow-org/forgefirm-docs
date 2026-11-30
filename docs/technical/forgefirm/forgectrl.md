@@ -837,7 +837,10 @@ and landlock keeps a service out of all of it but its own two directories.
 
 All switch inputs surface as **EV_SW events on `/dev/input/event0`**
 (gpio-keys, per the device tree). Current state is readable at any time via
-`EVIOCGSW`; edges arrive as input events. Bit set = switch active. Every
+`EVIOCGSW`; edges arrive as input events. Bit set = switch active. An
+`EVIOCGSW` read also drops the switch events still queued on the descriptor
+it is made on (the kernel's `evdev_handle_get_val`), so a reader that takes
+both the edges and the levels reads them through two descriptors. Every
 reader opens the device only when it reports the device tree's name for it,
 `switches`, as the [grblHAL driver](grblhal-driver.md) does: an input device
 of another name at that path is not read, and the switches read as
