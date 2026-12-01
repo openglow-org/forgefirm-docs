@@ -304,4 +304,5 @@ set and clear one of their own ([Setup](setup.md#the-laser-burns)).
 In GRBL mode the cut fan profile follows your sender's `M8`/`M9` (LightBurn's
 per-layer Air Assist), OR'd with the armed window: while the laser is armed the
 fans run the cut profile whatever the sender says
-([Cooling and fans](cooling-and-fans.md)).
+([Cooling and fans](cooling-and-fans.md)). The controller starts in `M9`, and a
+soft reset (`^X`) puts it back there: send `M8` again after one.
