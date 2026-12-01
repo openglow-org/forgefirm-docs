@@ -149,8 +149,13 @@ apply mechanism, and ForgeFIRM uses the same format and the same flow: a signed
 ## Facts about the factory firmware
 
 - There are no `/factory/imgN` mounts.
-- The generic `fw_env.config` points at the wrong device; the per-device
+- The generic `fw_env.config` points at the wrong device (`/dev/mmcblk1`,
+  which the factory kernel does not have); the per-device
   `fw_env_mmcblk2.config` is the correct one.
+- The factory `fw_setenv` (U-Boot's own tools, 2015.07) takes no `-c` with
+  `-s`: its script form always opens `/etc/fw_env.config`, so a script write
+  with the per-device configuration named fails and writes nothing. A
+  single-variable write honors `-c`.
 - There is no SSH; the factory firmware is reachable at the serial console
   only, where the login is `root` with no password.
 - The factory kernel cannot see the SD card.

@@ -70,7 +70,12 @@ is on [Acceptance](../../developers/acceptance.md).
    copy of it (rootfs slots; boot0 and boot1 before a recovery refresh).
 4. Env flips are atomic: one `fw_setenv -s` transaction setting all four of
    `mmcdev`, `mmchwpart`, `mmcpart`, `mmcroot`, read back. There is no
-   variable-by-variable fallback, in the installer or in `ffboot`.
+   variable-by-variable fallback, in the installer or in `ffboot`. The
+   factory `fw_setenv` reads no `-c` with `-s`
+   ([Boot and storage](../machine/boot-and-storage.md#facts-about-the-factory-firmware)),
+   so on the factory firmware both apply the script with the per-device
+   configuration bound over `/etc/fw_env.config` for that one call, and
+   unmount it after.
 5. The automatic path (the release updater) requires ForgeFIRM's
    signature. A manual upload may be unsigned, installed only with a
    press of the machine's button made for it.
