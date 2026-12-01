@@ -187,7 +187,7 @@ kernel's stop for a halt, a power-off or a reboot
 every rung of the recovery ladder, and it has never shortened the recovery: a logic reset alone
 does not clear the state, and only the rail-off duration matters. That fits a
 latched internal state nRESET does not reach. Recovery is a longer true
-power-off (ForgeFIRM ladders 5, 15 and 30 seconds) and, at worst, a full
+power-off (ForgeFIRM ladders 20, 25 and 30 seconds) and, at worst, a full
 machine power cycle.
 
 Three consequences follow, and all three shape how ForgeFIRM is built:

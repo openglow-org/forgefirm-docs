@@ -1657,7 +1657,7 @@ leaves the kernel is ended only by a restart of the
   back; a cable lives at the end of left travel; laser latched, no axis
   masked, the run-current step settled before sampling) and verifies it
   physically happened via the head accelerometer. A dead verdict runs a
-  rail-off recovery ladder (5, 15, 30 s; only a true power-off of a
+  rail-off recovery ladder (20, 25, 30 s; only a true power-off of a
   sufficient length recovers a wedged driver). If the ladder fails,
   controllers stay down and `/mode` reports `motion-fault` (retry via
   `POST /mode`, which the panel offers). Position counters advancing are never
