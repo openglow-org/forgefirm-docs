@@ -248,7 +248,8 @@ Every provider ends X's and Y's envelope at the same far edges:
 page's **Bed size** check measured, counted from the origin (so a changed
 manual home offset moves them by the same amount)
 ([Setup](../../usage/setup.md#bed-size)), and the axis travel (`$130`,
-`$131`) while they are unset. The driver reads them at every home, and holds
+`$131`, pinned to the board's: [The XY scale](grblhal-driver.md#the-xy-scale))
+while they are unset. The driver reads them at every home, and holds
 a value to 50 mm up to the travel plus 30 mm, with a log line; forgectrl
 refuses one outside 50 to 600 mm. The travel keeps a margin the factory took
 for its tolerances, which the check gives back: the operator jogs the head

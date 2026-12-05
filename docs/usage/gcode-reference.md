@@ -7,7 +7,8 @@ title: G-code reference
 This page lists every G-code, M-code, `$` command, `$` setting, and realtime
 byte that the controller takes in GRBL mode, and what each one does on this
 machine. The controller refuses a code that is not listed here with
-`error:20`.
+`error:20`, or with `error:23` when it is a listed code with a decimal it
+does not have (`G80.5`, `G81.1`).
 
 Some codes are taken only so that the headers of common programs run. They
 change nothing on this machine, and the tables mark them **No effect here**.
@@ -36,7 +37,7 @@ sender's Reset button).
 | `G92` offset | `G92` | kept | kept | kept | kept (stored, `$384`) |
 | Tool length offset | `G43.1` | kept | kept: `$G` then shows `G49`, and the offset still applies | kept | cleared |
 | Scaling | `G51` | kept | cleared | kept | cleared |
-| Feed, rapid and power overrides | the override bytes | kept (`$60`) | back to 100% | kept | back to 100% |
+| Feed, rapid and power overrides | the override bytes | back to 100% | back to 100% | kept | back to 100% |
 | Block delete, single block, optional stop | `$B`, `$S`, `$O` | kept | off | kept | off |
 | Check mode | `$C` | kept | off | kept | off |
 | Laser | `M3`, `M4`, `M5` | off | off | off: the armed window closes | off |
@@ -69,11 +70,10 @@ focus after another sender's job, send `^X` and check `$#` and `$G`.
 | `G53` | With `G0` or `G1`: this line in machine coordinates. |
 | `G54`, `G55`, `G56`, `G57`, `G58`, `G59`, `G59.1`, `G59.2`, `G59.3` | Selects a work offset. |
 | `G61` | Exact path mode. **No effect here**: it is the only mode. |
-| `G65` | Built-in macro P. `P1 Q<n>` reads setting n; with an S word the write is refused ([A G-code line writes no setting](../technical/forgefirm/grblhal-driver.md#the-xy-scale)). `P2` reads a tool offset: `error:38`, there is no tool table. `P3 I<n>` reads numbered parameter n, or with Q writes it (in memory only, `#1`-`#5060`). `P4` reads the machine state. `P5` selects a probe: no effect, there is none. `P6` skips the next laser on or off delay (`$394`, `$539`). |
+| `G65` | Built-in macro P. `P1 Q<n>` reads setting n; with an S word the write is refused ([A G-code line writes no setting](../technical/forgefirm/grblhal-driver.md#the-xy-scale)). `P2` reads a tool offset: `error:38`, there is no tool table. `P3 I<n>` reads numbered parameter n, or with Q writes it (in memory only, `#1`-`#5060`). `P4` reads the machine state. `P5` selects a probe: no effect, there is none. `P6` skips the next laser on or off delay: **no effect here**, there is none (`$394`, `$539`). |
 | `G66`, `G66.1`, `G67` | Modal macro calls: `G66` calls macro P after each `G0` or `G1` move, `G66.1` makes every line that follows a call (a line with other words answers `error:36` and ends it), `G67` ends them. Only the `G65` built-ins exist. |
 | `G73`, `G81`, `G82`, `G83`, `G85`, `G86`, `G89` | Drilling cycles: in `G17` the lens moves to Z and back to R. They never fire and have no use on a laser ([Laser control](../technical/forgefirm/grblhal-driver.md#laser-control)). |
 | `G80` | Cancels the motion mode. |
-| `G80.1`, `G80.2`, `G80.3`, `G80.4`, `G80.5`, `G80.6`, `G80.7`, `G80.8`, `G80.9` | Not codes: the parser takes each one as a malformed `G80`. After one, a line with axis words answers `ok` and moves nothing, but the controller counts the position as reached, so the moves after it start from the wrong place. Do not use them. |
 | `G90`, `G91` | Absolute, incremental distances. |
 | `G91.1` | Arc centers incremental. **No effect here**: they always are. |
 | `G92` | Sets the position so that the current point reads the values given. Stored: it survives a restart (`$384`) ([Homing, and running unhomed](grbl-mode.md#homing-and-running-unhomed)). |
@@ -161,7 +161,7 @@ settings itself:
 | `$3` | 0 | Direction invert. **No effect here**. |
 | `$4` | 7 | Stepper enable invert. **No effect here**. |
 | `$5` | 0 | Limit input invert. **No effect here**: no limit inputs. |
-| `$9` | 1 | Laser output options. Leave it at 1. Without bit 0, the laser fires nothing after the next controller restart. |
+| `$9` | 1 | Laser output options. Bit 0, the laser output, is set by the machine. The other bits: **no effect here**. |
 | `$10` | 511 | Which fields a status report carries. |
 | `$11` | 0.010 | Junction deviation: how fast the head takes corners. Larger is faster; too large can lose steps. |
 | `$12` | 0.002 | Arc tolerance (mm): how closely arcs are cut into lines. |
@@ -198,7 +198,7 @@ settings itself:
 | `$57` | 100.0 | Parking pull-out rate. **No effect here**. |
 | `$58` | -5.0 | Parking target. **No effect here**. |
 | `$59` | 500.0 | Parking rate. **No effect here**. |
-| `$60` | 2 | What `M2` and `M30` reset. Bit 1 (on): back to `G54`. Bit 0 (off): the overrides back to 100%. At the default the overrides carry into the next job; 3 resets both. |
+| `$60` | 3 | What `M2` and `M30` reset. Bit 0, the overrides back to 100%, is set by the machine. Bit 1: back to `G54`. |
 | `$61` | 0 | Lid options. Bit 0: `$X` clears an alarm with the lid open. Bit 1: the cut airflow stays on while the lid holds a job. |
 | `$62` | 0 | Sleep. At 1, `$SLP` works, and the controller sleeps by itself after 5 minutes idle with the laser or airflow on, ending a held job. |
 | `$63` | 3 | Feed hold actions. Set by the machine. |
@@ -212,8 +212,8 @@ settings itself:
 | `$120` | 700 | X acceleration (mm/s²). Bounded: 350 at least. |
 | `$121` | 590 | Y acceleration. Bounded: 295 at least. |
 | `$122` | 50 | Z acceleration. Bounded: 25 at least. |
-| `$130` | 495 | X travel (mm): the bed's far edge at the next home while `envelope_x_mm` is unset ([Setup](setup.md#bed-size)). A changed value drops the X limit until the next home. Nothing holds it to the machine: never set it past the real travel. |
-| `$131` | 279 | Y travel, as `$130` for Y (`envelope_y_mm`). |
+| `$130` | 495 | X travel (mm): the bed's far edge while the bed is not measured ([Setup](setup.md#bed-size)). Set by the machine. |
+| `$131` | 279 | Y travel (mm), as `$130` for Y. Set by the machine. |
 | `$132` | 12.32 | Z travel. **No effect here**: the lens's range is measured. |
 | `$341` | 4 | Tool change mode. Set by the machine. |
 | `$342` | 30.0 | Tool change probing distance. **No effect here**. |
@@ -224,12 +224,12 @@ settings itself:
 | `$384` | 0 | At 1, a `G92` offset is not stored and a restart clears it. |
 | `$392` | 4.0 | Laser on-delay after the lid. **No effect here**. |
 | `$393` | 1.0 | Airflow delay (seconds) when a job the lid held resumes with `M8` on. |
-| `$394` | 0.0 | Wait (seconds) after a laser-on. Leave it at 0: the wait counts toward the disarm grace, and a wait that runs it out closes the armed window, so the rest of the job runs without the laser. |
+| `$394` | 0.0 | Wait (seconds) after a laser-on. Set by the machine. |
 | `$398` | 100 | Planner blocks. Takes effect at the next controller restart. |
 | `$481` | 0 | Status reports every this many milliseconds, unasked. Takes effect at the next controller restart. |
 | `$485` | 0 | At 1, the tool number survives a restart. |
 | `$486` | 0 | Locks `G59.1`-`G59.3` against `G10` writes. |
-| `$539` | 0.0 | Wait (seconds) after a laser-off. Leave it at 0: a long wait closes the armed window, and the next laser-on asks for the button mid-job. |
+| `$539` | 0.0 | Wait (seconds) after a laser-off. Set by the machine. |
 | `$673` | 0.0 | Airflow on-delay. Set by the machine. |
 | `$676` | 15 | What a soft reset clears: bit 1, the work offset in use and the tool length offset mode; bits 2 and 3, the rapid and feed overrides. |
 | `$680` | 0 | Delay (ms) before a move after the motors idle. |

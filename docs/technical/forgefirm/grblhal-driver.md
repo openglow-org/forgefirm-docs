@@ -94,11 +94,17 @@ lowers the tick with `GFSINK_RATE`. These are pinned the same way:
 | `$22` | the homing cycle's bits off (enable, single-axis commands, homing at start, set origin, manual, override locks); the word's other bits stay the sender's | the core's cycle drives an axis one and a half times its travel toward a switch the machine does not have, so it never runs ([Homing](homing.md#the-homing-methods) says what `$H` and the axis forms answer) |
 | `$341` | 4 (ignore `M6`) | a laser has no tool to change. Under the default mode (0) an `M6` parks the job in Tool Change with the laser state on. Tool Change is not a hold, so the core leaves the laser state on there and the sender's cycle start resumes the job, and a lit job's armed window would stay open for as long as it sat parked. Modes 1 to 3 run the core's tool change, which turns the laser off and moves the lens to its home position. `M6` is accepted, and its tool number is taken at once |
 | `$673` | 0 (no coolant on-delay) | `M8` and `M9` drive the fan profile here ([The cooling engine](cooling-engine.md#what-the-fans-do-and-when)), so a delay serves nothing. A hold's resume would wait it out in the hold, after the laser is restored and before the cycle starts, and a grace that ran out in that wait would close the window under the resume, which would then run on dark |
+| `$394`, `$539` | 0 (no laser on or off delay) | in laser mode an `M3`, `M4` or `M5` that changes the laser's state drains the planner and waits the delay at rest, where the armed window's grace runs down ([The armed window](#the-armed-window)). A wait that runs the grace out closes the window, and after an `M3` the job runs on dark with no alarm |
+| `$60` | bit 0 on (the overrides back to 100 % at `M2` and `M30`); bit 1 (back to `G54`) stays the sender's | a power override raised in one job would otherwise light the next one at that level |
+| `$9` | bit 0 on (the laser output enabled); the other bits do nothing here | with bit 0 clear, a restarted controller fires nothing on any lit move |
+| `$130`, `$131` | the board's travel, 495 and 279 mm | nothing else holds them to the machine, and they set the far edges where the bed is not measured ([Homing](homing.md#the-far-edges)). The core drops an axis's homed bit, and with it the bed limit, when its travel changes, so a write of another value is answered before the core stores it |
 | `$44`-`$46` | the core's defaults (`$44=4`, `$45=3`, `$46=0`) | the core keeps an axis homed only while a homing cycle names it, so a typed `$44` would drop the Z homed bit that the lens hold rests on; the driver's `$H` never runs them ([Homing handover](#homing-handover)) |
 
 A `$` write to a setting in this table answers `ok` and is put back, and the
 sender reads a line that names the setting first, for example
-`[MSG:Warning: $32 is set by the machine here: the write did not take]`. `$35` is
+`[MSG:Warning: $32 is set by the machine here: the write did not take]`. A
+write of `$130` or `$131` is answered the same way before the core stores
+it, so the axis keeps its homed bit. `$35` is
 loaded at every arm (and by `M102`), not on a write: a `$35` a sender types
 reads back in `$$` until then ([Laser control](#laser-control)).
 
@@ -612,8 +618,9 @@ It closes, relocking the latch, when any of these happens:
   pinned to 0). A program's own pause is such a hold: `M0` and `M60` pause
   as a feed hold does, and `M1` does only while optional stop is on, which
   `$O` toggles and which is off when the controller starts; a cycle start
-  resumes. `$60` stays the sender's: a bit field of what a program end
-  (`M2`, `M30`) puts back, bit 0 the overrides and bit 1 `G54`.
+  resumes. A program end (`M2`, `M30`) puts the overrides back to 100 %
+  (`$60` bit 0 is pinned, [The XY scale](#the-xy-scale)); bit 1, `G54`
+  at a program end, stays the sender's.
   Only a cycle, or a laser the core left on in a job parked in Door, keeps
   the window open, and only while the cooling verdict allows fire. While
   the verdict blocks fire the grace counts whatever the machine does: a
