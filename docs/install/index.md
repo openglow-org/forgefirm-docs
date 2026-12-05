@@ -65,9 +65,11 @@ their build rather than this one: get it from the source
   offer SSH and does not support installing firmware that is not signed by 
   Glowforge, so the install runs at the console (login `root`, no password).
 - About 300 MB free on `/data` (a factory machine has far more).
-- Internet access on the machine for the standard flow. For an offline
-  install, place a `forgefirm.fw` on `/data` beforehand and pass its path to
-  the installer.
+- Internet access on the machine for the standard flow: a WiFi network it
+  can join. It joins from the console, with no Glowforge account
+  ([Connect the machine to WiFi](install.md#connect-the-machine-to-wifi)).
+  For an offline install, place a `forgefirm.fw` on `/data` beforehand and
+  pass its path to the installer.
 - A ForgeFIRM release that ships the `forgefirm.fw` asset (0.0.1 or
   later; every 0.0.x release is a beta).
 

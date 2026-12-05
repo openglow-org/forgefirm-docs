@@ -26,6 +26,41 @@ need, and [Regulatory and legal](index.md#regulatory-and-legal) before you begin
     overtraveling in every direction, which protects the head and the head
     cable. They do not get in the way in cloud mode, so you can leave them on.
 
+## Connect the machine to WiFi
+
+The installer downloads from GitHub, so the machine needs a WiFi network
+that reaches the internet. A machine set up with the Glowforge app is
+already on one. To check, run this at the factory console
+([Serial access](serial-access/index.md); login `root`, no password):
+
+```sh
+ip -4 addr show wlan0_sta
+```
+
+A line that starts with `inet` shows the machine's address on your network:
+go on to [Run the installer](#run-the-installer). With no such line, join a
+network with the factory firmware's own WiFi tool. It needs no Glowforge
+account. Put your network's name and passphrase in single quotes:
+
+```sh
+PYTHONPATH=/glowforge/python python -m glowforge.devicesetup.wifi_creds 'Network name' 'passphrase'
+```
+
+Then run `ip -4 addr show wlan0_sta` again. If no `inet` line appears,
+check the name and the passphrase and run the tool again.
+
+- The machine joins a 2.4 GHz network secured with WPA2 or WPA, or an open
+  network: for an open network, leave out the passphrase.
+- With no WiFi network nearby, a phone's hotspot works. Set it to 2.4 GHz
+  (on an iPhone, turn on Maximize Compatibility).
+- A single quote inside the name or the passphrase is typed as `'\''`.
+- The machine keeps the network after a restart.
+- The machine sets its clock once it reaches the internet, within seconds
+  on the bench reference.
+- On a machine that had no network, the factory firmware's own setup
+  network (named `Glowforge` and the machine's name) can stay on while you
+  install. Leave it.
+
 ## Run the installer
 
 Log in at the factory console ([Serial access](serial-access/index.md); login
