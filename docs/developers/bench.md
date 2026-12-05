@@ -178,6 +178,14 @@ folders, read-only.
   sudo dd if=forgefirm-image-dev-glowforge.rootfs.ext4 of=/dev/sdX1 bs=1M
   ```
 
+- **Select the card** with the panel's boot selector or `ffboot -s`
+  ([Recovery](../install/recovery.md#ffboot)). From the factory firmware
+  or the factory recovery mode, use `sh /data/ffboot -s -f`: the factory
+  kernel does not see the card, and the recovery kernel sees it but cannot
+  mount its root filesystem, so the check of the card fails there. The
+  machine boots a card with no check of its own: check the image before
+  you write it ([below](#check-a-downloaded-image)).
+
 `forgefirm-dev.fw`, the same dev image for an eMMC slot, keeps the eMMC's
 `/data`, as the release image does. So does a card written with the release
 image's card image, which has no data partition, and a release root
@@ -187,8 +195,32 @@ as `mountall` made it.
 
 `forgefirm-dev.fw` is signed with the dev key. Each release carries the dev
 key's public half as `forgefirm-dev.pub`, and the release's signed checksums
-cover all three dev assets
-([Recovery](../install/recovery.md#check-a-downloaded-image)).
+cover all three dev assets ([below](#check-a-downloaded-image)).
+
+### Check a downloaded image
+
+A machine verifies `forgefirm.fw` before it applies it, but nothing checks
+an SD card image: the factory boot loader boots what the card holds. Each
+release carries `sha256sums.txt`, which lists every asset with its SHA-256,
+and `sha256sums.txt.sig`, the signature of that list with the release's sums
+key. The key's public half is the `forgefirm-sums` line of
+`releases/allowed_signers` in the
+[`forgefirm` repository](https://github.com/openglow-org/forgefirm/blob/master/releases/allowed_signers).
+Put `sha256sums.txt`, `sha256sums.txt.sig`, `allowed_signers`, and the
+image in one directory, and run:
+
+```sh
+ssh-keygen -Y verify -f allowed_signers -I forgefirm-sums -n forgefirm-sums     -s sha256sums.txt.sig < sha256sums.txt
+sha256sum --ignore-missing -c sha256sums.txt
+```
+
+The first command prints `Good "forgefirm-sums" signature` when the list is
+the one the sums key signed; the second prints `OK` beside each file of the
+list that is in the directory. `ssh-keygen` comes with OpenSSH on Linux,
+macOS, and Windows. Write the image only when both pass. The same list
+checks `forgefirm-dev.fw` and the dev SD card image, and `forgefirm-dev.pub`,
+the dev key's public half, which checks the dev archive's signature
+(`fwup -V -p forgefirm-dev.pub -i forgefirm-dev.fw`).
 
 ## Bench hygiene
 

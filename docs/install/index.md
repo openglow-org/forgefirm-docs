@@ -30,7 +30,7 @@ to update, and how to recover. Read [Safety](../safety/index.md) first, and
 | [Install](install.md) | The one-stage installer, run at the factory console, and the first boot. |
 | [Back to the factory firmware](factory-restore.md) | The factory archive, and how to restore the factory firmware from it. |
 | [Updating](updating.md) | Signed `.fw` releases and the update manager in the control panel. |
-| [Recovery](recovery.md) | The recovery ladder and the factory recovery mode. |
+| [Recovery](recovery.md) | What to do when the machine does not start ForgeFIRM, and the factory recovery mode. |
 | [Legacy migration](legacy-migration.md) | Upgrading from a legacy dual-partition install. |
 
 ## Regulatory and legal

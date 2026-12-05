@@ -22,9 +22,9 @@ asks.
 
 ## Restore from the factory recovery mode
 
-If ForgeFIRM does not boot, the factory recovery mode can install a
-Glowforge `.fw` archive: hold the button at power-on and use the recovery
-page ([Recovery](recovery.md#the-factory-recovery-mode)).
+If ForgeFIRM does not start, write the factory firmware from the archive
+at the factory recovery mode's console
+([Recovery](recovery.md#write-the-factory-firmware-from-the-archive)).
 
 ## What happens next
 

@@ -452,7 +452,7 @@ forgefirm-dev.pub
 
 `sha256sums.txt.sig` is the sums key's signature of `sha256sums.txt`, which
 a person checks before writing an SD card image
-([Recovery](../install/recovery.md#check-a-downloaded-image)). The last
+([The bench](bench.md#check-a-downloaded-image)). The last
 three are the dev image of the release, the archive for a slot and the image
 for an SD card, and the dev key's public half, which checks the dev
 archive's signature. The SD card image carries a data partition of the

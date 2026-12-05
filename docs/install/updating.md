@@ -45,7 +45,7 @@ updater, requires ForgeFIRM's signature.
 Development archives (`forgefirm-dev.fw`) are signed with a separate dev
 key, never left unsigned; each release carries the dev key's public half as
 `forgefirm-dev.pub`, under the release's signed checksums
-([Recovery](recovery.md#check-a-downloaded-image)). A machine trusts the release key only, so it takes
+([The bench](../developers/bench.md#check-a-downloaded-image)). A machine trusts the release key only, so it takes
 a dev-signed archive as unsigned: the automatic paths refuse it, and a manual
 upload asks "The archive is not signed with the release key. Install it
 anyway?" and installs it only when you press the physical button once

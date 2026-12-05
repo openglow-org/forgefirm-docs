@@ -646,7 +646,7 @@ The boot arguments U-Boot sets (`uEnv.txt`) carry `loglevel=5` and no
 `quiet`. The console prints the kernel's warnings, errors, oopses and
 panics, and every line the init scripts and the login write; the kernel's
 notice and info lines go to the kernel log only (`dmesg` keeps every
-level). On the serial console, where the recovery ladder ends, a boot that
+level). On the serial console, a boot that
 stops in the init scripts still shows where, and so does a kernel stop
 with a warning or a panic. A kernel stop with neither does not: "Waiting
 for root device" and "Run /sbin/init as init process" are info lines, so

@@ -457,9 +457,10 @@ The operator's view is on [Updating](../../install/updating.md).
 
 ## Recovery
 
-The recovery ladder is: the previous slot, then the factory button-hold
-recovery, then an SD card, then the serial console
-([Recovery](../../install/recovery.md)). The factory recovery userspace in
+Recovery runs from what the machine holds: the previous slot, selected
+with the panel's boot selector or from the factory recovery mode's console
+with `/data/ffboot`, and the factory archive on `/data`, written into a
+slot from that console ([Recovery](../../install/recovery.md)). The factory recovery userspace in
 boot0 is what the button-hold path runs
 ([Boot and storage](../machine/boot-and-storage.md)).
 
@@ -527,8 +528,9 @@ slot scheme.
   machine has and takes the button-held path. Custody optimizes
   against compromise over loss: loss means users re-run a fresh installer;
   compromise means attacker-signed firmware on fielded machines.
-- U-Boot bootcount and auto-revert are out of scope; the recovery ladder
-  covers bad flips.
+- U-Boot bootcount and auto-revert are out of scope; a bad flip is undone
+  from the factory recovery mode's console
+  ([Recovery](../../install/recovery.md#start-the-other-slot)).
 
 ## Open items
 
