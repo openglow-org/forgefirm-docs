@@ -105,7 +105,9 @@ The release image installs, on top of the BSP base:
 - `v4l-utils`: `v4l2-ctl` for the imx-media pipeline (`media-ctl` is a
   package of its own, which forgectrl pulls in).
 - `fwup`: applies signed `.fw` archives to the inactive rootfs slot.
-- `ffboot`: boot-slot inventory and switching (also ships `fw_env.config`).
+- `ffboot`: boot-slot inventory and switching (also ships `fw_env.config`
+  and the boot step `ffboot-sync`,
+  [Install and update](install-and-update.md#slot-agnostic-images-and-ffboot)).
 - `slotmigrate`: the boot-time reclaim of the legacy p4 layout.
 - `forgefirm-logging`: renders the per-logger rsyslog rules from the
   settings before rsyslog starts, and drives size-capped rotation.

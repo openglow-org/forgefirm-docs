@@ -132,9 +132,18 @@ the machine, has its own probe that reads the same files the same way. A
 switch takes the update lock without waiting (an update holding it refuses
 the switch), and refuses a slot marked incomplete whatever `-f` says; `-f`
 skips only the content probe. Without `-n` a switch reboots at once.
-`ffboot`'s host test is `forgetest/tests/test_ffboot.py` (the `forgefirm`
-repository). `ffboot` also ships `fw_env.config`. The operator's use of it
-is on [Recovery](../../install/recovery.md#ffboot).
+`ffboot` also ships `fw_env.config` and the boot step `ffboot-sync`, which
+keeps `/data/ffboot`, the copy the factory firmware's console runs, the same
+as the running slot's `/usr/sbin/ffboot`. It runs in rcS at S05, after
+`mountall` has mounted `/data`, and acts only on a boot from an eMMC slot: a
+card boot leaves the eMMC's copy as it is. A copy that differs is replaced
+by writing the new one beside it, syncing, and renaming it over the old, so
+a power loss leaves one whole copy or the other. Every update therefore
+reaches `/data/ffboot` at the first boot of the slot it wrote, whichever
+route wrote it. `ffboot`'s and `ffboot-sync`'s host test is
+`forgetest/tests/test_ffboot.py` (the `forgefirm` repository). The
+operator's use of `ffboot` is on
+[Recovery](../../install/recovery.md#ffboot).
 
 ## The slot installer
 
