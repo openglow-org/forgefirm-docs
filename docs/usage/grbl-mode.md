@@ -14,7 +14,8 @@ what pausing, stopping, the lid, and the button do.
     before you run a job.
 
 GRBL mode is the default mode and the one to use for your own designs
-([Modes](modes.md)). How the controller turns G-code into the pulse stream, and
+([Modes](modes.md)). Every code and setting the controller takes is listed in
+the [G-code reference](gcode-reference.md). How the controller turns G-code into the pulse stream, and
 the state machine behind the behavior on this page, are in
 [The grblHAL driver](../technical/forgefirm/grblhal-driver.md).
 
@@ -79,9 +80,10 @@ for example `$J=G91X40F1200`.
   and [Settings](settings.md) lists the laser keys.
 - `$35`, the power floor, is derived from the `laser_floor_density` setting
   at every job. Do not type it; the controller overwrites it.
-- A change to a spindle `$` setting takes effect when the controller restarts
-  (a mode switch away and back, or a reboot). `$$` reports the new value at
-  once, but the mapping in force stays the one loaded at start.
+- A change to a laser power setting (`$30`, `$31`, `$33`, `$35`, `$36`) takes
+  effect at the next button press, or at `M102`. `$$` reports the new value at
+  once, but the mapping in force stays the one loaded at the last press. While
+  the armed window is open the controller refuses these writes with `error:8`.
 
 Fire only ever rides motion segments of laser blocks. Rapids (`G0`, and the
 moves of `G28` and `G30`), canned drilling cycles (the ones the controller

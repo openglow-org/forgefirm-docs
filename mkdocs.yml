@@ -100,6 +100,7 @@ extra:
   sources:
     kernel-module-glowforge: de2160e7d4a1ab37d3499233cae9435ef195de68
     forgectrl: 6c3b7e3cade0b282822b88763b036f9e29440af3
+    grblHAL-glowforge: 5e71e2fb0c9278b2440e8770e1c81f594a82bd37
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/openglow-org/forgefirm
@@ -146,6 +147,7 @@ nav:
       - Modes: usage/modes.md
       - GRBL mode: usage/grbl-mode.md
       - LightBurn: usage/lightburn.md
+      - G-code reference: usage/gcode-reference.md
       - Cloud mode: usage/cloud-mode.md
       - Glowforge speed units: usage/speed-units.md
       - Homing: usage/homing.md

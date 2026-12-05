@@ -10,7 +10,14 @@ if the site does not document one:
 
 - **sysfs attributes** of ``glowforge.ko``, from the UAPI header;
 - **HTTP routes** of ``forgectrl``, from its route table;
-- **machine settings keys**, from the validated-key table.
+- **machine settings keys**, from the validated-key table;
+- **GRBL codes**: every G-code, M-code, ``$`` command, ``$`` setting and
+  realtime byte in ``grblHAL-glowforge``'s ``tests/codes.json``, the
+  inventory its CI holds to the controller. These must be named on the G-code
+  reference page itself, each in backticks (a code followed by a space and its
+  words counts), not merely somewhere on the site. A ``$`` command the
+  controller answers ``error:3`` bare (a form that needs ``=``, or one this
+  build leaves out) is not required.
 
 Prints one line per finding as ``KIND: name (source)`` and exits 1 if there
 were any.
@@ -31,6 +38,7 @@ Bump the declared revisions alongside the recipe pins.
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import shutil
 import subprocess
@@ -47,7 +55,11 @@ GITHUB_ORG = "https://github.com/openglow-org"
 SOURCES = {
     "kernel-module-glowforge": ["src/uapi/glowforge.h"],
     "forgectrl": ["src/main.c"],
+    "grblHAL-glowforge": ["tests/codes.json"],
 }
+
+# The page that must name every GRBL code.
+CODES_PAGE = DOCS / "usage" / "gcode-reference.md"
 
 # Attributes that exist in the header but are not a sysfs interface.
 ATTR_SKIP = {
@@ -199,6 +211,25 @@ def settings_keys(main_c: str) -> set[str]:
 LOG_KEY = re.compile(r"log_([a-z0-9]+)_(disk|remote)")
 
 
+def grbl_codes(codes_json: str) -> set[str]:
+    """Every code of the controller's inventory the reference must name."""
+    try:
+        inv = json.loads(codes_json)
+    except ValueError as e:
+        fail(f"grblHAL-glowforge tests/codes.json does not parse: {e}")
+    names = set(inv.get("g", [])) | set(inv.get("m", []))
+    names |= {c for c, answer in inv.get("dollar", {}).items() if answer != "error:3"}
+    names |= {"$" + n for n in inv.get("settings", {})}
+    names |= set(inv.get("realtime", {})) | set(inv.get("realtime_dropped", {}))
+    return names
+
+
+def names_code(name: str, page: str) -> bool:
+    """A code is named on the reference page in backticks, alone or followed
+    by a space and its words (`G10 L2` names G10, `G80` does not name G80.1)."""
+    return re.search("`" + re.escape(name) + "[` ]", page) is not None
+
+
 # --------------------------------------------------------------------------
 # The site side
 
@@ -262,11 +293,13 @@ def main() -> int:
 
     header = src["kernel-module-glowforge"]["src/uapi/glowforge.h"]
     main_c = src["forgectrl"]["src/main.c"]
+    codes = grbl_codes(src["grblHAL-glowforge"]["tests/codes.json"])
 
     interfaces = [
         ("sysfs attribute", sorted(sysfs_attributes(header)), "kernel-module-glowforge"),
         ("HTTP route", sorted(http_routes(main_c)), "forgectrl"),
         ("settings key", sorted(settings_keys(main_c)), "forgectrl"),
+        ("GRBL code", sorted(codes), "grblHAL-glowforge"),
     ]
 
     for kind, names, repo in interfaces:
@@ -277,11 +310,12 @@ def main() -> int:
             )
 
     text = site_text()
+    page = CODES_PAGE.read_text(encoding="utf-8") if CODES_PAGE.is_file() else ""
     findings = [
         f"{kind}: {name} ({repo})"
         for kind, names, repo in interfaces
         for name in names
-        if not documented(name, text, kind)
+        if not (names_code(name, page) if kind == "GRBL code" else documented(name, text, kind))
     ]
 
     total = sum(len(n) for _, n, _ in interfaces)
