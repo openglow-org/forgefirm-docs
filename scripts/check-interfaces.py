@@ -13,11 +13,14 @@ if the site does not document one:
 - **machine settings keys**, from the validated-key table;
 - **GRBL codes**: every G-code, M-code, ``$`` command, ``$`` setting and
   realtime byte in ``grblHAL-glowforge``'s ``tests/codes.json``, the
-  inventory its CI holds to the controller. These must be named on the G-code
-  reference page itself, each in backticks (a code followed by a space and its
-  words counts), not merely somewhere on the site. A ``$`` command the
+  inventory its CI holds to the controller. Each must have a row on the G-code
+  reference page, in its own section's table: the code in backticks in the
+  row's first cell (a code followed by a space and its words counts, and in
+  the realtime table only the ``0x`` form counts). A ``$`` command the
   controller answers ``error:3`` bare (a form that needs ``=``, or one this
-  build leaves out) is not required.
+  build leaves out) is not required. The other way, a row may name only a
+  code the inventory holds, unless the row says the code is refused, and a
+  setting's Default cell must be the value the controller reports.
 
 Prints one line per finding as ``KIND: name (source)`` and exits 1 if there
 were any.
@@ -211,23 +214,98 @@ def settings_keys(main_c: str) -> set[str]:
 LOG_KEY = re.compile(r"log_([a-z0-9]+)_(disk|remote)")
 
 
-def grbl_codes(codes_json: str) -> set[str]:
-    """Every code of the controller's inventory the reference must name."""
+def read_inventory(codes_json: str) -> dict:
     try:
-        inv = json.loads(codes_json)
+        return json.loads(codes_json)
     except ValueError as e:
         fail(f"grblHAL-glowforge tests/codes.json does not parse: {e}")
+
+
+def grbl_codes(inv: dict) -> set[str]:
+    """Every code of the controller's inventory the reference must name."""
     names = set(inv.get("g", [])) | set(inv.get("m", []))
     names |= {c for c, answer in inv.get("dollar", {}).items() if answer != "error:3"}
     names |= {"$" + n for n in inv.get("settings", {})}
-    names |= set(inv.get("realtime", {})) | set(inv.get("realtime_dropped", {}))
+    names |= set(inv.get("realtime", {}))
     return names
 
 
-def names_code(name: str, page: str) -> bool:
-    """A code is named on the reference page in backticks, alone or followed
-    by a space and its words (`G10 L2` names G10, `G80` does not name G80.1)."""
-    return re.search("`" + re.escape(name) + "[` ]", page) is not None
+# The reference page's sections that list codes, by heading.
+CODE_SECTIONS = {
+    "G-codes": "g",
+    "M-codes": "m",
+    "`$` commands": "dollar",
+    "Settings": "settings",
+    "Realtime bytes": "realtime",
+}
+
+
+def code_section(code: str) -> str:
+    """The section whose table must hold a code's row."""
+    if code.startswith("0x"):
+        return "realtime"
+    if re.fullmatch(r"\$\d+", code):
+        return "settings"
+    if code.startswith("$"):
+        return "dollar"
+    return "g" if code.startswith("G") else "m"
+
+
+def page_rows(page: str) -> list[tuple[str, list[str], list[str]]]:
+    """(section, the codes in the first cell, the cells) for every table row
+    of the page's code sections. A code is the first word of a backticked
+    token (`G10 L2` is G10); in the realtime table only the 0x form counts
+    (`^X` is its name)."""
+    rows, section = [], None
+    for line in page.splitlines():
+        if line.startswith("## "):
+            section = CODE_SECTIONS.get(line[3:].strip())
+            continue
+        if section and line.startswith("|"):
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            toks = [t.split()[0] for t in re.findall(r"`([^`]+)`", cells[0]) if t.split()]
+            if section == "realtime":
+                toks = [t for t in toks if t.startswith("0x")]
+            if toks:
+                rows.append((section, toks, cells))
+    return rows
+
+
+def same_value(page: str, inv: str) -> bool:
+    try:
+        a, b = float(page), float(inv)
+    except ValueError:
+        return page == inv
+    return abs(a - b) <= 0.0005 * max(1.0, abs(b))
+
+
+def grbl_findings(inv: dict, page: str) -> list[str]:
+    """The reference page against the inventory: a code with no row, a row
+    for a code the controller does not take, a default that differs."""
+    held = set(inv.get("g", [])) | set(inv.get("m", [])) | set(inv.get("dollar", {}))
+    held |= {"$" + n for n in inv.get("settings", {})} | set(inv.get("realtime", {}))
+    rows = page_rows(page)
+    named = {(sec, t) for sec, toks, _ in rows for t in toks}
+    out = [
+        f"GRBL code: {c} (grblHAL-glowforge): no row on the G-code reference"
+        for c in sorted(grbl_codes(inv))
+        if (code_section(c), c) not in named
+    ]
+    for sec, toks, cells in rows:
+        words = " ".join(cells[1:])
+        out += [
+            f"GRBL row: {t} (grblHAL-glowforge): the controller does not take it"
+            for t in toks
+            if t not in held and "refused" not in words
+        ]
+        if sec == "settings" and len(cells) > 1:
+            want = inv.get("settings", {}).get(toks[0][1:])
+            if want is not None and not same_value(cells[1], want):
+                out.append(
+                    f"GRBL default: {toks[0]} (grblHAL-glowforge): the page {cells[1]}, "
+                    f"the controller {want}"
+                )
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -293,7 +371,8 @@ def main() -> int:
 
     header = src["kernel-module-glowforge"]["src/uapi/glowforge.h"]
     main_c = src["forgectrl"]["src/main.c"]
-    codes = grbl_codes(src["grblHAL-glowforge"]["tests/codes.json"])
+    inv = read_inventory(src["grblHAL-glowforge"]["tests/codes.json"])
+    codes = grbl_codes(inv)
 
     interfaces = [
         ("sysfs attribute", sorted(sysfs_attributes(header)), "kernel-module-glowforge"),
@@ -314,9 +393,11 @@ def main() -> int:
     findings = [
         f"{kind}: {name} ({repo})"
         for kind, names, repo in interfaces
+        if kind != "GRBL code"
         for name in names
-        if not (names_code(name, page) if kind == "GRBL code" else documented(name, text, kind))
+        if not documented(name, text, kind)
     ]
+    findings += grbl_findings(inv, page)
 
     total = sum(len(n) for _, n, _ in interfaces)
     for f in findings:

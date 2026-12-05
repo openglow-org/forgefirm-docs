@@ -6,9 +6,8 @@ title: G-code reference
 
 This page lists every G-code, M-code, `$` command, `$` setting, and realtime
 byte that the controller takes in GRBL mode, and what each one does on this
-machine. The controller refuses a code that is not listed here with
-`error:20`, or with `error:23` when it is a listed code with a decimal it
-does not have (`G80.5`, `G81.1`).
+machine. The controller refuses any code that is not listed here with an
+error, most often `error:20`.
 
 Some codes are taken only so that the headers of common programs run. They
 change nothing on this machine, and the tables mark them **No effect here**.
@@ -40,7 +39,7 @@ sender's Reset button).
 | Feed, rapid and power overrides | the override bytes | back to 100% | back to 100% | kept | back to 100% |
 | Block delete, single block, optional stop | `$B`, `$S`, `$O` | kept | off | kept | off |
 | Check mode | `$C` | kept | off | kept | off |
-| Laser | `M3`, `M4`, `M5` | off | off | off: the armed window closes | off |
+| Laser | `M3`, `M4`, `M5` | off | off | off: the armed window closes. A job held when the connection dropped keeps its `M3` or `M4`, and `~` and a button press resume it lit ([Pausing, stopping, and faults](grbl-mode.md#pausing-stopping-and-faults)) | off |
 | Cut airflow | `M8`, `M9` | off | off | kept | off |
 
 A `G43.1`, `G51`, `G92` or `G10` offset on Z moves every focus height that
@@ -70,7 +69,7 @@ focus after another sender's job, send `^X` and check `$#` and `$G`.
 | `G53` | With `G0` or `G1`: this line in machine coordinates. |
 | `G54`, `G55`, `G56`, `G57`, `G58`, `G59`, `G59.1`, `G59.2`, `G59.3` | Selects a work offset. |
 | `G61` | Exact path mode. **No effect here**: it is the only mode. |
-| `G65` | Built-in macro P. `P1 Q<n>` reads setting n; with an S word the write is refused ([A G-code line writes no setting](../technical/forgefirm/grblhal-driver.md#the-xy-scale)). `P2` reads a tool offset: `error:38`, there is no tool table. `P3 I<n>` reads numbered parameter n, or with Q writes it (in memory only, `#1`-`#5060`). `P4` reads the machine state. `P5` selects a probe: no effect, there is none. `P6` skips the next laser on or off delay: **no effect here**, there is none (`$394`, `$539`). |
+| `G65` | Built-in macro P. `P1 Q<n>` reads setting n; with an S word the write is refused ([A G-code line writes no setting](../technical/forgefirm/grblhal-driver.md#the-xy-scale)). `P2` reads a tool offset: `error:38`, there is no tool table. `P3 I<n>` reads numbered parameter n, or with Q writes it (in memory only, `#1`-`#5060`). `P4` reads the machine state. `P5` selects a probe: no effect, there is none. `P6` skips the next laser on or off delay: **no effect here**, there is none (`$394`, `$539`). `P7` is refused. |
 | `G66`, `G66.1`, `G67` | Modal macro calls: `G66` calls macro P after each `G0` or `G1` move, `G66.1` makes every line that follows a call (a line with other words answers `error:36` and ends it), `G67` ends them. Only the `G65` built-ins exist. |
 | `G73`, `G81`, `G82`, `G83`, `G85`, `G86`, `G89` | Drilling cycles: in `G17` the lens moves to Z and back to R. They never fire and have no use on a laser ([Laser control](../technical/forgefirm/grblhal-driver.md#laser-control)). |
 | `G80` | Cancels the motion mode. |
@@ -101,7 +100,7 @@ focus after another sender's job, send `^X` and check `$#` and `$G`.
 | `M60` | Pauses as `M0` does. |
 | `M61` | Sets the current tool number to Q. Shown in `$G` only. |
 | `M70`, `M71`, `M72`, `M73` | Saves the modal state, discards the saved state, restores it, saves it to restore at the end of a macro (here the same as `M70`). |
-| `M98` | Subroutine call P. There is no program storage, so only `P1`-`P7` answer: the `G65` built-ins, with no arguments. |
+| `M98` | Subroutine call P. There is no program storage, so only `P1`-`P6` answer: the `G65` built-ins, with no arguments. |
 | `M102` | Reloads the laser keys from the machine's settings ([Laser control](../technical/forgefirm/grblhal-driver.md#laser-control)). |
 | `M103` | The crumb tray: `P1` out, `P0` in ([The crumb tray](grbl-mode.md#the-crumb-tray-m103)). |
 | `M160`-`M179` | Extension M-codes: refused unless an installed package answers the number ([M-codes an extension answers](grbl-mode.md#m-codes-an-extension-answers)). |
@@ -110,14 +109,15 @@ focus after another sender's job, send `^X` and check `$#` and `$G`.
 
 | Command | What it does here |
 |---|---|
-| `$` | Prints a help line. `$HELP` lists help topics. |
+| `$` | Prints a help line. |
+| `$HELP` | Lists the help topics; `$HELP <topic>` prints one. |
 | `$$` | Lists every setting. `$<n>` prints one, `$<n>=<value>` writes one ([Settings](#settings)). |
 | `$+` | Lists every setting value. |
 | `$SED` | `$SED=<n>` prints setting n's description. |
 | `$ES`, `$ESG`, `$ESH`, `$EA`, `$EAG`, `$EE`, `$EEG`, `$EG`, `$E*` | Lists the settings, alarms, error codes, and setting groups, for senders that read them. |
 | `$G` | Prints the parser state: the modal codes in force. |
 | `$#` | Prints the work offsets, `G28` and `G30` positions, `G92` and the tool length offset. `$#=<n>` prints numbered parameter n. |
-| `$I` | Prints the build information. `$I=<text>` stores text shown in it. `$I+` prints more. |
+| `$I`, `$I+` | Print the build information; `$I+` prints more. `$I=<text>` stores text shown in it. |
 | `$J` | `$J=<move>` jogs, without fire. After a home, a jog past the bed stops at its edge ([GRBL mode](grbl-mode.md#pausing-stopping-and-faults)). |
 | `$H` | Homes by the homing method set on the machine ([Homing](homing.md)). |
 | `$HX`, `$HY`, `$HZ` | Single-axis homing: refused with `error:5`. `$H` homes the machine. |
@@ -139,7 +139,7 @@ focus after another sender's job, send `^X` and check `$#` and `$G`.
 | `$LEV` | Prints the last control signal events (the lid). |
 | `$LIM` | Prints the limit inputs. **No effect here**: there are none. |
 | `$PINS`, `$PINSTATE`, `$PORTS` | List pins and ports. **No effect here**: they print nothing useful. |
-| `$DWNGRD` | Marks the stored settings for an older grblHAL. **No effect here**. |
+| `$DWNGRD` | Marks the stored settings for an older grblHAL; a second `$DWNGRD` clears the mark. While it stands, the controller's start skips the step that brings the stored settings up to its own version, after an update too. Do not use it. |
 
 ## Settings
 
