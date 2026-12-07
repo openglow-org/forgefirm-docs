@@ -28,12 +28,13 @@ link fails it.
 
 ## Checks
 
-Every pull request runs the strict build and two lints, and a red check blocks
-the merge:
+Every pull request runs the strict build, two lints, and a test, and a red
+check blocks the merge:
 
 ```sh
 python scripts/check-style.py        # American English, no em dashes, no bench identity
 python scripts/check-interfaces.py   # every firmware interface is named on the site
+node scripts/test-speed-units.js     # the speed calculator against the measured speeds
 ```
 
 [This site](https://docs.forgefirm.org/developers/docs/) describes both, and
@@ -57,7 +58,7 @@ community forum's own.
 
 ## Checks
 
-Every pull request runs `zensical build` plus two scripts, and a red check
+Every pull request runs `zensical build` plus three scripts, and a red check
 blocks the merge:
 
 - `scripts/check-style.py`: the house rules that a machine can enforce.
@@ -67,8 +68,11 @@ blocks the merge:
   settings key in the firmware has a page here. A placeholder until the
   Technical section lands.
 
-Run them with `python scripts/check-style.py` and
-`python scripts/check-interfaces.py`.
+- `scripts/test-speed-units.js`: the speed calculator of the Glowforge speed
+  units page, against the measured speeds.
+
+Run them with `python scripts/check-style.py`,
+`python scripts/check-interfaces.py` and `node scripts/test-speed-units.js`.
 
 ## Publishing
 

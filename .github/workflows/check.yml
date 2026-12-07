@@ -21,3 +21,5 @@ jobs:
         run: python scripts/check-style.py
       - name: Interface coverage
         run: python scripts/check-interfaces.py
+      - name: Speed calculator
+        run: node scripts/test-speed-units.js

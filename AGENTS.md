@@ -19,9 +19,11 @@ zensical serve                    # preview on http://127.0.0.1:8000/
 zensical build                    # strict: a broken link fails the build
 python scripts/check-style.py
 python scripts/check-interfaces.py
+node scripts/test-speed-units.js
 ```
 
-A pull request runs all three. A red check blocks the merge.
+A pull request runs the build and the three scripts. A red check blocks the
+merge.
 
 ### Rules specific to this repository
 

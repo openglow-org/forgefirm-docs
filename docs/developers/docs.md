@@ -63,8 +63,8 @@ the same way as a recipe pin. Bump it on purpose.
 
 ## Checks
 
-Each pull request runs `zensical build` and two scripts. A red check blocks
-the merge.
+Each pull request runs `zensical build` and three scripts. A red check
+blocks the merge.
 
 - `scripts/check-style.py`: the house rules that a machine can enforce.
   It checks for American English (a fixed list of British spellings) and
@@ -77,9 +77,13 @@ the merge.
   named on this site. It reads the source revisions declared in `mkdocs.yml`
   under `extra.sources`, extracts the interfaces at those revisions, and
   fails on one the site does not name.
+- `scripts/test-speed-units.js`: the calculator on
+  [Glowforge speed units](../usage/speed-units.md) gives the speeds measured
+  in [How the factory sets speed](../technical/machine/factory-firmware.md#how-the-factory-sets-speed),
+  and the numbers the Glowforge app shows. It needs Node.js.
 
-Run them with `python scripts/check-style.py` and
-`python scripts/check-interfaces.py`.
+Run them with `python scripts/check-style.py`,
+`python scripts/check-interfaces.py` and `node scripts/test-speed-units.js`.
 
 ### The interface lint
 
