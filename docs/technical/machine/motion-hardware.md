@@ -29,7 +29,9 @@ from captured factory pulse streams rather than chosen: acceleration about
 1000), travel moves peaking at 202 mm/s of vector speed (about 8 in/s) at the
 28160 Hz travel tick, hunts and most prints at a 10 kHz tick, a cut feed of
 145 mm/s in the sample print, and a Z cadence of 61 to 115 ms per half-step,
-about 5.7 mm/s at most.
+about 5.7 mm/s at most. The service plans a print's speed from the
+machine's record, and a Plus's prints run faster than these limits
+([How the factory sets speed](factory-firmware.md#how-the-factory-sets-speed)).
 
 One correction worth keeping, because the tag names invite the mistake: the
 `HAxr`, `HAyr` and `HAar` values in a pulse header are **not** motion

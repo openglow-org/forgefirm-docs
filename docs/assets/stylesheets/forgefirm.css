@@ -305,6 +305,95 @@ body,
   background-color: var(--og-red);
 }
 
+/* ---- Calculators ---------------------------------------------------- */
+/* An interactive calculator on a page: a card in the panel's colors, the
+ * inputs on top and the results in a row of cells below. The script that
+ * runs it lives in docs/assets/javascripts/. */
+.md-typeset .gfs-calculator {
+  margin: 1em 0;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--og-line);
+  border-radius: 0.2rem;
+  background-color: var(--og-card);
+}
+.md-typeset .gfs-calculator label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.6rem;
+  margin: 0.4rem 0;
+  font-weight: 600;
+}
+.md-typeset .gfs-calculator [hidden] {
+  display: none;
+}
+.md-typeset .gfs-calculator select,
+.md-typeset .gfs-calculator input {
+  max-width: 100%;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--og-line);
+  border-radius: 0.2rem;
+  color: var(--og-txt);
+  background-color: var(--og-bg);
+  font: inherit;
+  font-weight: 400;
+}
+.md-typeset .gfs-calculator input {
+  width: 7em;
+}
+.md-typeset .gfs-calculator select:focus,
+.md-typeset .gfs-calculator input:focus {
+  outline: 2px solid var(--og-action);
+  outline-offset: 1px;
+}
+.md-typeset .gfs-calculator .gfs-range {
+  color: var(--og-dim);
+  font-weight: 400;
+}
+.md-typeset .gfs-calculator table.gfs-out {
+  display: table;
+  width: 100%;
+  max-width: 30rem;
+  margin: 0.8rem 0 0;
+  border-collapse: collapse;
+  font-size: inherit;
+}
+.md-typeset .gfs-calculator .gfs-out th,
+.md-typeset .gfs-calculator .gfs-out td {
+  padding: 0.35rem 0.6rem;
+  border-top: 1px solid var(--og-line-soft);
+  vertical-align: middle;
+}
+.md-typeset .gfs-calculator .gfs-out tr:first-child th,
+.md-typeset .gfs-calculator .gfs-out tr:first-child td {
+  border-top: none;
+}
+.md-typeset .gfs-calculator .gfs-out th {
+  padding-left: 0;
+  color: var(--og-dim);
+  font-weight: 400;
+  text-align: left;
+}
+.md-typeset .gfs-calculator .gfs-out td {
+  padding-right: 0;
+  color: var(--og-title);
+  font-size: 1.15em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.md-typeset .gfs-calculator .gfs-note {
+  min-height: 1.4em;
+  margin: 0.5rem 0 0;
+  color: var(--og-warn);
+}
+@media screen and (max-width: 29.9375em) {
+  .md-typeset .gfs-calculator {
+    padding: 0.6rem;
+  }
+}
+
 /* ---- Footer --------------------------------------------------------- */
 .md-footer {
   border-top: 1px solid var(--og-line);

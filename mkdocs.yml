@@ -89,6 +89,9 @@ plugins:
 extra_css:
   - assets/stylesheets/forgefirm.css
 
+extra_javascript:
+  - assets/javascripts/speed-units.js
+
 extra:
   # The source revisions this site documents. scripts/check-interfaces.py reads
   # them, extracts every sysfs attribute, HTTP route and settings key at these
@@ -144,6 +147,7 @@ nav:
       - GRBL mode: usage/grbl-mode.md
       - LightBurn: usage/lightburn.md
       - Cloud mode: usage/cloud-mode.md
+      - Glowforge speed units: usage/speed-units.md
       - Homing: usage/homing.md
       - Cameras: usage/cameras.md
       - Cooling and fans: usage/cooling-and-fans.md

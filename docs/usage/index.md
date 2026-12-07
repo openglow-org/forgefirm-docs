@@ -116,6 +116,7 @@ machine waits those out by itself. How each mode uses the press is on
 | [GRBL mode](grbl-mode.md) | Connecting a sender, arming the laser, pausing, stopping, faults. |
 | [LightBurn](lightburn.md) | Device setup, job start mode, a good first job. |
 | [Cloud mode](cloud-mode.md) | The factory experience through the Glowforge app. |
+| [Glowforge speed units](speed-units.md) | A calculator that turns a speed from the Glowforge app into mm/min, mm/s, in/min, and in/s. |
 | [Homing](homing.md) | Camera-referenced homing, and running unhomed. |
 | [Cameras](cameras.md) | The lid-closed rule, watching the stream, what you get. |
 | [Cooling and fans](cooling-and-fans.md) | The gates as settings, and what the machine does when. |

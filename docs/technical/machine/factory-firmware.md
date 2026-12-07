@@ -239,6 +239,79 @@ per-action settings: `IMct`, `NRic`, `HCil`, `HCae`, `HCex`, `HCag` and
 thermal, nothing about fans, nothing that bounds the machine arrives that way.
 The operating envelope reaches the machine only in the pulse header, per job.
 
+## How the factory sets speed
+
+The Glowforge app shows a speed as a number with no unit, from 100 up to a
+top that depends on the machine. The design keeps the real speed, in mm/min.
+The app converts that speed into the number it shows, and the service bakes
+the real speed into the pulse file. The factory firmware sets no speed: it
+plays the file.
+
+**The scale is a straight line.** The service keeps a record for each
+machine, with a speed range in mm/min for each operation. The app maps the
+range onto its slider:
+
+- Slider 100 is 100 mm/min, the bottom of every range.
+- The slider top is 100 + 3/28 × (V − 100), rounded to the nearest 100,
+  where V is the top of the range in mm/min.
+- A slider number N is 100 + (N − 100) × (V − 100) / (top − 100) mm/min.
+
+| Machine | Top of the range (V) | Slider top | mm/min per slider unit |
+|---|---|---|---|
+| Basic | 12233 mm/min | 1400 | 9.333 |
+| Plus | 18000 mm/min | 2000 | 9.421 |
+| App default, cut | 4000 mm/min | 500 | 9.750 |
+| App default, engrave | 8500 mm/min | 1000 | 9.333 |
+
+The app uses its default ranges for a machine whose record lists none. The
+Basic and Plus records each list their own. The Pro's range is unmeasured.
+Its slider top gives V by the same line, to within about 4 percent, because
+the top is rounded.
+
+**Cut, score and engrave share one scale.** On the Basic and the Plus, one
+slider number gives one speed for a cut, a score, and an engrave. Both
+records also list a score range of 100 to 4000 mm/min, but on the Basic a
+score at 700 runs at 95 mm/s, the same as a cut. The Plus record lists engrave up to
+24367 mm/min, but the app's engrave slider stops at 2000, which is
+18000 mm/min.
+
+**The number depends on the machine, the speed does not.** A design opened
+for another machine shows another number for the same speed. The Basic's
+200, 1000 and 1400 show as 199, 992 and 1388 on a Plus, and the pulse files
+for the two machines move at the same speed.
+
+**Measured.** The service made a pulse file for each speed, for a Basic and
+for a Plus, and the emulator kept each one
+([Cloud mode](../forgefirm/cloud-mode.md#running-the-emulator-standalone)).
+A speed is the cruise of a long lit line: steps over ticks, across the span
+where the head runs within 1 percent of its peak.
+
+| Slider | Basic | Plus |
+|---|---|---|
+| 100 | 1.667 mm/s | 1.667 mm/s |
+| 200 | 17.22 mm/s | 17.36 mm/s |
+| 300 | 32.78 mm/s | 33.06 mm/s |
+| 400 | 48.33 mm/s | 48.75 mm/s |
+| 500 | 63.89 mm/s | 64.44 mm/s |
+| 700 | 95.00 mm/s | 95.82 mm/s |
+| 1000 | 141.66 mm/s | 142.99 mm/s |
+| 1400 | 203.88 mm/s | |
+| 2000 | | 299.99 mm/s |
+
+The scale gives every speed in the table to within 0.1 percent. A Proofgrade
+setting fits too, within the rounding of the number that the app shows.
+
+**Where the head does not reach the speed.** On short lines the service
+plans a lower speed. On both machines, 60 mm lines along X ran at 122.5 mm/s
+at most, and 40 mm lines along Y at 100 mm/s at most, at any higher slider
+number. At 2000 on a Plus, a 400 mm line along X ran at 300 mm/s. A
+235 mm line along Y and lines at 45 degrees ran at about 245 mm/s. On a
+Basic at 1400, lines along X, along Y, and at 45 degrees all ran at
+203.9 mm/s.
+
+The calculator on [Glowforge speed units](../../usage/speed-units.md) uses
+this scale.
+
 ## A print's warm-up and its rest
 
 The factory holds twice around a print, and so does ForgeFIRM. Measured on a
