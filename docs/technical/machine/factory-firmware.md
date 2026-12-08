@@ -363,3 +363,36 @@ keys stay in the per-job log line as a record of what the service sends.
   frame's `total` grew in steps of 262,144 bytes (256 KiB) per interval: the
   factory topping its ring up on the wire (see
   [Cloud protocol](cloud-protocol.md)).
+
+## The factory's button lights
+
+The factory application (2.6.0-2228) holds a table of fifteen button
+lights, built at its start. Each entry is seven words: a color, a second
+color, and a period in milliseconds. A color is a level for the red, the
+green and the blue LED on the LED trigger's `target` scale (0 to 255),
+scaled by a brightness the application keeps, and written to the three
+`target` attributes. The application writes no `pulse_on` and no
+`pulse_off`. Its pulse is a timer of its own (`button_led_pulse_timer`,
+a libuv timer): a period of 0 stops the timer and the light is steady; any
+other period starts it, and each time it fires the application writes the
+entry's other color. The period is 1000 in six entries and 0 in the rest,
+and the second color is dark in every entry, so a pulsing light is its
+color for a second and dark for a second, the steps smoothed by the
+trigger's fade.
+
+| The light | Red, green, blue | Entries |
+|---|---|---|
+| White | 200, 255, 255 | three steady, two pulsing |
+| Teal | 0, 255, 128 | one steady, one pulsing |
+| Amber | 255, 192, 0 | three steady |
+| Red | 255, 0, 0 | one pulsing |
+| Green | 0, 255, 0 | one pulsing |
+| Blue | 0, 0, 255 | one pulsing |
+| Dark | 0, 0, 0 | two |
+
+The white pulls the red LED down and leaves the other two at full. On the
+bench reference, a factory session's settings report during a print read
+the button at 200, 255, 255 (`BLva`, `BLvb`, `BLvc`), with the effect word
+`BLev` at 128, which is one of the steady white entries. ForgeFIRM's white
+is the same three levels
+([The button's light](../forgefirm/forgectrl.md#the-buttons-light)).

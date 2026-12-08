@@ -1532,13 +1532,19 @@ Interface to control the button LEDs and the lid LEDs, driven by the
   wherever it currently sits, and the target may be moved again mid-fade.
   A fade ends once it is within a sixteenth of a count of its target, and
   the LED then stands on the target: `target` reads back the level that was
-  written, whatever path the fade took to it.
+  written, whatever path the fade took to it, and while the LED pulses too.
 - `speed` (1 to 160): how fast the LED closes on its target. Defaults to 64.
 - `pulse_on`, `pulse_off` (milliseconds): raise both above zero and the LED
-  swings between full and zero brightness on its own. `pulse_on` is how long
-  it holds before dropping from 255 to 0, `pulse_off` how long before it
-  climbs back. Each is rounded down internally to a whole multiple of the
-  trigger's 20 ms step.
+  swings between its target and zero brightness on its own. `pulse_on` is
+  how long it aims at the target before it turns toward 0, `pulse_off` how
+  long before it climbs back. Each is rounded down internally to a whole
+  multiple of the trigger's 20 ms step. The fade is the same in both
+  directions and scales with the target, so LEDs pulsed together with the
+  same periods and speed keep the proportions of their targets through the
+  whole swing: a color on the button's three channels breathes as that
+  color. A slow `speed` under a short period turns the LED back before it
+  arrives: at speed 12 with 1800 ms each way, a target of 255 swings
+  between about 52 and 202.
 
 ### /sys/class/leds/camera_mux_oe
 

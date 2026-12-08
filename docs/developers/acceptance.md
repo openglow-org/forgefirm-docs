@@ -706,8 +706,8 @@ item:
   values (32, 112640 and 500000 at the default; the x8 base is 28160 and
   125000, doubled at 16 and quadrupled at 32), `x/y_decay=1`, `streaming=0`,
   `state=idle`, the latch locked, the hold currents. Also the head lamp and
-  button LEDs off (a pulsing LED counts as on, since a pulse swings its
-  target down to 0; while a fault stands, the engine's red flash is the
+  button LEDs off (a pulsing LED counts as on, whatever its target reads;
+  while a fault stands, the engine's red flash is the
   machine's own state and is left alone), the TEC off, the heater off unless the coolant flow
   watch holds it (then within 2 percent, 1311 counts, of the duty
   `GET /cool/flow` reports), and the lid lamp at the `lid_lamp_idle`

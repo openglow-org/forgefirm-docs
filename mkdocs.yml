@@ -98,9 +98,9 @@ extra:
   # revisions, and fails on one the site does not name. Bump them alongside the
   # recipe pins.
   sources:
-    kernel-module-glowforge: de2160e7d4a1ab37d3499233cae9435ef195de68
-    forgectrl: 6c3b7e3cade0b282822b88763b036f9e29440af3
-    grblHAL-glowforge: d828a108fdf34a1a5510fe950af409479bfbd94c
+    kernel-module-glowforge: a1b9a6284f76b482c5f3be7e95cf83d4d841331e
+    forgectrl: 6f30c2ceba923535870a1fb9dc37c3f38a7a7143
+    grblHAL-glowforge: 42f41783c33cfbefdc3480dcbc38bba4a92287ab
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/openglow-org/forgefirm

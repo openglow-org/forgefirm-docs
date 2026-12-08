@@ -938,8 +938,12 @@ set (breathing white, solid white, or dark) and writes that pattern again if
 something wrote over it, never over the red flash itself: the flash, when it
 ends, leaves the button dark, so a press wait under it breathes again then
 (`lamp_keep` in the GRBL controller, `_lamp_keep` in the cloud client).
-Solid white is read back as no pulse and every target at 255
-([LEDs](kernel-module.md#leds)). The GRBL controller's lamp that follows
+The white of both patterns is red 200, green 255, blue 255 on the three
+targets, the factory firmware's white
+([Factory firmware](../machine/factory-firmware.md#the-factorys-button-lights)),
+and the breathing one swings each channel between dark and its own level
+([LEDs](kernel-module.md#leds)). Solid white is read back as no pulse and
+the three targets at those levels. The GRBL controller's lamp that follows
 the machine's state is not written over the flash either: a change under
 it is recorded and written once the flash has ended. The cloud client's
 cleanup after every action puts the button out only where the light is its
