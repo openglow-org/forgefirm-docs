@@ -856,7 +856,8 @@ change, and it stops the LED trigger's pulse before the next pattern. Once a
 second (`lamp_keep`, from `gflaser_poll`) the controller reads the LED back
 against the light it set and writes that light again if something wrote
 over it, never over the cooling engine's red flash, which stands over all
-of them. The light that follows the machine's state is not written over the
+of them. A dark lamp leaves the engine's smoke-clear light (solid sky
+blue) standing too; any other lamp is written over it. The light that follows the machine's state is not written over the
 flash either (`lamp_follow`): a change under it is recorded, and
 `lamp_keep` writes it within a second of the flash ending. The flash leaves
 the button dark when it ends, so an arm or re-arm wait under it breathes

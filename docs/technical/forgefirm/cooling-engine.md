@@ -142,7 +142,10 @@ Notes on the phases:
   expires. A run session that never had the armed window open (a homing
   motion, a hunt, a dark job) has no smoke to clear: its smoke phase is zero
   length and the cooldown goes straight to the thermal gate and the idle
-  profile.
+  profile. Through the smoke clear the button is solid sky blue wherever
+  nothing else is on it
+  ([The button's light](forgectrl.md#the-buttons-light)); the thermal
+  stage and an over-temperature hold show nothing of their own.
 - **The TEC** is driven only when the operator declares one present
   ([The TEC](#the-tec)).
 

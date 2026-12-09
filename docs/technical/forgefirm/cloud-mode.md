@@ -174,7 +174,7 @@ first takes the run as stopped from outside and cancels the print there,
 with no retrace and no park, and no fault sent. A coolant short in a run
 ends the client through the supervisor, as `FIRE` and `CRASH` do
 ([Cooling engine](cooling-engine.md)); a pass that reads its `SENSOR`
-first takes it as a hold, with its fault. The verdict wait before the button
+first takes it as a hold, with its fault. A hold waited out before the button
 is asked for reports the same way: a hold there that has a fault sends it and
 `print:paused`, and `print:resumed` follows when the print goes on (a print
 the wait cancels gets none); a hold there with no fault sends neither. The app's PAUSED asks for a press, and a
@@ -257,9 +257,13 @@ writes into the ring, and plays:
    rises two steps into the service's ramp and stalls ([The motion
    hardware](../machine/motion-hardware.md#the-lens-and-its-travel)).
 5. A print is armed in this order: the pre-checks; the armed session
-   opens; the cooling verdict is waited out with the laser latch locked,
-   the button solid amber; the latch is unlocked; the button breathes
-   white and the press is taken; the warm-up dwell; the run. The kernel's lock sets the hardware
+   opens; a cooling hold, where one stands, is waited out with the laser
+   latch locked, the button solid amber; the latch is unlocked; the
+   button breathes white and the press is taken; the engine's
+   acknowledgment of the armed window is waited for; the warm-up dwell;
+   the run. With no hold standing the button breathes as soon as the
+   session is open, as it does in GRBL mode
+   ([The armed window](grblhal-driver.md#the-armed-window)). The kernel's lock sets the hardware
    button latch, which only a press taken with the lock released clears
    ([The safing chain](../machine/safing-chain.md#logic)), so the press is
    asked for only once it can count, and every later lock costs a new
@@ -411,18 +415,22 @@ buffered at once, not how long a job may be (below).
       that waits for its Acknowledge, by the verdict's `ack_wait` or the
       name `ACK`
       (`a fault waits for its Acknowledge on the control panel; the print cannot arm`).
-      Otherwise the armed session opens and the client waits the verdict
-      out with the latch locked. A hold (`WARMUP`, `COLD`, a hot loop) is
-      waited out, bounded by `cloud_hold_max_s`, with `print:paused` and
+      Otherwise the armed session opens and the client reads the verdict
+      with the latch locked. A hold (`WARMUP`, `COLD`, a hot loop) is
+      waited out there, the button solid amber, bounded by
+      `cloud_hold_max_s`, with `print:paused` and
       its fault for a hold that has one
       ([Scope](#scope-telemetry-is-excluded)); a verdict
       that refuses fire for the whole bound cancels the print with the
-      latch never unlocked. The wait also holds until the engine's own
-      `armed` flag comes back in the verdict, so a print never starts on
-      the verdict computed for the idle session before its arm, which
-      would read clean while the fans were still at their idle duty. On
-      the bench reference, with the coolant in range, that wait for the
-      fans took about 5 s (one sample). A service cancel ends the wait at
+      latch never unlocked. A verdict with no hold that permits fire
+      passes at the first look, with no amber shown. The engine's own
+      `armed` flag, its acknowledgment that the run airflow is up, is
+      not waited for here: the verdict on file as the session opens is
+      the one computed for the idle session before it, the fans take
+      some seconds to come up (about 5 s on the bench reference, with
+      the coolant in range, one sample), and the press is asked for
+      meanwhile. The first fire waits for the acknowledgment (the next
+      bullet). A service cancel ends the wait at
       its next pass (the passes are 0.5 s apart), ahead of a verdict that
       clears in the same pass, so a print canceled there is never told
       `print:resumed`. A fault that comes to wait for its
@@ -433,10 +441,12 @@ buffered at once, not how long a job may be (below).
       `laser_button_timeout_s`. An unlock the kernel refuses because the
       cooling engine holds its own lock
       ([The engine's latch hold](cooling-engine.md#the-engines-latch-hold))
-      cancels the print with no press asked for. A verdict that stops permitting fire,
-      withdraws the engine's acknowledgment (`armed` false: a fan under its
-      floor for three ticks, or the button reserved for a prompt on the
-      control panel), or goes missing, while the button waits does not
+      cancels the print with no press asked for. A verdict that stops permitting fire
+      (a hold the engine raises once the session is open, a warm-up
+      among them, or the button reserved for a prompt on the control
+      panel), withdraws an acknowledgment the engine has given (`armed`
+      false again: a fan under its floor for three ticks), or goes
+      missing, while the button waits does not
       cancel the print, and no press is taken meanwhile:
       within one 100 ms pass the button goes dark and the latch is
       locked, the verdict is waited out again (the button solid amber), and the latch is unlocked
@@ -445,7 +455,21 @@ buffered at once, not how long a job may be (below).
       and the print canceled, and the whole arm is bounded from the first
       time the press is asked for: `laser_button_timeout_s` plus
       `cloud_hold_max_s`, whatever the number of trips.
-    - **The cooling verdict after the press** cancels the print: a verdict
+    - **The engine's acknowledgment after the press.** With the press
+      taken and the button solid white, the client waits for a verdict
+      that permits fire and carries `armed`, for the fans' grace plus
+      5 s from the press (`cool_fan_grace_s`, 20 s in all by default,
+      the GRBL controller's budget); an operator who takes longer than
+      the fans to press does not wait at all. A window still
+      unacknowledged at the bound cancels the print
+      (`the armed window: not acknowledged by the cooling engine in 20 s - relocking the laser`
+      in the log), and the lid, the interlock loop, and a service cancel
+      cancel it as they do in the warm-up. A verdict that stops
+      permitting fire, goes missing, or withdraws an acknowledgment it
+      gave does not: nothing has started, so the latch is locked, the
+      verdict is waited out (the button solid amber), and the press is
+      asked for again, under the same overall bound as the button wait.
+    - **The cooling verdict after the acknowledgment** cancels the print: a verdict
       that stops permitting fire, withdraws the engine's acknowledgment, or
       goes missing, in the warm-up dwell or at the run's start locks the
       latch, disarms, and cancels. The

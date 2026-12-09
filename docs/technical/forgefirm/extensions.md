@@ -691,8 +691,8 @@ window, and a silent host's files going stale.
 print and samples the engine's flag, the group's state, the service's
 heartbeat, the latch, and the kernel's state five times a second: frozen
 from 2 s in to the close with the heartbeat still, the freeze in place
-before the run starts (the kernel's first running sample; how far the
-freeze led the latch's unlock for the press is recorded as evidence),
+before the run starts (the kernel's first running sample; when the
+freeze came against the latch's unlock for the press is recorded as evidence),
 thawed within 3 s of the close, one process throughout.
 forgectrl's `extpkg_test` holds the operator's door's relay to the host's
 command line, the consent each tier takes, a key's form, and the button an
