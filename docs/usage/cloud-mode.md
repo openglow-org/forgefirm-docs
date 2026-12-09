@@ -194,10 +194,10 @@ to the service as a failed action, so it resolves rather than hanging.
 - **Press the button when it breathes.** A print starts on your press,
   and the button breathes once the fans are up to speed.
   If the coolant is out of range when the print arrives (a cold machine
-  that warms up first, coolant that is too warm), the button stays dark
-  and waits until the coolant is in range, then breathes. If the coolant
-  goes out of range while the button breathes, the button goes dark and
-  breathes again once it is back.
+  that warms up first, coolant that is too warm), the button is solid
+  amber and waits until the coolant is in range, then breathes. If the
+  coolant goes out of range while the button breathes, the button turns
+  solid amber and breathes again once it is back.
 - **The button pauses and resumes a print**, exactly as the factory does. A
   press stops the head under control and rewinds a little way with the laser
   off; the next press runs forward and lights the beam slightly *before* the
@@ -209,13 +209,13 @@ to the service as a failed action, so it resolves rather than hanging.
   margin, so a print paused in its first moments, before it has cut far
   enough for that, is canceled instead. Motions and hunts do not pause.
 - **A long pause locks the laser.** A print left paused longer than
-  `laser_disarm_s` (60 s by default) locks its laser and the button goes
-  dark. Press once to wake it: the button breathes again when the machine
-  is ready, and the next press resumes the print.
+  `laser_disarm_s` (60 s by default) locks its laser, and the button keeps
+  breathing. Press once to wake it, and once more, when the machine is
+  ready, to resume the print.
 - **The cooling engine can pause a print too.** A hold from it (coolant
   over the ceiling, for one) pauses
-  the print the same way, laser off, and the button goes dark; pressing it
-  meanwhile does nothing. When the hold clears, the button breathes white:
+  the print the same way, laser off, and the button is solid amber;
+  pressing it meanwhile does nothing. When the hold clears, the button breathes white:
   press it to carry on (after `laser_disarm_s`, the laser locks as in a
   long pause). A hold that
   lasts longer than `cloud_hold_max_s` (30 minutes by default) cancels the
@@ -232,10 +232,10 @@ to the service as a failed action, so it resolves rather than hanging.
   hold shows as a plain pause; the control panel has the real reason
   ([Cloud mode internals](../technical/forgefirm/cloud-mode.md#scope-telemetry-is-excluded)).
 - **The button's light** breathes white while the print waits for your
-  press and goes dark once you press. It is solid white while the head
-  moves, breathes again while a press would resume the print (after your
-  own pause, or after a cooling pause has cleared), and is
-  dark while the cooling engine holds the print
+  press and turns solid white once you press, until the print ends. It
+  breathes again while a press would resume the print (after your own
+  pause, or after a cooling pause has cleared), and is solid amber while
+  the cooling engine holds the print or the print waits for its data
   ([The button](index.md#the-button)).
 - **A fault that waits for your Acknowledge cancels the next print.** After
   a failure, the control panel's banner asks for **Acknowledge**; a print

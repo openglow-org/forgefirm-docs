@@ -114,7 +114,10 @@ is fit to cut, and then waits for you:
    sender keeps getting status reports, so it will not time out; they read
    `Idle`, and the console repeats `press the button to start the laser job`
    about every 30 seconds while the job waits. While the
-   job moves, the button is solid white; while it is paused or held, dark
+   job moves, the button is solid white. While it is paused or held, the
+   button says what it waits for: breathing white when a press resumes it,
+   solid amber while it waits on the machine's cooling, blinking amber while
+   it waits for the lid, your sender, or the control panel
    ([The button](index.md#the-button)).
 
 The mechanism behind each step is on
@@ -166,7 +169,8 @@ in the middle of a job. It closes, and the laser locks again, when:
   clears);
 - your sender's Stop sends grblHAL's stop (`0x19`);
 - the cooling service stops answering the controller for 3 s (a running
-  job is held: `~` sets the button breathing, and a press resumes it);
+  job is held and the button blinks amber; once the service answers, `~`
+  sets the button breathing, and a press resumes it);
 - the machine homes, by either method ([Homing](homing.md));
 - anything goes wrong: an alarm, a reset, or a stream fault.
 
@@ -191,7 +195,7 @@ under an `S` above zero that it sent since, ends it with alarm 3 and
 |---|---|
 | Feed hold (`!`) | Controlled ramp to a stop, position kept. A `!` that comes with a `~` in the same read (or just as a held job resumes on its own) wins: the job stays held. The ramp runs lit (velocity-scaled under `M4`), the stop is dark, and the disarm grace keeps counting. Feed hold cannot be turned off: the controller refuses `M53 P0` with `error:20`, and the lines after it too, until your sender sends an empty line or a `$` line. |
 | Cycle start (`~`) | Resumes from the hold, lit from the first step: a pause is a sharp corner in time, and the corner rolloff governs its mark. If the window closed during the pause, the button breathes white first, and after your press the job resumes once the fans are back up to speed. A pause (`!`) sent after that `~`, before your press or after it, keeps the job held: nothing resumes, and the next `~` asks for the press again, unless the window had already opened (then the next `~` resumes the job with no new press, inside the disarm grace). Under a standing pause-tier verdict the resume is refused, and the job stays held where it stopped (below). |
-| Your sender disconnects mid-job | The job is held where it stopped, and a laser job's window closes. The next sender finds it in Hold: `~` resumes it (for a laser job the button breathes first, and a press resumes it), or `^X` ends it. A jog of the sender's that was running stops. |
+| Your sender disconnects mid-job | The job is held where it stopped, and a laser job's window closes. The button blinks amber until a sender connects. The next sender finds it in Hold: `~` resumes it (for a laser job the button breathes first, and a press resumes it), or `^X` ends it. A jog of the sender's that was running stops. |
 | Jog cancel (`0x85`) | Controlled stop, jog abandoned, position kept. |
 | Stop (`0x19`, some senders' Stop button) | Controlled stop, position kept, the job's remaining lines dropped. The laser locks at the stop, so the slow-down is dark, and the next job asks for its own press. |
 | Safety door (`0x84`) | Nothing: the controller ignores the byte. The machine's door is the lid, and opening it is what stops a job (below). |
@@ -200,8 +204,8 @@ under an `S` above zero that it sent since, ends it with alarm 3 and
 | Press the button mid-job | Pause; press again to resume (below). |
 | Open the lid or the interlock loop | The job is **canceled**, not paused (below). |
 | Ring runs dry (underrun) | Motion stops instantly. Under a playing stream it is a fault, armed or not: alarm, latch relocked, position invalidated; re-home before trusting coordinates. Outside the armed window, an underrun as motion starts raises no alarm and the job goes on, but the position is invalidated all the same: re-home before trusting coordinates ([Homing](homing.md)). |
-| Cooling verdict, pause tier (`OVERTEMP`, `COLD`, `WARMUP`, `SENSOR`, `FLAME`, `BUMP`, `EXT`, or a verdict gone stale) | Feed hold with the cut airflow on (a `WARMUP` holds with the fans idle); the deceleration runs lit and the stop is dark. A `SENSOR` for a shorted coolant sensor while a job cuts, past its warm-up ("a short"), is not a pause: the machine stops the motion, locks the laser and restarts the motion controller, as for `FIRE` and `CRASH`, so the job ends; home again before the next job ([The cooling engine](../technical/forgefirm/cooling-engine.md#low-temperature-the-floor-and-the-warm-up-hold)). When the verdict clears, the job resumes on its own. A job you paused yourself before the verdict (`!` or the button), or with `!` while the verdict holds it, stays paused: send `~` or press again once the verdict clears. A press of the button while the verdict holds the job is a resume, refused under the verdict; it pauses nothing, so a job that only the verdict held still resumes by itself when the verdict clears. If the grace closed the window during the pause, the button breathes white first and your press resumes the job. A press or `~` while the verdict still stands is refused, and the job stays held where it stopped: `laser fire blocked: a cooling gate is closed - the job stays held`. It does not keep the window open either. A `SENSOR`, `FLAME`, or `BUMP` that still stood when the window closed needs your **Acknowledge** on the control panel once it clears: the job stays held until then, and after it the button breathes white and your press resumes the job. A press or `~` before the Acknowledge is refused the same way: `laser fire blocked: a fault waits for its Acknowledge on the control panel - the job stays held`. If the cooling service is not answering, a resume over a closed window ends the job with alarm 3. |
-| Cooling verdict, fail tier (`FIRE`, `CRASH`, `EMISSION`, `AIRFLOW`, `CRITICAL`) | The machine stops the motion and locks the laser itself; nothing resumes the job, and the button flashes red. `FIRE`, `CRASH` and `EMISSION` restart the motion controller: home again. `AIRFLOW` and `CRITICAL` end the job with alarm 3 or alarm 17: home again after alarm 17. A held job whose window has closed ends the same way when you resume it under one of these. Resolve the verdict, press **Acknowledge** on the control panel, `$X`, start again ([Cooling and fans](cooling-and-fans.md)). |
+| Cooling verdict, pause tier (`OVERTEMP`, `COLD`, `WARMUP`, `SENSOR`, `FLAME`, `BUMP`, `EXT`, or a verdict gone stale) | Feed hold with the cut airflow on (a `WARMUP` holds with the fans idle); the deceleration runs lit and the stop is dark, and the button turns solid amber. A `SENSOR` for a shorted coolant sensor while a job cuts, past its warm-up ("a short"), is not a pause: the machine stops the motion, locks the laser and restarts the motion controller, as for `FIRE` and `CRASH`, so the job ends; home again before the next job ([The cooling engine](../technical/forgefirm/cooling-engine.md#low-temperature-the-floor-and-the-warm-up-hold)). When the verdict clears, the job resumes on its own. A job you paused yourself before the verdict (`!` or the button), or with `!` while the verdict holds it, stays paused: send `~` or press again once the verdict clears. A press of the button while the verdict holds the job is a resume, refused under the verdict; it pauses nothing, so a job that only the verdict held resumes by itself when the verdict clears. If the grace closed the window during the pause, the button breathes white first and your press resumes the job. A press or `~` while the verdict stands is refused, and the job stays held where it stopped: `laser fire blocked: a cooling gate is closed - the job stays held`. It does not keep the window open either. A `SENSOR`, `FLAME`, or `BUMP` that stood when the window closed needs your **Acknowledge** on the control panel once it clears: the job stays held until then, and after it the button breathes white and your press resumes the job. A press or `~` before the Acknowledge is refused the same way: `laser fire blocked: a fault waits for its Acknowledge on the control panel - the job stays held`. If the cooling service is not answering, a resume over a closed window ends the job with alarm 3. |
+| Cooling verdict, fail tier (`FIRE`, `CRASH`, `EMISSION`, `AIRFLOW`, `CRITICAL`) | The machine stops the motion and locks the laser itself; nothing resumes the job, and the button flashes red, fast while the cause lasts ([The button flashes red](troubleshooting.md#the-button-flashes-red)). `FIRE`, `CRASH` and `EMISSION` restart the motion controller: home again. `AIRFLOW` and `CRITICAL` end the job with alarm 3 or alarm 17: home again after alarm 17. A held job whose window has closed ends the same way when you resume it under one of these. Resolve the verdict, press **Acknowledge** on the control panel, `$X`, start again ([Cooling and fans](cooling-and-fans.md)). |
 | A move past the bed, after `$H` | Alarm 2 before any motion for a program move; a jog stops at the edge of the bed. A Z jog past the lens's range is refused with error 15. After a home the bed is the limit ([Homing](homing.md)). |
 | Controller crash or hang | The daemon stops motion and relocks the latch, then restarts the controller. |
 
@@ -237,8 +241,8 @@ answers one, a job may name it, as `M160 P1`, and the job waits there, the
 head still and the laser dark, until the package answers: the console shows
 `[MSG:M160 waits for its extension]` and then `[MSG:M160: done]`. When the
 package says it could not do its part, or does not answer in 30 s, the job
-is held with a message that says why: resume it to go on without what the
-M-code was for, or stop it. A job that names one no package answers stops
+is held with a message that says why, and the button blinks amber: resume
+it from your sender to go on without what the M-code was for, or stop it. A job that names one no package answers stops
 at that line with `error:20`, as for any unsupported command. See
 [Extensions](extensions/index.md).
 
@@ -255,8 +259,11 @@ ForgeFIRM reproduces the factory machine's behavior:
 - **The button pauses and resumes.** In GRBL mode a press is a feed hold and
   the next press is a cycle start. A pause is not a cancel: the armed window
   stays open across it. A pause longer than the disarm grace closes the
-  window; the next press then sets the button breathing white, and your
-  press re-arms before the job resumes.
+  window, and the job re-arms the laser before it resumes. One press does
+  both: the press that resumes the job is also the arming press when it is
+  held down until the laser unlocks and it has cleared the machine's
+  hardware latch. A press that ended first, or a resume sent from your
+  sender, leaves the button breathing white for one more press.
 - **Idle lid cycles park nothing.** Opening the lid to load material, or
   powering up with it open, does not leave the controller parked. Senders
   connect normally. A lid opened while the laser is still armed (a job
@@ -271,9 +278,11 @@ ForgeFIRM reproduces the factory machine's behavior:
   inside that session ignores the lid ([Homing](homing.md)).
 
 If you prefer stock Grbl door behavior, set `lid_policy = hold` (the GRBL
-tab): the job parks in the Door state, and the laser locks. A cycle start
-after the lid closes sets the button breathing white, and your press finishes
-the move with its position intact.
+tab): the job parks in the Door state, the laser locks, and the button
+blinks amber while the lid is open; a press then does nothing. Once the lid
+is closed again, a cycle start or a press of the button resumes the job: the
+button breathes white, and your press finishes the move with its position
+intact.
 
 Your sender's status reports never show the lid or the button in `Pn:`: an
 open lid at Idle is kept from the controller's state, so that it parks

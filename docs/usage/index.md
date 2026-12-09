@@ -94,17 +94,39 @@ press it. Its light tells you what the machine wants:
 
 | The light | What it means |
 |---|---|
-| Breathing white | A job waits for your press. It goes dark once your press is taken. In cloud mode it breathes again whenever a press would carry a paused print on: after you paused it, and after a cooling pause has cleared. In GRBL mode it breathes again only when a resume needs a fresh press to arm the laser. |
-| Solid white | The machine is moving. |
-| Red, flashing slowly | Firing is blocked: look at the control panel, which says why. A fault that has cleared may still need your **Acknowledge** there ([The control panel](control-panel.md#the-page)). The red stands over every other light. |
-| Dark | Nothing asks for your press. A job you paused in GRBL mode is dark too, and a press resumes it. A print the cooling holds in cloud mode is dark until the hold clears, and one left paused past `laser_disarm_s` is dark until a press wakes it ([Cloud mode](cloud-mode.md#pause-cancel-and-park)). |
+| Dark | Nothing is asked of you. |
+| Solid white | The machine is working. |
+| Breathing white | Press the button to start or resume the job. It means nothing else. |
+| Solid amber | The job is stopped and waits on the machine, usually its cooling. It goes on by itself; pressing does nothing. |
+| Blinking amber | Something away from the button needs you: close the lid, reconnect your Grbl sender, or look at the control panel, which says what. |
+| Red, flashing slowly | A fault. The control panel says what it is. A fault that has cleared can need your **Acknowledge** there ([The button flashes red](troubleshooting.md#the-button-flashes-red)). |
+| Red, flashing fast | A dangerous fault, such as a fire or a crash, while it lasts. Once it is over, the flash turns slow until you press **Acknowledge** on the control panel. |
+| Solid red | GRBL mode: the controller is in an alarm. Clear it from your Grbl sender. |
 
-The setup has a few colors of its own: teal, amber, and green
+The red flash stands over every other light. The setup has a few colors of
+its own: teal, amber, and green
 ([Setup](setup.md#what-the-button-says)). A warm-up, coolant that is too
 warm or too cold, an extension's hold, and an open lid never flash red: the
 machine waits those out by itself. How each mode uses the press is on
 [GRBL mode](grbl-mode.md#arming-the-button-press-is-part-of-every-job) and
-[Cloud mode](cloud-mode.md#pause-cancel-and-park).
+[Cloud mode](cloud-mode.md#pause-cancel-and-park). The full scheme is on
+[The button's light](../technical/forgefirm/forgectrl.md#the-buttons-light).
+
+**The sounds.** The machine also speaks:
+
+| The sound | What it means |
+|---|---|
+| A siren, every 5 seconds | A dangerous fault (the fast red flash). It keeps sounding after the fault is over, until you press **Acknowledge** on the control panel. |
+| A two-tone alarm, every 15 seconds | A fault that needs a look: a flame, a bump of the head, or a coolant sensor. |
+| A low buzz | A motion fault, or GRBL mode's alarm. |
+| Two short beeps, up to three times, a minute apart | A job is held and needs you (blinking amber, except for the lid), or a job that waited on the machine is ready for your press. |
+| Two falling tones | A job has stopped to wait on the machine (solid amber). |
+
+Press the button to silence the siren or the alarm for the rest of that
+fault; the red flash stays. If that fault turns dangerous, the siren sounds
+again. The **Speaker** setting on the control panel
+sets the volume ([Settings](settings.md#general-keys)). At 0 the machine is
+silent, except the siren, which always sounds at full volume.
 
 ## Where to go next
 

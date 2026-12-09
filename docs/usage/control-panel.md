@@ -101,6 +101,12 @@ a fault, shows there too, with when it happened. A notice blocks nothing;
 **Dismiss** takes the notices away
 ([The cooling engine](../technical/forgefirm/cooling-engine.md#the-operators-attention)).
 
+When a job is held and waits on something other than a press of the button
+(the lid, the Grbl sender, the cooling, a package's command, the cooling
+service), or the controller is in an alarm, a banner over every tab says
+what the job waits for and what the button shows
+([The button](index.md#the-button)).
+
 When the machine stops answering (the network dropped, the machine
 restarts, or a read is refused), a banner over every tab says since when,
 and the cards gray: what they show is old until the machine answers
@@ -215,7 +221,8 @@ counts, and the job-size guards ([Cloud mode](cloud-mode.md)).
 Controller connection information and the GRBL-mode tunables the controller
 reads from the shared settings: the laser arm window (button wait, disarm
 grace), the laser dose and the dose-curve recorder, the lid and interlock
-policy, the motor-rail settle time, and the lid lamp
+policy, the motor-rail settle time, the lid lamp, and the speaker's volume
+(**Speaker**, `sound_volume`)
 ([GRBL mode](grbl-mode.md), [Settings](settings.md)).
 
 ### Extensions {#the-extensions-tab}

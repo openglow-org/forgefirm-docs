@@ -178,8 +178,8 @@ first takes it as a hold, with its fault. The verdict wait before the button
 is asked for reports the same way: a hold there that has a fault sends it and
 `print:paused`, and `print:resumed` follows when the print goes on (a print
 the wait cancels gets none); a hold there with no fault sends neither. The app's PAUSED asks for a press, and a
-press changes nothing while the cooling verdict holds the print; once the
-hold clears the button breathes white and a press resumes the print
+press changes nothing while the cooling verdict holds the print (the button
+solid amber); once the hold clears the button breathes white and a press resumes the print
 ([How a job runs](#how-a-job-runs)), and the
 [control panel](../../usage/control-panel.md#the-page) has the real reason.
 
@@ -257,24 +257,30 @@ writes into the ring, and plays:
    rises two steps into the service's ramp and stalls ([The motion
    hardware](../machine/motion-hardware.md#the-lens-and-its-travel)).
 5. A print is armed in this order: the pre-checks; the armed session
-   opens; the cooling verdict is waited out with the laser latch locked;
-   the latch is unlocked; the button breathes white and the press is
-   taken; the warm-up dwell; the run. The kernel's lock sets the hardware
+   opens; the cooling verdict is waited out with the laser latch locked,
+   the button solid amber; the latch is unlocked; the button breathes
+   white and the press is taken; the warm-up dwell; the run. The kernel's lock sets the hardware
    button latch, which only a press taken with the lock released clears
    ([The safing chain](../machine/safing-chain.md#logic)), so the press is
    asked for only once it can count, and every later lock costs a new
-   press. The button goes dark as soon as the press is taken and stays
-   dark through the warm-up. The latch locks again when the job ends.
+   press. The button is solid white from the moment the press is taken,
+   through the warm-up, and goes dark when a wait ends without one. The
+   latch locks again when the job ends.
 6. The ring plays to the end; the client supervises it and reports state.
    The button is solid white while the run moves (any action's, not only a
-   print's), breathes white while a press would resume a print (one paused
-   on the button, or one whose cooling hold has cleared and whose latch is
-   unlocked again), and is dark while the cooling verdict or a wedged feed
-   holds it, a print paused on the button under a cooling hold included,
-   since a press does not resume that one. It never breathes with the
-   latch locked. Once a second the client puts the
-   pattern back if something wrote over it, never over the cooling engine's
-   red flash
+   print's). It breathes white while a press would resume a print (one
+   paused on the button, or one whose cooling hold has cleared and whose
+   latch is unlocked again), and through the whole of a pause past the
+   grace: the press that re-arms, the wait for the engine, and the press
+   that resumes. It is solid amber while the cooling verdict or a wedged
+   feed holds the print, a print paused on the button under a cooling hold
+   included, since a press does not resume that one. Outside a pause past
+   the grace it never breathes with the latch locked. The client sends what
+   the button shows with every job-state report (`lamp` and `why`: `press`
+   with `arm` or `pause`, `run`, `wait` with `cooling` or `feed`, and
+   `off`; [The indication](forgectrl.md#the-indication)). Once a second the
+   client puts the light back if something wrote over it, never over the
+   cooling engine's red flash
    ([The button's light](forgectrl.md#the-buttons-light)).
 
 There is no live re-planning. The ring is filled before the button is asked
@@ -343,7 +349,7 @@ buffered at once, not how long a job may be (below).
       armed window's grace (`laser_disarm_s`) and then locked and disarmed
       (the pause bullet below). While the kernel refuses that unlock (the cooling
       engine still holds its own lock) the print stays held with the
-      button dark, the unlock is tried again, and the hold's bound
+      button solid amber, the unlock is tried again, and the hold's bound
       still applies. The press resumes it with the laser lead and
       `print:resumed`; a press taken while the latch was locked does not
       count; the lid, the interlock loop, or a cancel ends it; and a
@@ -433,7 +439,7 @@ buffered at once, not how long a job may be (below).
       control panel), or goes missing, while the button waits does not
       cancel the print, and no press is taken meanwhile:
       within one 100 ms pass the button goes dark and the latch is
-      locked, the verdict is waited out again, and the latch is unlocked
+      locked, the verdict is waited out again (the button solid amber), and the latch is unlocked
       and the press asked for anew once it clears. On that way around a
       missing verdict has 10 s (`VERDICT_STALL_GRACE_S`) before it is lost
       and the print canceled, and the whole arm is bounded from the first
@@ -623,7 +629,7 @@ buffered at once, not how long a job may be (below).
       the press that resumes it is taken after the unlock (a press made
       during the stop and the retrace does not count). While the kernel
       refuses that unlock (the cooling engine holds its own lock), the print
-      waits paused as under a verdict's lock: the button dark, a press
+      waits paused as under a verdict's lock: the button solid amber, a press
       resuming nothing, and the unlock tried again while the verdict is
       clean (`resume_ok` with `fire_ok`). The armed window
       stays open through the pause for its grace, the shared
@@ -632,16 +638,16 @@ buffered at once, not how long a job may be (below).
       covers its re-arm). A print still paused at the grace's end, or
       re-armed after a verdict's hold and still waiting for its press, is
       locked and disarmed (the engine's session stays open on the run's
-      fans) and stays paused, the button dark. The first press after that,
+      fans) and stays paused, the button breathing white. The first press after that,
       taken under the lock, which the hardware ignores, resumes nothing:
       it re-arms the session, and once the engine acknowledges the new
       window with a verdict that permits fire (`armed` and `fire_ok`) the
-      latch is unlocked and the button breathes. The second press resumes
+      latch is unlocked, the button breathing all the while. The second press resumes
       the print. The re-armed wait has the same grace. Lid, interlock,
       or a service cancel while paused cancel the job from where it stands.
       A cooling
-      verdict that locks the latch under the pause puts the button out; a
-      press then resumes nothing (it turns the pause into the verdict's
+      verdict that locks the latch under the pause, inside the grace, turns
+      the button solid amber; a press then resumes nothing (it turns the pause into the verdict's
       hold). The lock is released once the verdict permits fire again, the
       button breathes from then, and the press that resumes is taken with
       the latch unlocked. Motions and

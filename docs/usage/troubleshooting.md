@@ -45,11 +45,19 @@ flashes the button red too, with no banner: the Status tab's Controller
 mode card shows the motion fault and its **Retry**
 ([above](#the-machine-will-not-start-a-controller)).
 
+- **Fast or slow.** A fast flash is a fire, a crash, laser light with no
+  job armed, a fan failure, or the critical coolant line, while it lasts;
+  the siren sounds with it. Every other fault flashes slowly, and a flame, a
+  bump, or a coolant sensor sounds the two-tone alarm while it lasts. A
+  press of the button silences the siren or the alarm for the rest of that
+  fault; the flash stays ([The button](index.md#the-button)).
 - **While the cause stands**, deal with it: the verdicts are below.
 - **Once it has gone**, a fire, a crash, a fan failure, the critical line,
   or anything still wrong when its job ended stays in the banner with
   **Acknowledge**. Press it; no job fires until you do, and the button keeps
-  flashing. **Acknowledge** appears only once the cause has gone. Turning
+  flashing, slowly. After a fire, a crash, laser light with no job armed, a
+  fan failure, or the critical line the siren keeps sounding too, unless a
+  press silenced it. **Acknowledge** appears only once the cause has gone. Turning
   the machine off and on also clears it, with the banner and the notices:
   the machine keeps none of it across a restart. Find the cause before you
   run a job again.
@@ -75,7 +83,7 @@ its reference, and the controller starts; nothing else to do.
 | Alarm 3 at the button prompt, "laser fire blocked: a fault waits for its Acknowledge on the control panel" | A failure ended an earlier job, or still stood when it ended, and nobody has acknowledged it ([The button flashes red](#the-button-flashes-red)) | Read the banner on the control panel, press **Acknowledge**, `$X`, then start again. |
 | Alarm 3 after a long wait at the prompt | Nobody pressed within `laser_button_timeout_s` (default 300 s) | `$X` to clear, then start again. |
 | The job ends with a lid or interlock message, no alarm | The lid or the interlock loop opened during the job or the button wait; the job is canceled and the head returns to where the job started | Close the lid, start the job again; the next job asks for the button. |
-| The resume asks for the button again | The job sat paused past `laser_disarm_s` (default 60 s) and disarmed itself | Press the button. |
+| The resume asks for the button again | The job sat paused past `laser_disarm_s` (default 60 s) and disarmed itself, and the resume came from your sender or from a press that ended before the laser unlocked | Press the button. |
 | A resume is refused, "laser fire blocked: a cooling gate is closed - the job stays held" | The job disarmed itself during a cooling pause, and the cooling verdict still stands | Wait for the verdict to clear ([Cooling verdicts](#cooling-verdicts)); the button then breathes white and a press resumes the job. |
 | "laser off (M5): the armed window closed - the next M3 or M4 asks for the button" | The machine sat idle past `laser_disarm_s` with the laser still switched on by the last job | Nothing; the next job asks for the button. |
 | Alarm 3, "the laser window closed while the job waited - job stopped; start it again" | A job stood still for longer than `laser_disarm_s` (a sender that stopped sending, a long dwell), disarmed itself, and then tried to cut | `$X`, then start the job again. A job that must stand still that long needs a longer `laser_disarm_s` ([Settings](settings.md)). |
@@ -148,8 +156,8 @@ when; this is what you do.
 
 ## Cloud mode
 
-- **The button stays dark after you start a print.** The fans are coming
-  up, or the coolant is out of range. The button breathes white when the
+- **The button is solid amber after you start a print.** The fans are
+  coming up, or the coolant is out of range. The button breathes white when the
   machine is ready; press it then ([Cloud mode](cloud-mode.md#pause-cancel-and-park)).
 - **A print stopped and the button breathes white.** A cooling pause has
   cleared. Press the button to carry on.

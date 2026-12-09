@@ -6,7 +6,8 @@ title: Kernel module
 
 `glowforge.ko` is the kernel driver for the Glowforge factory control board. It
 exposes the machine to userspace as a sysfs tree under `/sys/glowforge/`, a
-pulse-stream character device `/dev/glowforge`, and LED class devices. This
+pulse-stream character device `/dev/glowforge`, a sound device
+`/dev/glowforge_sound`, and LED class devices. This
 page is the interface reference for the sysfs attributes and for the driver's
 safety functions. The pulse device, the ring, and the rules a feeder must obey
 are on [Pulse feeder contract](pulse-feeder-contract.md).
@@ -28,8 +29,8 @@ the readbacks observe is on [Safing chain](../machine/safing-chain.md).
 The module provides an interface to the Glowforge brand CNC laser hardware:
 the Basic, Plus, and Pro models on the factory i.MX6 control board. It owns
 the SDMA + EPIT pulse engine, the laser latch, the safety-chain readbacks, the
-PIC analog and digital I/O, the thermal outputs, the head peripherals, and the
-button and lid LEDs.
+PIC analog and digital I/O, the thermal outputs, the head peripherals, the
+speaker, and the button and lid LEDs.
 
 ### Build assumptions
 
@@ -59,8 +60,8 @@ and so is the script's use of the same bits
 ([`tests/sdma_script_test.c`](https://github.com/openglow-org/kernel-module-glowforge/blob/master/tests/sdma_script_test.c)).
 
 No driver of the module can be unbound through its own sysfs files. All
-four (`glowforge_cnc`, `glowforge_pic`, `glowforge_head`,
-`glowforge_thermal`) set `suppress_bind_attrs`, so sysfs gives them no
+five (`glowforge_cnc`, `glowforge_pic`, `glowforge_head`,
+`glowforge_thermal`, `glowforge_sound`) set `suppress_bind_attrs`, so sysfs gives them no
 `unbind`, and the open pulse device holds the module loaded: the data of a
 driver outlives every open file and every attribute access. Root can still
 unbind a driver that one of them depends on, such as the 40 V regulator's,
@@ -438,6 +439,16 @@ services daemon, cloud mode) are on
     |---x_step_current:      (RW) X-Axis stepper driver current
     |---y_step_current:      (RW) Y-Axis stepper driver current
 
+/sys/glowforge/sound     <- The speaker
+    |---cuts:                (RO) Sounds a run start silenced since module load
+    |---lead_ms:             (RW) Silent lead ahead of the amplifier's enable, ms
+    |---playing:             (RO) Whether a sound plays
+    |---prescale:            (RW) The PWM's clock divider (sets the sample rate)
+    |---rate:                (RO) Samples a second the device plays
+    |---settle_ms:           (RW) Silence after the amplifier's enable, ms
+    |---starved:             (RO) Times the PWM ran dry with more queued since module load
+    |---stop:                (WO) Stop the sound now
+
 /sys/glowforge/thermal   <- Cooling hardware
     |---exhaust_pwm:         (RW) Exhaust fan PWM output setting
     |---heater_lapses:       (RO) Heater leases that ran out since load
@@ -451,6 +462,8 @@ services daemon, cloud mode) are on
     |---water_pump_on:       (RW) Enable/Disable water pump
 
 /dev/glowforge:              (WO) Load/Clear program, reset positions
+
+/dev/glowforge_sound:        (WO) Samples for the speaker
 
 /sys/class/leds/button_led_X  <- Big Button LED interfaces
     |---pulse_off:           (RW) Off time in milliseconds
@@ -1405,6 +1418,116 @@ Read/Write, ASCII, 0-1023 (a 10-bit DAC value; the module refuses more)
 
 Y stepper drive current. 0 = minimum; the Y DAC scale differs from X by
 design. The factory runs 22, 5 at hold.
+
+## /sys/glowforge/sound
+
+The speaker. PWM3 drives the board's amplifier as an 8-bit DAC, and SPKR_EN
+(GPIO5_IO04, high for on) is the amplifier's enable. The driver takes
+samples from one writer on `/dev/glowforge_sound` and moves them into the
+PWM's four-sample FIFO from the PWM's own FIFO interrupt, which comes
+while two or more slots are empty. Each sample plays for eight PWM
+periods. The driver uses no timer and no SDMA channel: the pulse ring stays
+the SDMA's only client.
+
+A sample is one unsigned byte, mono, with 128 as silence. The device plays
+`rate` samples a second and converts nothing: a writer makes its samples
+at that rate. The rate is the PWM's clock over `prescale`, 256 counts a
+period and eight periods a sample: 16113 a second on the bench reference
+at the default divider of 2 (a 66 MHz clock).
+
+### A sound and a run never play together
+
+The gate between them is in the stepper driver's data, under the lock a
+run commits under:
+
+- **A sound starts only while no run plays.** A write that would start a
+  sound is refused with `EBUSY` while the engine's state is `running` or a
+  run start is under way, and nothing is queued. The sound's hardware
+  starts inside the same hold of the lock as that answer, so no run can
+  commit between the two.
+- **A run start silences a playing sound.** The commit of a run stops the
+  PWM, turns the amplifier off and drops what is queued, before the
+  engine's timer starts. A run never waits for a sound. `cuts` counts
+  these.
+- **The stepper driver's remove silences a playing sound**, and no sound
+  starts after it. A sound plays only under a probed stepper driver:
+  without one a write is refused with `ENODEV`.
+
+A single lens step (`cnc/z_step`) is not a run and silences nothing.
+
+The rules are host-tested
+([`tests/sound_test.c`](https://github.com/openglow-org/kernel-module-glowforge/blob/master/tests/sound_test.c)),
+and a lint holds the calls where the rules need them: the silence straight
+before the commit goes to the running state, and the start and the end
+each in one hold of the lock
+([`tests/start_lint.pl`](https://github.com/openglow-org/kernel-module-glowforge/blob/master/tests/start_lint.pl)).
+
+### The sound device
+
+`/dev/glowforge_sound` takes one open at a time; a second is refused with
+`EBUSY`.
+
+- **write** queues samples and starts the sound if none plays. The queue
+  holds 16384 samples. A write blocks while the queue is full; on a
+  non-blocking file it returns `EAGAIN` instead. `EBUSY`: a run plays or
+  is starting, or the sound was silenced or stopped during this write.
+- **fsync** returns when the sound has ended.
+- **close** leaves the sound to play out what is queued.
+
+A sound opens with a lead: `lead_ms` of silence played with the amplifier
+off, so the output settles unheard. The amplifier comes on when the lead is
+spent, and `settle_ms` more of silence follows, because the amplifier
+passes no sound for a moment after its enable: on the bench reference a
+sound with no settle loses its beginning. The writer's first sample plays
+after both. When the queue runs empty the PWM holds its last sample;
+20 to 30 ms later, if nothing more was written, the amplifier goes off and the
+PWM stops. A writer that comes back before then plays on with no
+gap in the amplifier's enable. A writer ends its sound on 128.
+
+The driver's shutdown hook (halt, power-off, reboot) stops the sound and
+turns the amplifier off.
+
+### cuts
+
+Sounds a run start silenced since module load.
+
+### lead_ms
+
+The silent lead ahead of the amplifier's enable, in milliseconds: 0 to 500,
+50 at load. A write while a sound plays is refused with `EBUSY`.
+
+### playing
+
+1 while a sound plays, from its start until the amplifier goes off after its last
+sample; 0 otherwise.
+
+### prescale
+
+The PWM's clock divider: 1 to 4, 2 at load. It sets the carrier and with
+it `rate`: on the bench reference 1 gives 32226 samples a second, 2 gives
+16113 and 4 gives 8056. A write while a sound plays is refused with
+`EBUSY`.
+
+### rate
+
+Samples a second the device plays, at the `prescale` in force.
+
+### settle_ms
+
+The silence between the amplifier's enable and the writer's first sample,
+in milliseconds: 0 to 500, 150 at load. A write while a sound plays is
+refused with `EBUSY`.
+
+### starved
+
+Times the FIFO interrupt found the FIFO empty with more samples queued,
+since module load. Each is a moment the PWM held one sample longer than
+its time: the interrupt was served late.
+
+### stop
+
+Any write stops the sound now and drops what is queued. A write in
+progress is answered `EBUSY`.
 
 ## /sys/glowforge/thermal
 

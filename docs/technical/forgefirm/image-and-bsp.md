@@ -524,7 +524,7 @@ The kernel configuration is `imx_v6_v7_defconfig` with the fragment
 `glowforge.cfg` merged on top. That defconfig targets every i.MX6 and i.MX7
 board NXP shipped; the fragment turns the result into the kernel for one
 board: an i.MX6 Solo with UART, eCSPI2 (the PIC), I2C1 and I2C4,
-three uSDHC ports (WL1805 SDIO, SD, eMMC), PWM1, PWM2, and PWM4, EPIT1 and
+three uSDHC ports (WL1805 SDIO, SD, eMMC), PWM1, PWM2, PWM3, and PWM4, EPIT1 and
 EPIT2, SDMA, MIPI CSI-2 into the IPU, the VPU, the GPU, CAAM, OCOTP, the
 SNVS RTC, WDOG1, and the glowforge nodes. Every line in the fragment must
 survive the merge as written, and the kernel build checks it: a `CONFIG_`
@@ -568,8 +568,9 @@ WL1805 is Wi-Fi only) and every other WLAN vendor, SATA, SCSI, PCI, MTD, RAM
 disks, network filesystems, FUSE, quota, optical formats, the display path
 (DRM_IMX, HDMI, LVDS, panels, bridges, the framebuffer layer, the virtual
 console, backlights; the GPU and the IPU core stay: DRM plus etnaviv for the
-demosaic and the IPU for CSI capture), sound (the factory buzzer driver is
-not part of ForgeFIRM), input beyond the gpio-keys switch block
+demosaic and the IPU for CSI capture), the sound subsystem (the speaker is
+`glowforge.ko`'s own device on PWM3,
+[The kernel module](kernel-module.md#sysglowforgesound)), input beyond the gpio-keys switch block
 (touchscreens, mice, HID, the evbug handler), non-camera media (analog and
 digital TV, radio, SDR, CEC, PXP, other sensors), PMICs and GPIO expanders
 for other boards, the individual LED trigger drivers (the trigger core

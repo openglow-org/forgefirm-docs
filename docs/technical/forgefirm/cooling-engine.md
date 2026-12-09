@@ -852,9 +852,13 @@ starts the print.
 Some of what blocks firing is the machine's own to wait out: the warm-up, a
 cold or a hot loop, an extension's hold. The rest needs a person to look:
 `FIRE`, `CRASH`, `EMISSION`, `FLAME`, `BUMP`, `AIRFLOW`, `CRITICAL`, and `SENSOR`. While
-one of these is the verdict, the engine flashes the machine's button red,
-1 s on and 1 s off, and the panel says why. Red always means firing is
-blocked. `WARMUP`, `COLD`, `OVERTEMP`, `EXT`, and an open lid never light
+one of these is the verdict, the engine flashes the machine's button red
+and the panel says why: fast (0.24 s on, 0.24 s off) while a cause of the
+fail tier (`FIRE`, `CRASH`, `EMISSION`, `AIRFLOW`, `CRITICAL`) stands, slow
+(1 s on, 1 s off) for everything else that wants the red, a failure that
+waits for its acknowledgment included. Red always means firing is
+blocked. The speaker sounds beside the flash
+([Sounds](forgectrl.md#sounds)). `WARMUP`, `COLD`, `OVERTEMP`, `EXT`, and an open lid never light
 it. A failed motion check flashes it too, until a retry clears the motion
 fault ([Mode supervision](forgectrl.md#mode-supervision)).
 
@@ -1424,6 +1428,7 @@ parameters:
 
 ```
 mode=idle|run|cooldown & armed=0|1
+    [ & lamp=off|press|run|wait|act|alarm & why=<word> ]
     [ & air_assist=0..1023 & exhaust=0..65535 & intake=0..65535 ]
     [ & coolant_max_c=<C> & coolant_min_c=<C>
       & exhaust_min_rpm=<rpm> & intake_min_rpm=<rpm> & air_assist_min_rpm=<rpm> ]
@@ -1455,6 +1460,12 @@ mode=idle|run|cooldown & armed=0|1
   passes the factory pulse-header duties; GRBL mode omits them, so the
   configured/factory defaults apply). Out-of-range values fall back to
   defaults.
+- `lamp` and `why` are the light the controller shows on the button and the
+  word that says why, in the vocabulary of
+  [The indication](forgectrl.md#the-indication). The cloud client sends
+  them; the GRBL controller publishes its own in its state file instead. A
+  word outside the vocabulary is refused (400); an absent one reads as
+  `off` and no why.
 - The limit parameters are the job's envelope: the pulse header's `CMrx` and
   `CMrn` (millidegrees, sent as degrees) and the tach maximum periods
   `EFrx`, `IFrx`, and `AArx` (sent as the minimum speed they mean in the

@@ -343,7 +343,7 @@ costs one bounded error, never a pinned thread.
 | `GET /wiz/record?download=1`, `GET /wiz/record.html`, `POST /wiz/changed` (`what`) | The record as a download named after the sheet id; the printable summary (`recordhtml.c`: one page, no script, every value escaped, the steps in catalog order with the sentence, the settings written with their values before, and the numbers); a replaced part or a service mapped to the steps it recommends again (`setup.c`: the table of changes, each naming the steps that measure or prove the new part; a run of a step clears its flag). The record routes take a login session or the token |
 | `POST /wiz/<id>/start`, `POST /wiz/<id>/answer` (`seq`, `value`), `POST /wiz/<id>/abort`, `POST /wiz/<id>/takeover`, `GET /wiz/dark`, `GET /wiz/shot?cam=lid` or `?cam=head` | The checks (the dark wizards) and the laser burns (the live wizards): one runs at a time on a worker thread; the status carries the phase, the progress, the time so far, the log, the open prompt with its sequence number and how long it waits (`timeout_s`, `since_s`), the result (a burn's carries a `summary` sentence), the settings the wizard wrote with their values before (`applied`), and the run's ownership (`owned`: a login session drives it; `mine`: the requester's); the login session that started a run answers and aborts it, another session is refused (409) until it takes the run over, and a requester with no session (a tool with the token) is never held back; the shot is the cameras check's last snapshot. `tests/host_ext.sh` proves `owned`, `mine`, the 409, and the takeover on a host |
 | `GET /wiz/sheet.svg?card=<id>`, `GET /wiz/sheet.gcode?card=<id>` | A laser burn's preview (the drawing the daemon streams) and its program body, for `laser.focus` and `laser.floor`; the live wizards stream their programs through the daemon's own sender (`jobstream.c`: lines in flight up to half the controller's RX ring, ok per line, a $ command, M102 and the program end sent alone as barriers, the emission witnesses sampled at 25 Hz) in loopback posture, with the lens referenced on its hall sensor first; each program's frame and tail are under [The setup burns and the lens](#the-setup-burns-and-the-lens), and the focus burn's result is the focus model in the lens's own half-steps ([The motion hardware](../machine/motion-hardware.md#the-lens-and-its-travel)) |
-| `GET /status` | Machine operational status as JSON: state, position with `homed_axes` naming the axes that carry a reference and `home_source` naming what set it (`gfcloud`, `manual`, or `startup` for the lens reference alone), `motors_released` (the release marker stands, [Homing](homing.md#the-motor-release)), `lease` (who has the machine, [The machine lease](#the-machine-lease)), `sender_out` (the package that keeps the Grbl sender out, and the notice when one stopped while it did, as `GET /motion/sender` answers), fans, coolant, switches, `gates_off`, `temps`, `sys`, the `grbl` block ([Telemetry](#telemetry)) |
+| `GET /status` | Machine operational status as JSON: state, position with `homed_axes` naming the axes that carry a reference and `home_source` naming what set it (`gfcloud`, `manual`, or `startup` for the lens reference alone), `motors_released` (the release marker stands, [Homing](homing.md#the-motor-release)), `lease` (who has the machine, [The machine lease](#the-machine-lease)), `sender_out` (the package that keeps the Grbl sender out, and the notice when one stopped while it did, as `GET /motion/sender` answers), fans, coolant, switches, `gates_off`, `temps`, `sys`, the `grbl` block ([Telemetry](#telemetry)), and `indication`, what the running controller's light on the button says ([The indication](#the-indication)) |
 | `GET /settings` | Current settings as JSON, plus `machine_id` (the fuse-derived identity), the firmware version, `tls_fingerprint`, and the `gates` table: range, recommended band, off end, and state per gate setting |
 | `POST /settings?key=value&...` | Set any subset of known keys. An empty value clears a key to its built-in default. Refused (409) unless the machine is idle. `cloud_enabled=1` from 0 takes `phrase=I UNDERSTAND` (400 without it); `cloud_enabled=0` takes `homing_mode` to `none` and `controller_mode` to `grbl` when they point at the cloud. The stored mode is the mode that runs: a write that would select cloud mode is refused (409, `POST /mode` makes that switch), and one that leaves cloud mode (`controller_mode=grbl`, or `cloud_enabled=0`) first switches a running cloud client to GRBL as `POST /mode` does, refused (409) with that switch's reason |
 | `GET /mode` | Supervisor state: mode, controller (`running`, `stopped`, `standby`, `waiting` with `why` naming what is open, `motion-fault`, or `gated` with `why`), pid, motion verdict, `stepper_fault` (a motion fault stands and the kernel reads `fault`), and `why` behind an unverified or faulted verdict (the probe's own words) |
@@ -357,7 +357,7 @@ costs one bounded error, never a pinned thread.
 | `POST /motion/home` | A manual home (`$H`), accepted only while `homing_mode = manual`, where it moves nothing, or only the jog to the origin a manual home offset asks for. 409 under every other method: a homing session is a Grbl sender's to start |
 | `POST /motion/tray?tray=in\|out` | The crumb tray's mode (the port's `tray` op, [The grblHAL driver](grblhal-driver.md#the-crumb-tray)): moves nothing, 409 unless the controller is Idle. The panel's own, like the two above. `/status` reads the mode from the controller's marker as `lens.tray`, with `lens.tray_offset_mm`, and moves `lens.reach_min` and `reach_max` up by the offset on the lens step grid while the tray is out. A change of `tray_offset_mm` is refused (409) while the tray is out, and so is every setup card (`POST /wiz/<card>/start`) |
 | `GET /motion/sender`, `POST /motion/sender` | Keeping the Grbl sender out ([A package keeps the Grbl sender out](extensions.md#a-package-keeps-the-grbl-sender-out)). `GET` answers `{"holder": {"id", "for_s"} or null, "notice": {"id", "why": "stopped"} or null}`. The operator's `POST`: `out=0` lets the sender back in, `notice=clear` clears the notice. Only the extension host names a package (`id`), 403 for anybody else: `out=1` keeps the sender out for it and `out=0` ends that, both answering `{"out", "released"}` as `GET` with `id` does; 409 in words when the controller refuses (the machine is not idle, the sender is sending), another package holds it, the lease is taken, or the operator let the sender back in on this package's claim. No scoped token reaches the route (403) |
-| `POST /cool/state` | Controller job-state report, level-triggered at ~1 Hz; a loopback peer that presents the secret the supervisor handed the running controller, and nobody else ([Cooling engine](cooling-engine.md#job-state-reports)) |
+| `POST /cool/state` | Controller job-state report, level-triggered at ~1 Hz, with the cloud client's light on the button (`lamp`, `why`); a loopback peer that presents the secret the supervisor handed the running controller, and nobody else ([Cooling engine](cooling-engine.md#job-state-reports)) |
 | `GET /cool/status` | Cooling-engine state: phase, verdict, `fire_ok`, `hold`, `resume_ok`, temps, report age, `gates_off`, the effective `limits`, `fan_gates`, `fire_watch`, `accel_watch`, `quiet_hold`, `armed`, `window` (the open window's identity), `ack_wait`, `attention`, `notices` ([The operator's attention](cooling-engine.md#the-operators-attention)) |
 | `POST /cool/attention/ack` | The operator's acknowledgment of a failure that blocks firing after its verdict has gone (the verdict `ACK`); no button press needed. 409 "the failure still stands" while its cause is live ([The operator's attention](cooling-engine.md#the-operators-attention)) |
 | `POST /cool/notices/dismiss?upto=<seq>` | Removes the notices of faults that cleared on their own, up to and including `seq`; every one when `upto` is left out |
@@ -916,38 +916,45 @@ Who reads what:
 
 The button's RGB LED
 ([`button_led_1` to `_3`](kernel-module.md#button_led_1-button_led_2-button_led_3))
-says what the machine wants from the operator. What each light means is on
-the operator's pages ([The button](../../usage/index.md#the-button), and
+says what the machine wants from the operator. This page owns what each
+light means and who writes it; the operator's pages give the short version
+([The button](../../usage/index.md#the-button), and
 [What the button says](../../usage/setup.md#what-the-button-says) for the
-setup's colors); this table is who writes each, and when:
+setup's colors).
 
-| The light | Who writes it, and when |
-|---|---|
-| Breathing white | The running controller: the GRBL arm and re-arm ([The armed window](grblhal-driver.md#the-armed-window)); the cloud client's button wait, dark again the moment the press is taken, a print paused on the button while a press would resume it, and a print whose cooling hold has cleared, waiting with the latch unlocked for the press that resumes it ([Cloud mode](cloud-mode.md#how-a-job-runs)) |
-| Solid white | The GRBL controller in a cycle, a jog, or homing; the cloud client while a print or another motion of the service's runs; forgectrl while the motion check moves the head, and while a setup check holds the machine with the controller stopped |
-| Red, flashing slowly (1 s on, 1 s off) | The cooling engine, over any controller ([The operator's attention](cooling-engine.md#the-operators-attention)) |
-| Breathing teal | forgectrl's setup, for the press that accepts the advisories ([Setup and the gate](#setup-and-the-gate)) |
-| Blinking amber | forgectrl, while a check or the motion check waits for the lid, and for the password reset hold at start. A check that leaves the controller running (Cameras, Bed size) shares the LED with it: the running GRBL controller writes its own pattern back within a second (below), so the amber shows briefly there |
-| Solid green | forgectrl's setup, when the guided run ends with nothing recommended |
-| Dark | Each writer above, when it has nothing to ask of the operator; the GRBL controller also under a job paused or held; the cloud client also while a print waits out the cooling verdict before its button wait, from the press until the print moves, and while the cooling engine or the pulse feed holds a print |
+| The light | What it says | Who writes it, and when |
+|---|---|---|
+| Dark | Nothing is asked of the operator | Each writer below, when it has nothing to show. The GRBL controller also while a job is held with the button reserved for a prompt ([The reserved button](cooling-engine.md#the-reserved-button)), and in an alarm held by a release of the motors ([Homing](homing.md#the-motor-release)). The cloud client also from the moment a run ends or a wait ends without a press |
+| Solid white (red 200, green 255, blue 255) | The machine is working | The GRBL controller in a cycle, a jog, or homing, and while the lid policy cancels a job; the cloud client from the press it takes to the end of the run, and while a print or another motion of the service's moves; forgectrl while the motion check moves the head, and while a setup check holds the machine with the controller stopped |
+| Breathing white (1.8 s up, 1.8 s down) | A press of the button starts or resumes the job, and only that | The GRBL controller's arm wait ([The armed window](grblhal-driver.md#the-armed-window)), its re-arm wait, and a held job that a press resumes ([Lid, interlock, and button](grblhal-driver.md#lid-interlock-and-button)); the cloud client's button wait, and a paused print that a press resumes, through the whole of a pause past the grace ([Cloud mode](cloud-mode.md#how-a-job-runs)) |
+| Solid amber (red 255, green 110, blue 0) | The job is stopped and waits on the machine; it goes on by itself, and a press does nothing | The GRBL controller while a cooling hold holds a job; the cloud client while a print waits out the cooling verdict before its button wait, and while the cooling verdict or the pulse feed holds a print |
+| Blinking amber (0.35 s on, 0.35 s off) | Something is wanted somewhere other than the button: the lid, the Grbl sender, the control panel | The GRBL controller while a job is held with the lid open, with no Grbl sender connected, by an M-code that failed or did not answer, or with the cooling service not heard; forgectrl while a check or the motion check waits for the lid, and for the password reset hold at start. A check that leaves the controller running (Cameras, Bed size) shares the LED with it: the running GRBL controller writes its own light back within a second (below), so the amber shows briefly there |
+| Red, flashing slowly (1 s on, 1 s off) | A fault; the control panel names it | The cooling engine, over any controller: a live cause of `FLAME`, `BUMP`, or `SENSOR`, a failure that waits for its acknowledgment, or a motion fault ([The operator's attention](cooling-engine.md#the-operators-attention)) |
+| Red, flashing fast (0.24 s on, 0.24 s off) | A fault that is a danger while it lasts | The cooling engine, over any controller, while a cause of the fail tier (`FIRE`, `CRASH`, `EMISSION`, `AIRFLOW`, `CRITICAL`) stands. Once the cause has gone and the failure waits for its **Acknowledge**, the flash is the slow one |
+| Solid red | The controller is in an alarm, cleared from the Grbl sender | The GRBL controller in an alarm or an emergency stop |
+| Breathing teal | The setup's press | forgectrl's setup, for the press that accepts the advisories ([Setup and the gate](#setup-and-the-gate)) |
+| Solid green | The setup is done | forgectrl's setup, when the guided run ends with nothing recommended |
 
-A controller writes the LED when what it shows changes, and each write
-stops the pulse first, because the LED trigger keeps a pulse running under a
-new target. Once a second it also reads the LED back against the pattern it
-set (breathing white, solid white, or dark) and writes that pattern again if
-something wrote over it, never over the red flash itself: the flash, when it
-ends, leaves the button dark, so a press wait under it breathes again then
-(`lamp_keep` in the GRBL controller, `_lamp_keep` in the cloud client).
-The white of both patterns is red 200, green 255, blue 255 on the three
-targets, the factory firmware's white
+**The red flash stands over every other light.** The engine reads the LED
+back at every tick, puts the flash back within that tick, and never
+rewrites a flash that stands at the period it wants, which would restart
+it. A controller writes the LED when what it shows changes, and each write
+stops the pulse first, because the LED trigger keeps a pulse running under
+the next target. Once a second it also reads the LED back against the light it
+set and writes that light again if something wrote over it, never over the
+red flash itself: the flash, when it ends, leaves the button dark, so a
+press wait under it breathes again then (`lamp_keep` in the GRBL
+controller, `_lamp_keep` in the cloud client). The GRBL controller's light
+that follows the machine's state is not written over the flash either: a
+change under it is recorded and written once the flash has ended. The
+white of both white lights is the factory firmware's white
 ([Factory firmware](../machine/factory-firmware.md#the-factorys-button-lights)),
-and the breathing one swings each channel between dark and its own level
-([LEDs](kernel-module.md#leds)). Solid white is read back as no pulse and
-the three targets at those levels. The GRBL controller's lamp that follows
-the machine's state is not written over the flash either: a change under
-it is recorded and written once the flash has ended. The cloud client's
-cleanup after every action puts the button out only where the light is its
-own breathing or solid white, or cannot be read.
+and a pulsing light swings each lit channel between dark and its own level,
+so the color keeps through the pulse ([LEDs](kernel-module.md#leds)). A
+solid light is read back as no pulse and the three targets at its levels.
+The cloud client's cleanup after every action puts the button out only
+where the light is its own breathing white, solid white, or solid amber, or
+cannot be read.
 forgectrl writes its patterns only while no controller runs, the red flash
 excepted. The engine puts the flash out only while the button still reads
 as the flash, or cannot be read: a button another owner has written since
@@ -957,6 +964,81 @@ that reads dark): the supervisor's wait for the enclosure writes the amber
 again on each pass, and the setup's acceptance press writes the teal again
 on each status poll while it waits. The setup's laser burns read the LED back to prompt the
 press: all three channels pulsing is breathing white (`led_asks_press`).
+
+#### The indication
+
+Each controller says in words what its light shows and why, the
+indication. The lamp is one of `off`, `press` (breathing white), `run`
+(solid white), `wait` (solid amber), `act` (blinking amber), and `alarm`
+(solid red). The why is empty or one of:
+
+| Why | Lamp | Said by | The job |
+|---|---|---|---|
+| `arm` | `press` | Both controllers | Waits for the press of its first laser-on |
+| `pause` | `press` | Both controllers | Is paused or held, and a press resumes it (in GRBL mode, also the re-arm's wait) |
+| `cooling` | `wait` | Both controllers | Is held by the cooling verdict |
+| `feed` | `wait` | The cloud client | Is held while the pulse feed catches up |
+| `lid` | `act` | The GRBL controller | Is held with the lid open |
+| `sender` | `act` | The GRBL controller | Is held with no Grbl sender connected |
+| `mcode` | `act` | The GRBL controller | Is held by an M-code of its own: a package's command that failed or did not answer ([A package's M-code](extensions.md#a-packages-m-code)), or a crumb tray switch that did not take ([The crumb tray](grblhal-driver.md#the-crumb-tray)) |
+| `service` | `act` | The GRBL controller | Is held with the cooling service not heard: its reports unanswered, or no fresh verdict |
+| `alarm` | `alarm` | The GRBL controller | The controller is in an alarm |
+
+The GRBL controller publishes its indication in its state file
+(`"indication":{"lamp":"..","why":".."}`,
+[Controller state reports](#controller-state-reports)); the cloud client
+sends it as `lamp` and `why` on every job-state report
+([Job-state reports](cooling-engine.md#job-state-reports)), which refuses a
+word outside the vocabulary with 400. forgectrl reads the indication of the
+controller the supervisor runs (the GRBL controller's from its state file,
+when the file is current; the cloud client's from its last report, while
+that is under 5 s old) and carries it in `GET /status` as
+`"indication":{"lamp":"..","why":".."}`: `off` and an empty why with no
+controller running, a state nobody vouches for, or a stale report. The
+control panel shows a banner over every tab for `wait`, `act`, and `alarm`
+that says what the job waits for and what the button shows. While a fault
+stands, the fault's own banner speaks for a job the cooling engine holds
+(`wait`, and `act` with the why `service`), and this one stays away. The
+sound player reads the same indication ([Sounds](#sounds)).
+
+### Sounds
+
+forgectrl's sound player says the machine's state out loud on the speaker,
+through the kernel module's sound device
+([/sys/glowforge/sound](kernel-module.md#sysglowforgesound)). It runs on a
+thread of its own every 100 ms, reads the cooling engine's attention, the
+supervisor's motion fault, and the running controller's indication
+([The indication](#the-indication)), and never blocks anything else. The
+sounds, highest first; a rule that is active silences the plays of every
+rule below it, and a fault silenced by a press stands over them all the same:
+
+| Sound | When it plays |
+|---|---|
+| Siren (a tone swept up and down, twice) | While a cause of the fail tier (`FIRE`, `CRASH`, `EMISSION`, `AIRFLOW`, `CRITICAL`) stands, and after it, until the failure is acknowledged: every 5 s, start to start, at full level whatever `sound_volume` says |
+| Alarm (two tones alternating, four times) | While a cause of `SENSOR`, `FLAME`, or `BUMP` stands: every 15 s, start to start |
+| Buzz (two low buzzes) | Once, when a motion fault comes, or when the controller's lamp becomes `alarm` |
+| Double (two short beeps) | When the lamp becomes `act` for anything but the lid, or becomes `press` straight from `wait` (a job that waited on the machine asks for the press): at once, then every 60 s, three plays in all, while the lamp and the why stay |
+| Falling (two tones, high then low) | Once, when the lamp goes from `run` straight to `wait`: a job comes to wait on the machine |
+
+**A press of the button silences the fault.** A press while the siren or
+the alarm sounds stops the sound at once and silences both for the rest of
+that fault, until it is acknowledged or ends by itself. The red flash
+stays. A fault silenced below the fail tier that rises to it sounds the
+siren again. The player reads the press from the switch word and takes it
+from no other reader: what a press does elsewhere does not change.
+
+**The volume** is the `sound_volume` setting, a whole number from 0 to 100,
+default 60 ([Settings](../../usage/settings.md#general-keys)), read within
+a second of a change. 0 silences every sound but the siren, which plays at
+full level whatever the setting.
+
+**The device.** A sound plays only while no run plays
+([A sound and a run never play together](kernel-module.md#a-sound-and-a-run-never-play-together)).
+A play the device refuses as busy at its start is asked again at each tick
+for 5 s, then dropped; a play a run start silences loses the rest. With no
+sound device (no sound driver, or no stepper driver loaded) the machine is
+quiet, and the player looks for the device again every 10 s. The host
+tests move the device with the test hook `GF_SOUND_DEV`.
 
 ## Safety-chain readbacks
 
@@ -1136,8 +1218,10 @@ atomically on change from the controller's protocol thread:
 - `grbl.state`: one JSON object with `ts_mono` for age, the machine state
   and alarm code, the sender session (connected, generation, seconds
   connected, peer address), the laser's armed window, arming wait, dose
-  model and floor, the exact `[GC:...]` modal report, the feed and rapid
-  override percents, and the driver version; rewritten on change plus a 5 s
+  model and floor, the indication of the button's light
+  (`"indication":{"lamp":"..","why":".."}`,
+  [The indication](#the-indication)), the exact `[GC:...]` modal report,
+  the feed and rapid override percents, and the driver version; rewritten on change plus a 5 s
   heartbeat. forgectrl echoes it in `GET /status` as
   `"grbl":{"age_s":...,"report":{...}}` only while the supervisor holds a
   live GRBL controller. A dead controller, a torn body, or an absurd age all

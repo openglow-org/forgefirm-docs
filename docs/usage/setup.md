@@ -349,7 +349,7 @@ The button's light is the machine's voice during the setup, in the same
 language as always ([The button](index.md#the-button)): a burn waits for
 your press with breathing white, as any job does, and solid white also
 shows while a check works with no controller running (a calibration, the
-lens reference, the fans). The setup adds three colors of its own:
+lens reference, the fans). The setup also shows three lights:
 
 | The light | What it means |
 |---|---|

@@ -162,8 +162,8 @@ overheating loop. The banner says so.
 | A fan under its floor for three seconds after the grace | `AIRFLOW`: motion stopped and the laser locked at once, fire blocked, hold, no resume this job (a resume under it is held again within a second; reset the job); fans held at run duty; the next job starts the gates fresh. |
 | Purge-air current absent at run duty | `AIRFLOW`, the same way. |
 | A gate setting at its off end (ceiling 60 °C, a fan floor 0) | No verdict from that gate; a run-start log line, `gates_off` in `/status`, and a standing panel banner. |
-| `FIRE`, `CRASH`, `EMISSION`, `FLAME`, `BUMP`, `AIRFLOW`, `CRITICAL`, or `SENSOR` stands | The button flashes red and a banner on the control panel says why. |
-| The cause of `FIRE`, `CRASH`, `EMISSION`, `AIRFLOW`, or `CRITICAL` has gone, or one of the verdicts above still stood when its job ended and has since cleared | `ACK`: fire blocked, the button still red, until you press **Acknowledge** on the control panel or the machine restarts ([The button flashes red](troubleshooting.md#the-button-flashes-red)). |
+| `FIRE`, `CRASH`, `EMISSION`, `FLAME`, `BUMP`, `AIRFLOW`, `CRITICAL`, or `SENSOR` stands | The button flashes red (fast for `FIRE`, `CRASH`, `EMISSION`, `AIRFLOW`, and `CRITICAL`, slow for the others), the machine sounds (a siren or an alarm), and a banner on the control panel says why ([The button](index.md#the-button)). |
+| The cause of `FIRE`, `CRASH`, `EMISSION`, `AIRFLOW`, or `CRITICAL` has gone, or one of the verdicts above stood when its job ended and has since cleared | `ACK`: fire blocked, the button flashing red slowly (the siren sounding after one of the first five), until you press **Acknowledge** on the control panel or the machine restarts ([The button flashes red](troubleshooting.md#the-button-flashes-red)). |
 | One of those clears on its own | A notice on the control panel; it blocks nothing. |
 | Job ends | 15 s smoke clear at run duty, then reduced airflow until the loop is under the resume gate. |
 | Controller stops reporting | Fire blocked at once, stand-down through cooldown. |
@@ -174,7 +174,7 @@ overheating loop. The banner says so.
 
 In GRBL mode the verdicts fall into two tiers as you see them. A pause-tier
 hold (`OVERTEMP`, `COLD`, `WARMUP`, `SENSOR`, `FANS`, `FLAME`, `BUMP`, or a
-verdict gone stale) holds the job where it is. When the verdict clears, the job
+verdict gone stale) holds the job where it is, the button solid amber. When the verdict clears, the job
 resumes by itself, unless you paused it from your sender (`!`) while it was held (it then
 waits for your `~` or press), or the pause lasted long enough to disarm the
 laser: then the button breathes white, and your press resumes the job
