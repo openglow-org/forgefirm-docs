@@ -99,7 +99,7 @@ extra:
   # recipe pins.
   sources:
     kernel-module-glowforge: 46cfdde2720c4fd48c55f0484cf94702cae284fd
-    forgectrl: 96cbc6e5ef913515d0d6121de032d52585ee92ab
+    forgectrl: 87e57b85266fc5ae1de4cfd9b2d045aba1a35917
     grblHAL-glowforge: df8ba9e6d3701270e2f5bdba8c3e82f9c2643263
   social:
     - icon: fontawesome/brands/github

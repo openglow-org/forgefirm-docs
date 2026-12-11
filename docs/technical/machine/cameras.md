@@ -58,9 +58,9 @@ it asks for less, is on
 | Mirroring | a mirror register |
 
 Three of those the board takes away rather than ForgeFIRM: the receiver
-cannot take the 8 MP sensor's widest frame at 10 bits, the mirror register
-breaks capture, and only one camera can be capturing at a time. Those are
-below.
+cannot take the 8 MP sensor's widest frame at 10 bits, the 5 MP sensor's
+mirror register breaks capture, and only one camera can be capturing at a
+time. Those are below.
 
 ### Resolution and frame rate on a 5 MP machine
 
@@ -101,18 +101,24 @@ resolution, and it costs nothing, because the delivered JPEG was going to be
 The result is about 15 frames per second off the sensor, and roughly the same
 bytes per second across the bus as a 5 MP machine at its own full frame.
 
-### The mirror register breaks capture
+### The mirror register breaks capture on a 5 MP sensor
 
-Both sensors carry a mirror register that would flip the image horizontally
+The OV5648 carries a mirror register that would flip the image horizontally
 for free. **Setting it breaks the board's capture path**: frames stop
 completing altogether. The flip is done in software instead, while the image
 is being demosaiced, at a negligible cost and with an identical result.
 
-### One consequence for 8 MP color
+The OV8856's mirror and flip registers work. On the bench reference fitted
+with an OV8856 module they turn the picture on either axis while it streams,
+and the colors hold. ForgeFIRM sets an 8 MP lid camera's orientation with
+them ([the video pipeline](../forgefirm/video-pipeline.md#the-sensor-profile)).
 
-The OV8856's driver publishes no red or blue balance controls at all, so an
-8 MP machine's images are less color-correct than a 5 MP machine's. Its
-exposure and gain values are untested on real hardware.
+### 8 MP exposure and color
+
+The OV8856's driver has no automatic exposure or white balance. It takes an
+exposure, a gain, and a gain for each of the red and blue channels, and
+ForgeFIRM sets all four by hand
+([the video pipeline](../forgefirm/video-pipeline.md#the-sensor-profile)).
 
 ## Status of 8 MP ("HD") machines
 
@@ -121,12 +127,19 @@ OV8856, including the 8-bit full-resolution mode described above, the
 device-tree entries, and a capture path that picks its geometry and sensor
 controls from whichever sensor bound.
 
-**None of it has run on an 8 MP machine.** No such unit has been available to
-test against, so treat 8 MP support as untested rather than working: whether
-the receiver locks onto the full-resolution mode, and what exposure and gain
-the sensor actually wants, can only be settled on that hardware. The frame-rate
-and CPU figures on [Cameras](../../usage/cameras.md) are from a 5 MP machine
-and do not carry over: an HD machine demosaics 60 % more pixels per frame.
-Reports from anyone with an HD machine are welcome.
+It runs on the bench reference fitted with an OV8856 camera module in the lid
+camera's place. The driver that matches the fitted sensor binds, the receiver
+takes the full-resolution mode with no errors, the lid streams at 15 frames
+per second and returns 3264 × 2448 snapshots, and a white sheet on the bed
+reads neutral under the lid lamp.
+
+**It has not run on a factory 8 MP machine.** No such unit has been available
+to test against, so three things are unconfirmed on one: which way its lid
+camera is mounted (two settings turn the picture on either axis,
+[Settings](../../usage/settings.md)), what exposure and color balance its own
+lens wants, and its head camera, whose values are not measured. The CPU
+figures on [Cameras](../../usage/cameras.md) are from a 5 MP machine and do
+not carry over: an HD machine demosaics 60 % more pixels per frame. Reports
+from anyone with an HD machine are welcome.
 
 The 5 MP path is hardware-validated and in daily use.

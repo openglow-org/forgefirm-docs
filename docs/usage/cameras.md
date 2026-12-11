@@ -133,7 +133,7 @@ motion over the Grbl connection; the two coexist.
 | Full snapshot | 2592 × 1944 | 3264 × 2448 |
 | Half snapshot | 1296 × 972 | 1632 × 1224 |
 | Stream formats | MJPEG (quality 75 by default) and H.264 (about 1.5 Mbit/s by default) | MJPEG only: the H.264 encoder takes at most 1088 lines |
-| Frame rate | **15 fps** sustained | not measured; no 8 MP machine has been tested ([The cameras](../technical/machine/cameras.md)) |
+| Frame rate | **15 fps** sustained | **15 fps**, measured with an OV8856 module in the lid camera's place; no factory 8 MP machine has been tested ([The cameras](../technical/machine/cameras.md#status-of-8-mp-hd-machines)) |
 
 Measured on a 5 MP machine: 15.0 fps with a viewer attached, which is the rate
 the sensor itself produces in this mode; the machine is not the bottleneck. With
@@ -186,3 +186,7 @@ holds answers 409 instead, with "busy" in its words.
 **`/cam/status` reports `"sensor": "unknown"`.** No camera was found on that
 bus, or a sensor bound that this firmware has no profile for. On an 8 MP
 machine see [The cameras](../technical/machine/cameras.md).
+
+**The lid picture is reversed on an 8 MP machine.** Turn it with the
+control panel's **Lid camera** settings, `lid_cam_mirror` and `lid_cam_flip`
+([Settings](settings.md)).

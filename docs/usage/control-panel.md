@@ -221,8 +221,9 @@ counts, and the job-size guards ([Cloud mode](cloud-mode.md)).
 Controller connection information and the GRBL-mode tunables the controller
 reads from the shared settings: the laser arm window (button wait, disarm
 grace), the laser dose and the dose-curve recorder, the lid and interlock
-policy, the motor-rail settle time, the lid lamp, and the speaker's volume
-(**Speaker**, `sound_volume`)
+policy, the motor-rail settle time, the lid lamp, the lid camera's
+orientation (**Lid camera**, `lid_cam_mirror` and `lid_cam_flip`), and the
+speaker's volume (**Speaker**, `sound_volume`)
 ([GRBL mode](grbl-mode.md), [Settings](settings.md)).
 
 ### Extensions {#the-extensions-tab}

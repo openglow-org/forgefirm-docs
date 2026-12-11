@@ -20,9 +20,9 @@ control panel, and a standard Grbl interface.
 
 The control board is common to Glowforge Basic, Plus, and Pro. The 5 MP
 (OV5648) camera modules are fully supported and hardware-validated. The 8 MP
-(OV8856) modules found in "HD" units have a complete capture path, with the
-kernel patches, device tree, and sensor-aware capture profile they need all in
-the build, but it has never run on an 8 MP machine, so treat it as untested.
+(OV8856) capture path runs on a test machine fitted with an OV8856 lid
+camera module; it has not run on a factory "HD" unit
+([The cameras](technical/machine/cameras.md#status-of-8-mp-hd-machines)).
 
 ## What this costs
 

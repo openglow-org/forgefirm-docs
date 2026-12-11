@@ -39,9 +39,9 @@ What differs:
 
 Independently of the model, two camera-sensor variants exist. Standard machines
 carry the **5 MP OV5648**; "HD" machines carry the **8 MP OV8856**. The 5 MP
-path is hardware-validated. The 8 MP capture path is complete in the firmware
-and is untested on hardware, because no 8 MP machine has been available
-([Cameras](cameras.md)).
+path is hardware-validated. The 8 MP capture path runs on the bench reference
+fitted with an OV8856 lid camera module; no factory 8 MP machine has been
+available ([Cameras](cameras.md#status-of-8-mp-hd-machines)).
 
 Early machines have the FT230X USB-serial bridge (U37) and its micro-USB
 connector (J13) populated on the control board; later boards carry only the

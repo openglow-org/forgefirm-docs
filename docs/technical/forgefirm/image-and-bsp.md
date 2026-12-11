@@ -624,6 +624,8 @@ scoped to `MACHINE=glowforge`.
 | `0015-wlcore-nvs-is-optional-request-it-without-a-warning` | wlcore asks for its optional NVS file without a loader warning (the rootfs ships none; the MAC is fused) |
 | `0016-net-tls-keep-each-tx-record-in-cache-lines-of-its-own` | Kernel TLS starts each record it sends on a DMA cache line of its own. The CAAM writes AES-GCM ciphertext by DMA without snooping the CPU caches, while the CPU fills the next record in the same page. Without the patch, a cache line shared by the two records loses the last bytes of the ciphertext the engine wrote, under a tag that still verifies. Upstream Linux does not carry the change |
 | `0017-imx-sdma-hold-channel-0-after-a-timeout` | A channel-0 transfer that times out is not stopped, and the next one shares its descriptor (and, for `glowforge.ko`'s transfers, its buffer), so the next one's success could be the late one's. After a timeout every channel-0 transfer reads the channel first: still started, it is refused with `-EIO`; stopped, it runs. `glowforge.ko`'s timed-out transfer keeps its buffer for up to about 20 ms until the channel stops, and still answers `-ETIMEDOUT`. What the module then does is on [Pulse feeder contract](pulse-feeder-contract.md#run) |
+| `0018-media-ov5648-identify-the-sensor-at-probe` | ov5648 reads the chip ID at probe and declines a sensor that is not an OV5648, so the dual-compatible `camera@36` node binds the driver whose sensor is fitted |
+| `0019-media-ov8856-red-and-blue-balance-controls` | OV8856 publishes its red and blue channel gains as balance controls, so white balance is set in the sensor as it is on the OV5648 |
 
 The bbappend header lists the patches, and `glowforge.cfg` describes the
 configuration, in the `meta-openglow` repository.
@@ -893,8 +895,9 @@ The camera path is mainline `ov5648` + `video-mux` + `imx6-mipi-csi2` +
 `imx-media` (the IPU CSI), not the factory NXP `ov5648_mipi.c`, with the
 CODA960 VPU for JPEG and H.264 encoding. forgectrl owns the pipeline
 ([Video pipeline](video-pipeline.md)). The 8 MP "HD" (OV8856) capture path
-is written and expected to work; it is untested only because no HD machine
-has been on the bench ([Cameras](../machine/cameras.md)).
+runs on the bench reference fitted with an OV8856 lid camera module; no
+factory HD machine has been on the bench
+([Cameras](../machine/cameras.md#status-of-8-mp-hd-machines)).
 
 ## The Python components
 

@@ -114,7 +114,8 @@ sh /data/install-forgefirm.sh /data/forgefirm.fw
 
 The installer checks that the image carries the device tree for your
 board's revision. It does not check the model (Basic, Plus or Pro). The
-camera path for the 8 MP camera is written but untested.
+camera path for the 8 MP camera has not run on a factory 8 MP machine
+([The cameras](../technical/machine/cameras.md#status-of-8-mp-hd-machines)).
 
 ## What the installer does
 

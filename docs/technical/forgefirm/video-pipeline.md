@@ -118,7 +118,7 @@ chooses, and why:
 | Resolution (8 MP) | 3264 x 2448 | the widest frame the board's camera receiver can take |
 | Bit depth | 8 bits | JPEG is 8-bit, there is no tone curve to spend more on, and 8-bit halves the data crossing the bus |
 | Exposure and color | fixed values, the factory's | a bed camera is a measuring instrument, below |
-| Mirroring | applied in software | the sensor's own mirror register breaks capture on this board |
+| Mirroring | in software, and on an 8 MP lid camera in the sensor as well | the OV5648's mirror register breaks capture on this board; the OV8856's works ([the sensor profile](#the-sensor-profile)) |
 | Encoding | MJPEG and H.264, nothing recorded | two hardware encoders, and bytes are not free |
 
 **Why the stream is halved.** Demosaicing and encoding five megapixels fifteen
@@ -209,10 +209,22 @@ because the sensor's stock RAW10 mode asks the receiver for a link rate it
 does not have ([The cameras](../machine/cameras.md#8-mp-hd-machines-a-few-rows-short-of-the-full-array)).
 Its control set differs from the OV5648's, and that is what the profile
 carries: exposure counts whole lines and is capped by the frame length
-(2482), gain is `analogue_gain` with 128 = 1x, and it publishes no
-auto-exposure, auto-gain or white-balance controls, so white balance is
-uncorrected. Its exposure and gain defaults are the OV5648's values
-translated into those units, and they are not measured on 8 MP hardware.
+(2482), gain is `analogue_gain` with 128 = 1x, the red and blue balance
+gains (controls the BSP adds to the driver) are 1024 = 1x, and it has no
+automatic modes. The lid values are measured on the bench reference fitted
+with an OV8856 module, a white sheet on the bed under the lid lamp: exposure
+1450 lines, gain 1x, red 1490 and blue 1760, where the sheet reads neutral
+within 1 percent and nothing clips. The head values are the OV5648's
+translated into those units, and are not measured.
+
+An OV8856 lid camera's orientation is set in the sensor. Its mirror and flip
+registers pass through the capture path and keep the Bayer order, so the lid
+sensor runs with its mirror on, which with the demosaic's mirror gives the
+picture as seen from above on the bench reference's module. The
+`lid_cam_mirror` and `lid_cam_flip` settings reverse either axis for a camera
+mounted the other way, and a change applies at once
+([Settings](../../usage/settings.md)). An OV5648's orientation is the
+demosaic's mirror alone.
 
 ### Stream encoding and demosaic
 

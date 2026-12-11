@@ -142,9 +142,10 @@ is (see "Who owns the motion hardware" below).
   [The image and the BSP](image-and-bsp.md)).
 - **Cameras.** The mainline `ov5648`, `video-mux`, `imx6-mipi-csi2`, and
   `imx-media` drivers, not the factory NXP `ov5648_mipi.c`. forgectrl owns
-  the pipeline. The 8 MP "HD" (OV8856) capture path is implemented and
-  untested on hardware ([The video pipeline](video-pipeline.md),
-  [The cameras](../machine/cameras.md)).
+  the pipeline. The 8 MP "HD" (OV8856) capture path runs on the bench
+  reference fitted with an OV8856 lid camera module, and has not run on a
+  factory HD machine ([The video pipeline](video-pipeline.md),
+  [The cameras](../machine/cameras.md#status-of-8-mp-hd-machines)).
 - **Cloud mode stays.** The factory cloud experience is kept and maintained
   as a mode, never stripped ([Cloud mode](cloud-mode.md),
   [Cloud mode, for the operator](../../usage/cloud-mode.md)).
