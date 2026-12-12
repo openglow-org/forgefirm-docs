@@ -21,9 +21,10 @@ Machine tab sets it, and the driver re-reads the file on every `$H`:
 
 - `gfcloud`: camera homing through the Glowforge web service, the same cycle
   the factory machine runs. A cycle takes roughly a minute.
-- `manual`: the operator puts the head against the gantry stops by hand and
-  `$H` declares that spot X0 Y0, or minus `manual_home_x`, `manual_home_y`
-  and then jogs the head to X0 Y0 ([Manual homing](#manual-homing)).
+- `manual`: `$H` releases the X and Y motors, the operator puts the head
+  against the gantry stops by hand, and the release's end declares that
+  spot X0 Y0, or minus `manual_home_x`, `manual_home_y` and then jogs the
+  head to X0 Y0 ([Manual homing](#manual-homing)).
 - `switches`: the planned limit-switch cycle. `$H` is refused (error 53).
 - `none`: `$H` is rejected (error 5).
 
@@ -200,9 +201,17 @@ The operator's procedure is [Homing, Manual homing](../../usage/homing.md#manual
 
 ### The `manual` provider
 
-`$H` under `manual` is accepted in Idle or Alarm, as every provider is. It
-waits for the kernel to finish any decel tail, energizes X and Y if they are
-released, and then declares the position: `sys.position` X and Y to minus
+`$H` under `manual` is accepted in Idle or Alarm, as every provider is.
+With `manual_home_release` on (the default; `0` turns it off) a `$H` that
+finds X and Y energized releases them for the home and answers `ok`: the
+release `$MD` makes ([The motor release](#the-motor-release)), marked as the
+home's, whose end runs the home. The sender reads `[MSG:Warning: Motors
+released for the home: push the head to the gantry stops, then close the
+lid or press the button]`. A `$H` that finds them released, and every `$H`
+with the key at `0`, runs the home at once.
+
+The home waits for the kernel to finish any decel tail, energizes X and Y if
+they are released, and then declares the position: `sys.position` X and Y to minus
 `manual_home_x` and `manual_home_y` on the step grid, X and Y added to the
 homed mask, the kernel counters cleared, and the anchor written with the
 source `manual`. The two keys are how far in front of the gantry stops the
@@ -267,16 +276,28 @@ envelope.
 ### The motor release
 
 `glowforge_release.c` registers two system commands, the way `$H` is
-registered.
+registered. A manual home's release is the same release, made by `$H`.
 
 | Command | What it does |
 |---|---|
 | `$MD` | Waits up to 3 s for the kernel to finish a move's tail, then releases X and Y by taking their step currents (`pic/x_step_current`, `pic/y_step_current`) to 0. On the bench reference that lets the gantry and the head move freely by hand, with the steppers' detents still felt; the drivers stay enabled and the 40 V rail stays up. Accepted in Idle or Alarm with the kernel idle, and refused while a laser job is armed or arming. It drops the X and Y reference at once (homed bits, soft limits, their part of the anchor) and keeps Z's. |
-| `$ME` | Energizes X and Y: the hold currents. The position stays invalid until a home. The machine returns to the state it was in before the release, so an alarm that was already standing is not cleared. |
+| `$ME` | Energizes X and Y: the hold currents. The position stays invalid until a home. The machine returns to the state it was in before the release, so an alarm that was already standing is not cleared. Under `homing_mode = manual`, the `$ME` that ends a release `$H` made runs the manual home instead: it energizes, declares the position, and leaves the machine Idle and homed. |
 
-**While released, the controller refuses every motion, and nothing but `$ME`
-or a manual `$H` energizes the motors.** The operator's hands are on the
-gantry, and a stray jog from a sender, the panel, or a bounced button must
+**The operator at the machine ends a release as `$ME` does**: a press of the
+button, or the lid going from open to closed. The switch poll
+(`glowforge_switches.c`) sees both in a read that succeeded, and the release
+module runs `$ME` as a line of the protocol loop at its next pass, the way a
+sender's own runs. The lid's edge is the lid switches' alone; the Pro's
+interlock loop is no part of it. A press counts with the lid open or
+closed, and a button reserved for a prompt
+([The reserved button](cooling-engine.md#the-reserved-button)) ends no
+release. A controller that starts over a release takes it over as `$MD`'s,
+whoever made it.
+
+**While released, the controller refuses every motion, and nothing but the
+operator's own act energizes the motors**: `$ME`, the button, the lid
+closed, or a manual `$H`. The operator's hands are on the
+gantry, and a stray jog from a sender or the panel must
 not snap the rotors to a detent under them. The lock is the core's own alarm state
 (ALARM:11), where the core refuses every g-code line and every jog with an
 error, whoever sent it. The driver makes the lock unpickable:
@@ -301,8 +322,9 @@ error, whoever sent it. The driver makes the lock unpickable:
   remove the marker still energizes, and the sender reads
   `[MSG:Warning: Motors energized, but the release marker could not be
   removed: a controller restart releases X and Y again]`.
-- forgectrl reads the same marker: its motion probe is skipped and a switch
-  to cloud mode is refused while it stands. Its lens sweep before a new
+- forgectrl reads the same marker: the button blinks magenta
+  ([The button's light](forgectrl.md#the-buttons-light)), its motion probe
+  is skipped, and a switch to cloud mode is refused while it stands. Its lens sweep before a new
   controller still runs, since the lens is not released, and it waits for
   the lid and the interlock to close like every start
   ([forgectrl](forgectrl.md#mode-supervision)).

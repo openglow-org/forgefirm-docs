@@ -847,7 +847,7 @@ its why, and forgectrl shows the light; what each light means is on
 | Held with the window open, and a press resumes it | `resume` (blinking green) | `pause` |
 | Held with the window closed, and a press arms the laser and resumes it (through the resume gate) | `press` (breathing green) | `pause` |
 | An alarm or an emergency stop | `alarm` (solid red) | `alarm` |
-| An alarm held by a release of the motors | `off` (dark) | |
+| An alarm held by a release of the motors | `off` (forgectrl blinks the button magenta from the release's marker) | |
 | Anything else, idle with the window closed included | `off` (dark) | |
 
 The rows of the held job are taken in that order: the first that applies
@@ -1268,10 +1268,12 @@ under [Faults](#faults). The driver does not read the head's beam detector.
 `$H` is a driver command that shadows the core's homing cycle. Under
 `homing_mode = gfcloud` it suspends the stream engine, runs a service-driven
 homing session in a child process that inherits the pulse device, and hands
-the machine back. Under `homing_mode = manual` it declares the spot the
+the machine back. Under `homing_mode = manual` it releases the X and Y motors, and the
+release's end declares the spot the
 operator put the head in (against the gantry stops) as X0 Y0, or as minus
 `manual_home_x`, `manual_home_y` and then jogs the head to X0 Y0. `$MD` and `$ME` release and
-energize the X and Y motors for that, and while they are released the driver
+energize the X and Y motors on their own; the lid closing and a press of the
+button end a release as `$ME` does, and while the motors are released the driver
 holds the machine in the alarm state so that nothing moves. The mechanism is
 on [Homing](homing.md).
 

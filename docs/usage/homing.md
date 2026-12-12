@@ -95,45 +95,61 @@ keeps it hidden; send `$H` from its console instead.
 ## Manual homing
 
 With `homing_mode = manual` you are the homing cycle. You push the head into
-the home corner, and `$H` takes your word for it.
+the home corner, and the machine takes your word for it.
 
-1. **Release the motors:** press **Release motors** on the panel's Machine
-   tab, or send `$MD`. X and Y go limp so the gantry and the
-   head move freely by hand. The machine stays on, and the lens is not
-   released. The position is forgotten at once, and the machine locks: it
-   reports ALARM:11 and refuses every move, from every source, until you end
-   the release yourself. `$X` does not unlock it and a soft reset does not
-   either, because your hands are on the gantry.
+1. **Start the home:** send `$H`, or press **Home** on the panel's Machine
+   tab (shown while manual homing is the method). X and Y go limp so the
+   gantry and the head move freely by hand, and the button on the machine
+   blinks magenta. The machine stays on, and the lens is not released. The
+   position is forgotten at once, and the machine locks: it reports ALARM:11
+   and refuses every move, from every source, until you end the release
+   yourself. `$X` does not unlock it and a soft reset does not either,
+   because your hands are on the gantry.
 2. **Open the lid and push the head to the home corner:** the back-left
    corner, against the [gantry stops](../install/gantry-stops.md). Push gently, and keep the gantry square
    to the machine as it goes back. Do not home against the bare factory
    corner: what the gantry meets there is springy, and what the head meets on
    the left is a cable.
-3. **Close the lid and press Set home here** (Machine tab, shown while
-   manual homing is the method), or send `$H`. The panel asks first whether
-   the head is against the gantry stops, and the button stays off until the
-   machine answers, so a double click sends one home. The motors energize and hold, and the
-   spot the head is in becomes X0 Y0. Z is left as it is
-   ([Running unhomed](#running-unhomed)).
+3. **Close the lid, or press the button.** The motors energize and hold, and
+   the spot the head is in becomes X0 Y0. Z is left as it is
+   ([Running unhomed](#running-unhomed)). **Energize motors** on the panel,
+   `$ME`, and a second `$H` end the home the same way.
 
 `manual_home_x` and `manual_home_y`, on the Machine tab, are how far from the
-gantry stops X0 Y0 is. Blank, the stops are X0 Y0. With 1 and 1, Set home
-here moves the head 1 mm off the stops in X and Y and makes that X0 Y0. The
+gantry stops X0 Y0 is. Blank, the stops are X0 Y0. With 1 and 1, the home
+moves the head 1 mm off the stops in X and Y and makes that X0 Y0. The
 move never fires the laser.
+
+**Home releases the motors**, on the Machine tab (`manual_home_release`),
+is what makes `$H` start with the release. Set to No, `$H` and the panel's
+button, which then reads **Set home here**, set the home at once, where the
+head stands: release the motors yourself first (below), push the head to
+the corner, and then home. The panel asks first whether the head is against
+the gantry stops.
 
 The work area starts at X0 Y0 and reaches the axis travel, or what the
 **Bed size** check measured ([Setup](setup.md#bed-size)). After changing the
 offsets, run the check again.
 
-To get out of a release without homing, press **Energize motors** (the same
-button, while they are released) or send `$ME`: the motors energize, and X and
-Y stay unreferenced until a home.
+### Releasing the motors without a home
+
+**Release motors** on the Machine tab, or `$MD`, releases X and Y the same
+way, for moving the head by hand with the machine on. The button blinks
+magenta and the machine locks, as above. Closing the lid, pressing the
+button, **Energize motors** (the same panel button, while they are
+released), or `$ME` ends this release: the motors energize, and X and Y stay
+unreferenced until a home. A `$H` sent while they are released sets the home
+where the head stands.
 
 The panel's buttons and the `$` commands are the same operations. The buttons
 go through the controller beside your Grbl sender, so the sender stays
 connected through the whole procedure, and its console shows each step. The
-Status tab shows **X and Y motors: RELEASED** for as long as the release
+Status tab shows **X and Y motors: RELEASED** for as long as a release
 stands.
+
+A press of the button ends a release with the lid open as well as closed. A
+button that a prompt has reserved (setup's press, the panel's consent) ends
+none.
 
 **The soft limits are only as true as your placement.** After a manual home
 the bed is the limit, exactly as after a camera home, but the machine cannot
@@ -149,10 +165,11 @@ of the far frame rather than past it.
 | A jog, a `G0`, a program line | An error, and a `[MSG:]` that the motors are released. Nothing moves |
 | `$X`, or a soft reset and then `$X` | Refused: error 9. The machine stays locked |
 | `$H` with `homing_mode = gfcloud` | Refused: the homing session would energize the motors and move the head |
-| `$ME` | The motors energize. X and Y stay unreferenced |
+| The lid closed, a press of the button, `$ME` | The motors energize. After a release that `$H` started the home is set; after `$MD`, X and Y stay unreferenced |
 | `$H` with `homing_mode = manual` | The motors energize and the home is set |
 
-`$MD` is refused while a program runs and while a laser job is armed.
+`$MD`, and a `$H` that starts with a release, are refused while a program
+runs and while a laser job is armed.
 
 ## Running unhomed
 

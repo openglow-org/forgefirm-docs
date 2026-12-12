@@ -177,7 +177,8 @@ are released, past the soft limits once the machine is homed, and while the
 laser is armed (from a job's laser-on until its window closes: its end with
 `M2`, or its idle time, 60 s by default, after a job that did not end with
 `M2`); the panel
-shows the reason beside the pad for a few seconds. While the X and Y motors are released the Motion card says so in red
+shows the reason beside the pad for a few seconds. While the X and Y motors are released the Motion card says so in red,
+with what ends the release
 ([Homing](homing.md#manual-homing)).
 
 The Status tab shows a standing banner while any cooling gate is turned off

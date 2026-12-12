@@ -123,7 +123,7 @@ focus after another sender's job, send `^X` and check `$#` and `$G`.
 | `$HX`, `$HY`, `$HZ` | Single-axis homing: refused with `error:5`. `$H` homes the machine. |
 | `$HSS` | Prints the home switch states. The machine has no switches. |
 | `$X` | Clears an alarm. Refused while the motors are released. |
-| `$MD`, `$ME` | Releases the X and Y motors, holds them again ([Homing](homing.md)). |
+| `$MD`, `$ME` | Releases the X and Y motors, holds them again. The lid closing and a press of the button do what `$ME` does ([Homing](homing.md)). |
 | `$C` | Check mode: lines are checked, nothing moves and the laser does not arm. `$C` again, or `^X`, leaves it. |
 | `$B` | Turns block delete on and off: lines that start with `/` are skipped. |
 | `$S` | Turns single block on and off: the job pauses after each line until `~`. |

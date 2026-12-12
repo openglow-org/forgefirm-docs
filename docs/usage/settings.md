@@ -42,6 +42,7 @@ and `POST /settings?key=value&...` ([The control panel](control-panel.md)).
 | `panel_open_reads` | `1` (default) or `0`: whether the read-only routes answer any client on the network without a login. 0 closes them to logged-in sessions and the machine itself ([The control panel](control-panel.md#access)). |
 | `gfcloud_home_x/y` | Machine coordinates after a completed camera homing (mm, may be negative). Used by camera homing alone ([Homing](homing.md)). |
 | `manual_home_x/y` | How far from the gantry stops X0 Y0 is (mm). Manual homing only ([Homing](homing.md#manual-homing)). |
+| `manual_home_release` | `1` (default) or `0`: whether a manual `$H` starts by releasing the motors, so that closing the lid or pressing the button sets the home. With 0 it sets the home at once. |
 | `envelope_x_mm`, `envelope_y_mm` | How far the head can go in X and Y from X0 Y0 (mm). The Bed size check measures it ([Setup](setup.md#bed-size)). |
 | `gfcloud_home_timeout_s` | Web-service homing session budget (30 to 3600 s). |
 | `gf_serial` | Cloud sign-in serial override (digits). |
@@ -64,6 +65,7 @@ and `POST /settings?key=value&...` ([The control panel](control-panel.md)).
 | `homing_mode` | unset (behaves as `none`) | What `$H` does: `gfcloud`, `manual`, `switches`, `none`. Set `gfcloud` for camera homing (needs `cloud_enabled=1`). |
 | `gfcloud_home_x/y` | 0 / 0 | Coordinates assigned after a successful camera home. Held to the axis travel either side of the origin. |
 | `manual_home_x/y` | 0 / 0 | The gantry stops are X0 Y0. |
+| `manual_home_release` | 1 | A manual `$H` releases the motors first. |
 | `envelope_x_mm`, `envelope_y_mm` | unset (the axis travel) | Applies at the next home. |
 | `tray_offset_mm` | 34.29 (1.35 in) | How far Z moves up with the crumb tray out: the floor below the tray. 13 to 60 mm. Changes only while the tray is in ([The control panel](control-panel.md#machine)). |
 | `gfcloud_home_timeout_s` | 300 | How long a homing session may take before it alarms. |
