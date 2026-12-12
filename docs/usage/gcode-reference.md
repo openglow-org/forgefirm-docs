@@ -18,8 +18,8 @@ to the page that explains it.
 !!! note "Checked against the controller"
 
     The lists on this page are the controller's own answers. Its build asks
-    the controller every code and every setting, and the documentation build
-    checks that this page names each one ([Test](../developers/testing.md)).
+    the controller every code and every setting, and the site's interface
+    lint checks that this page names each one ([Test](../developers/testing.md)).
 
 ## What carries from one job to the next
 
@@ -86,7 +86,7 @@ focus after another sender's job, send `^X` and check `$#` and `$G`.
 
 | Code | What it does here |
 |---|---|
-| `M0` | Pauses the job (a feed hold) until `~`. The disarm grace counts during the pause ([The armed window](../technical/forgefirm/grblhal-driver.md#the-armed-window)). |
+| `M0` | Pauses the job (a feed hold) until `~` or a press of the button. The disarm grace counts during the pause ([The armed window](../technical/forgefirm/grblhal-driver.md#the-armed-window)). |
 | `M1` | Pauses as `M0` does, only while optional stop (`$O`) is on. |
 | `M2`, `M30` | Ends the program: resets the state the [table above](#what-carries-from-one-job-to-the-next) lists, and closes the armed window, so the next job asks for the button. |
 | `M3`, `M4` | Laser on: constant power, or power that follows the speed. The first laser-on of a job waits for the button ([Laser mapping and power](grbl-mode.md#laser-mapping-and-power), [Arming](grbl-mode.md#arming-the-button-press-is-part-of-every-job)). |

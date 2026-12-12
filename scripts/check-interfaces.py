@@ -279,11 +279,21 @@ def same_value(page: str, inv: str) -> bool:
     return abs(a - b) <= 0.0005 * max(1.0, abs(b))
 
 
+# `$` commands the inventory's bare question cannot reach, so it records
+# `error:3` for a command the controller takes: `$J` wants its `=<move>`,
+# and `$SLP` its setting `$62`.
+TAKEN_ASKED_BARE = {"$J", "$SLP"}
+
+# The M-codes an extension answers: the controller takes none of them by
+# itself, and the reference names the range by its ends.
+EXTENSION_M = {"M160", "M179"}
+
+
 def grbl_findings(inv: dict, page: str) -> list[str]:
     """The reference page against the inventory: a code with no row, a row
     for a code the controller does not take, a default that differs."""
-    held = set(inv.get("g", [])) | set(inv.get("m", [])) | set(inv.get("dollar", {}))
-    held |= {"$" + n for n in inv.get("settings", {})} | set(inv.get("realtime", {}))
+    held = set(inv.get("g", [])) | set(inv.get("m", [])) | grbl_codes(inv)
+    held |= TAKEN_ASKED_BARE | EXTENSION_M
     rows = page_rows(page)
     named = {(sec, t) for sec, toks, _ in rows for t in toks}
     out = [
@@ -292,11 +302,10 @@ def grbl_findings(inv: dict, page: str) -> list[str]:
         if (code_section(c), c) not in named
     ]
     for sec, toks, cells in rows:
-        words = " ".join(cells[1:])
         out += [
             f"GRBL row: {t} (grblHAL-glowforge): the controller does not take it"
             for t in toks
-            if t not in held and "refused" not in words
+            if t not in held
         ]
         if sec == "settings" and len(cells) > 1:
             want = inv.get("settings", {}).get(toks[0][1:])

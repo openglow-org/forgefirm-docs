@@ -210,7 +210,8 @@ too, and no campaign runs that image. The rules:
   `mountall.sh` (which mounts `/data`) and `slotmigrate` (which needs `/data`
   unmounted), and before every other rcS script that reads
   `/data/forgefirm`, directly or through an `/etc/default` file (`bootmisc.sh`
-  for its timestamp, `urandom` for its seed).
+  for its timestamp, `urandom` for its seed). `ffboot-sync`, which writes
+  `/data/ffboot`, is on the image, and rcS starts it after `mountall.sh`.
 
 ## The image check
 

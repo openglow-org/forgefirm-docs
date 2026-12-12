@@ -1032,7 +1032,8 @@ rule below it, and a fault silenced by a press stands over them all the same:
 the alarm sounds stops the sound at once and silences both for the rest of
 that fault, until it is acknowledged or ends by itself. The red flash
 stays. A fault silenced below the fail tier that rises to it sounds the
-siren again. The player reads the press from the switch word and takes it
+siren again, and so does another fail-tier cause that rises, or takes over
+from the one that stood, while the silence lasts. The player reads the press from the switch word and takes it
 from no other reader: what a press does elsewhere does not change.
 
 **The volume** is the `sound_volume` setting, a whole number from 0 to 100,

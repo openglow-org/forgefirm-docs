@@ -92,18 +92,28 @@ drift from the code it describes. This lint is the answer to it, and it has
 the same shape as the acceptance system's coverage lint: a currency rule
 with a check behind it.
 
-It extracts three kinds of interface:
+It extracts four kinds of interface:
 
 | Interface | Where it is declared |
 |---|---|
 | sysfs attributes of `glowforge.ko` | `src/uapi/glowforge.h`, the module's UAPI header |
 | the HTTP routes of forgectrl | the route table in `src/main.c` |
 | the machine settings keys | the validated-key table in `src/main.c` |
+| the GRBL codes of grblHAL-glowforge | `tests/codes.json`, the inventory its CI holds to the controller |
 
 A name counts as documented when the site names it. An attribute may be
 written bare or with its group (`pic/lid_ir_1`). A route must match whole, so
 a mention of `/cool/status` does not document `/status`. A route parameter
 written `:id` in the code matches `<id>` in prose.
+
+**The GRBL codes** are held to one page, the
+[G-code reference](../usage/gcode-reference.md), row by row. Every code the
+controller takes has a row in its section. A row's code is one the
+controller takes: a `$` command the build answers with `error:3` is not,
+and the M-codes an extension answers are the one range named without the
+controller taking them itself. A setting's Default cell is the controller's
+own default. `scripts/test-check-interfaces.py` holds these rules to pages
+that break them.
 
 **The sources.** The lint reads a sibling checkout when one exists, at the
 revision `mkdocs.yml` declares, so it runs offline for a developer. Without

@@ -1470,7 +1470,8 @@ each in one hold of the lock
 - **write** queues samples and starts the sound if none plays. The queue
   holds 16384 samples. A write blocks while the queue is full; on a
   non-blocking file it returns `EAGAIN` instead. `EBUSY`: a run plays or
-  is starting, or the sound was silenced or stopped during this write.
+  is starting, or the sound was silenced or stopped during this write with
+  none of it queued (with some queued, the write returns that count).
 - **fsync** returns when the sound has ended.
 - **close** leaves the sound to play out what is queued.
 
