@@ -38,7 +38,8 @@ What differs:
 | Thermoelectric cooler (TEC) on the coolant loop | not fitted | specified; the board cannot detect whether one is fitted ([Coolant and airflow](coolant-and-airflow.md#the-coolant-loop)) |
 
 Independently of the model, two camera-sensor variants exist. Standard machines
-carry the **5 MP OV5648**; "HD" machines carry the **8 MP OV8856**. The 5 MP
+carry the **5 MP OV5648**; "HD" machines carry the **8 MP OV8856** as the lid
+camera. The 5 MP
 path is hardware-validated. The 8 MP capture path runs on the bench reference
 fitted with an OV8856 lid camera module; no factory 8 MP machine has been
 available ([Cameras](cameras.md#status-of-8-mp-hd-machines)).

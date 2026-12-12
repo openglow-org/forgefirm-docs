@@ -189,9 +189,10 @@ device and has no recording feature to fill it with.
 
 ## The sensor profile
 
-Two sensors ship on the shared `camera@36` node
-([The cameras](../machine/cameras.md)), and the capture path follows whichever
-driver bound rather than assuming one. **Clients must take the frame size from
+Two sensors ship, and each camera's own `camera@36` node takes either
+([The cameras](../machine/cameras.md)). The capture path follows the driver
+bound on the camera it starts rather than assuming one, so the lid and the
+head can carry different sensors. **Clients must take the frame size from
 `GET /cam/status`** (`sensor`, `snapshot`, `stream`) instead of hard-coding it.
 
 | Sensor | Capture | Snapshot | Stream |
@@ -215,7 +216,9 @@ automatic modes. The lid values are measured on the bench reference fitted
 with an OV8856 module, a white sheet on the bed under the lid lamp: exposure
 1450 lines, gain 1x, red 1490 and blue 1760, where the sheet reads neutral
 within 1 percent and nothing clips. The head values are the OV5648's
-translated into those units, and are not measured.
+translated into those units, and are not measured: they apply only to an
+OV8856 fitted as the head camera, and an HD machine's head camera is expected
+to be the OV5648, which runs on the OV5648's own profile.
 
 An OV8856 lid camera's orientation is set in the sensor. Its mirror and flip
 registers pass through the capture path and keep the Bayer order, so the lid

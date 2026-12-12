@@ -15,8 +15,8 @@ and the lid rule that governs every capture, is on
 ## What the hardware is
 
 The machine has two cameras: one in the lid looking down at the bed, one in
-the print head looking at the material under the lens. The two cameras carry
-the same kind of sensor and feed one shared path into the board. A **hardware
+the print head looking at the material under the lens. The two cameras feed
+one shared path into the board. A **hardware
 MIPI switch** (the factory `CAM_SEL` line) selects which of them reaches the
 board's single camera receiver, so **exactly one camera can be capturing at any
 moment**. That is a property of the board, not a software limit: there is no
@@ -33,10 +33,15 @@ exposed as an LED-class device (`/sys/class/leds/camera_mux_oe`; see
 The lid lens is a wide fisheye.
 
 Which sensor is fitted depends on the machine. Standard machines carry a **5 MP
-OV5648**; "HD" machines carry an **8 MP OV8856**. Both sensors share one
-device-tree node (see [Buses](buses.md)). ForgeFIRM reads which one bound and
-configures itself accordingly (one firmware image covers both) and reports it
-in `/cam/status` and on the panel's Status tab.
+OV5648** in both places. "HD" machines carry an **8 MP OV8856** as the lid
+camera; their head camera is expected to be the 5 MP OV5648
+([below](#status-of-8-mp-hd-machines)). Each camera has its own device-tree
+node, on its own I²C bus, and each node takes either sensor (see
+[Buses](buses.md)). ForgeFIRM reads which sensor bound on a camera each time
+it starts that camera and configures the capture for it, so the lid and the
+head can carry different sensors and one firmware image covers every
+combination. `/cam/status` and the panel's Status tab report the sensor of the
+camera being served.
 
 The lid camera only captures with the lid closed, and the head camera with the
 lid open only for the panel and extension packages. That rule, and every way
@@ -125,10 +130,12 @@ ForgeFIRM sets all four by hand
 Everything an 8 MP machine needs is in the firmware: the kernel patches for the
 OV8856, including the 8-bit full-resolution mode described above, the
 device-tree entries, and a capture path that picks its geometry and sensor
-controls from whichever sensor bound.
+controls from the sensor bound on the camera it starts.
 
 It runs on the bench reference fitted with an OV8856 camera module in the lid
-camera's place. The driver that matches the fitted sensor binds, the receiver
+camera's place, beside the machine's own OV5648 head camera: the arrangement
+an HD machine is expected to have. On each camera the driver that matches the
+fitted sensor binds, the receiver
 takes the full-resolution mode with no errors, the lid streams at 15 frames
 per second and returns 3264 × 2448 snapshots, and a white sheet on the bed
 reads neutral under the lid lamp.
@@ -137,7 +144,9 @@ reads neutral under the lid lamp.
 to test against, so three things are unconfirmed on one: which way its lid
 camera is mounted (two settings turn the picture on either axis,
 [Settings](../../usage/settings.md)), what exposure and color balance its own
-lens wants, and its head camera, whose values are not measured. The CPU
+lens wants, and that its head camera is the 5 MP OV5648. An OV8856 fitted as
+the head camera would run on values translated from the OV5648's, which are
+not measured. The CPU
 figures on [Cameras](../../usage/cameras.md) are from a 5 MP machine and do
 not carry over: an HD machine demosaics 60 % more pixels per frame. Reports
 from anyone with an HD machine are welcome.

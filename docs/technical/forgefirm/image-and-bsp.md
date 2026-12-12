@@ -673,8 +673,8 @@ The switch inputs are a `gpio-keys` node, `switches`
 names it in `interlock-switches`, and the kernel module attaches its
 interlock handler to that node's input device alone
 ([Kernel module](kernel-module.md#safety-functions)).
-The camera sensors share the `camera@36` dual-compatible node behind a GPIO
-video-mux ([Video pipeline](video-pipeline.md)). The factory DTB is ground
+Each camera has a dual-compatible `camera@36` node on its own I²C bus, and the
+two feed a GPIO video-mux ([Video pipeline](video-pipeline.md)). The factory DTB is ground
 truth for the board; the hardware pages under
 [The machine](../machine/index.md) describe what it maps.
 

@@ -56,7 +56,7 @@ Two mechanisms:
 
 | Device | Bus and address | What it is |
 |---|---|---|
-| Camera sensor (OV5648 or OV8856) | camera bus, 0x36 | Both sensors share one device-tree node, `camera@36`; the capture path follows whichever driver bound. See [Cameras](cameras.md). |
+| Camera sensors (OV5648 or OV8856) | the lid camera on i2c-0, the head camera on i2c-3, each at 0x36 | Each camera has its own device-tree node, `camera@36` on its bus, and each node takes either sensor: the driver whose sensor is fitted binds. The capture path follows the driver bound on the camera it starts. See [Cameras](cameras.md). |
 | Chassis temperature sensor | board | An LM75-class part, bound as hwmon `lm75b`. See [Sensors](sensors.md). |
 | Board accelerometer | i2c-3, 0x1d | An ST LIS2HH12. Static; nothing in ForgeFIRM reads it. |
 | Lid accelerometer | i2c-0, 0x1e | The same part. |
