@@ -99,8 +99,8 @@ extra:
   # recipe pins.
   sources:
     kernel-module-glowforge: 96e3970b26153abfe6c5ea5a4834c92cf53b5960
-    forgectrl: c5ddeacb6fe2ecb7fe9b1122d2a5d8c0a6c75c19
-    grblHAL-glowforge: 328fe50f313ada5b0a47c8858e75e91049f7e5bb
+    forgectrl: 2c4cf4378350c6dd0e9078f7bf190d4d6451b17b
+    grblHAL-glowforge: 86378fedb496b607639c6a9018b5118684de84ea
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/openglow-org/forgefirm

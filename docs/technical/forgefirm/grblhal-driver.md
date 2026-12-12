@@ -785,9 +785,10 @@ latch, and the interlock by the interlock latch
 
 **The button.** Outside the arm wait the button is the job pause/resume
 toggle: a press while running is a feed hold, and a press while held is a
-cycle start, in a hold and in the door state once the lid is closed again
-and the job parked. With the lid open, at idle, in a jog, in homing, or in
-an alarm, a press does nothing. A held button has no further meaning during a job. A pause is
+cycle start, in a hold whose head has stopped and in the door state once
+the lid is closed again and the job parked. With the lid open, at idle, in
+a jog, in homing, in a hold whose head has not stopped (the core takes no
+cycle start until it has), or in an alarm, a press does nothing. A held button has no further meaning during a job. A pause is
 deliberately **not** a cancel: the latch stays unlocked and the armed window
 open, which is what lets the next press resume the job. Emission still ends
 with the pause: the stream stops driving FIRE, and the chain drops HV_ENABLE
@@ -835,8 +836,8 @@ its why, and forgectrl shows the light; what each light means is on
 |---|---|---|
 | The arm waits for the press | `press` (breathing green) | `arm` |
 | The re-arm waits for the press | `press` (breathing green) | `pause` |
-| The press is taken, at the arm or the re-arm, and the window is open: a cycle, a jog, homing, or at rest | `armed` (solid green) | |
-| A cycle, a jog, or homing with the window closed; a job the lid policy cancels | `run` (solid white) | |
+| The press is taken, at the arm or the re-arm, and the window is open: a cycle, a jog, homing, a hold whose head has not stopped, or at rest | `armed` (solid green) | |
+| A cycle, a jog, homing, or a hold whose head has not stopped, with the window closed; a job the lid policy cancels | `run` (solid white) | |
 | The door state with the lid open | `act` (blinking amber) | `lid` |
 | Held (a hold, or the door state with the lid closed again), no Grbl sender connected | `act` (blinking amber) | `sender` |
 | Held by an M-code that failed or did not answer (`gflaser_held_because`) | `act` (blinking amber) | `mcode` |
