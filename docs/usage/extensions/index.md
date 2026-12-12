@@ -226,8 +226,8 @@ and at once when you turn the package off
 ([A package asks for a press](../../technical/forgefirm/cooling-engine.md#a-package-asks-for-a-press)).
 
 A page's words are still the package's. **Press the machine's button only
-for what the machine itself shows you**: the button breathes white when a
-job waits for it, and the panel names that job. A press made because a
+for what the machine itself shows you**: the button breathes or blinks
+green when a job waits for it, and the panel names that job. A press made because a
 page said so, while a job waits, starts that job.
 
 A package's check on the Setup page reserves the button while its question

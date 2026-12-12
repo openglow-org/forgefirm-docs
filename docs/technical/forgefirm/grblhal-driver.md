@@ -500,7 +500,7 @@ arm flow on the protocol thread:
    device, no arm, because a button that cannot be read is no consent.
 4. **Forces the cut airflow profile on**, so every fire window is covered
    by running fans.
-5. **Unlocks the kernel laser latch, sets the button breathing white, and
+5. **Unlocks the kernel laser latch, sets the button breathing green, and
    pauses the job** until the operator presses the physical button. The
    sender keeps getting status reports, so it does not time out; the `ok`
    for the line that armed the laser follows the press.
@@ -700,7 +700,7 @@ stream that sends `M5` and then feed moves with `S` words is stopped once,
 where it would have run dark.
 
 **Disarm.** After the disarm grace, or on program end or abort, the
-controller relocks the latch, turns the button LED off, and stands the
+controller relocks the latch, says its lamp is `off`, and stands the
 cooling profile down. A job paused on the button is no laser use: the grace
 counts down through the hold and closes the window under a job left
 standing, so a long pause ends with the machine disarmed and the next
@@ -795,7 +795,7 @@ by itself ([The kernel module](kernel-module.md)). The window closes on its
 own if the pause outlives the disarm grace. A cycle start after that, from
 the sender or the button, goes through the resume gate
 (`gflaser_resume_gate`) and re-arms first: the latch unlocks, the button
-breathes white (`press the button to resume the laser job`), and the press
+breathes green (`press the button to resume the laser job`), and the press
 is recorded once the button has been seen up. One press resumes a job paused
 on the button: the press of the button that asked for the re-arm
 (`gflaser_resume_press`) is also its arming press when it is held down
@@ -826,43 +826,36 @@ button is reserved for a prompt - the job stays held`), and taken
 once the reservation has ended. A lid or interlock open while
 paused takes the cancel path, so nothing resumes past an enclosure opening.
 
-**The button's light** follows the machine's state (`lamp_for`, from
-`gflaser_poll`); what each light means is on
+**The indication** follows the machine's state (`lamp_for`, from
+`gflaser_poll`). The controller writes no LED: it publishes the lamp and
+its why, and forgectrl shows the light; what each light means is on
 [The button's light](forgectrl.md#the-buttons-light):
 
-| The machine | The light | `why` |
+| The machine | The lamp (the light) | `why` |
 |---|---|---|
-| The arm waits for the press | Breathing white | `arm` |
-| The re-arm waits for the press | Breathing white | `pause` |
-| A cycle, a jog, or homing; a job the lid policy cancels | Solid white | |
-| The door state with the lid open | Blinking amber | `lid` |
-| Held (a hold, or the door state with the lid closed again), no Grbl sender connected | Blinking amber | `sender` |
-| Held by an M-code that failed or did not answer (`gflaser_held_because`) | Blinking amber | `mcode` |
-| Held with the cooling service not heard (its reports unanswered, or no fresh verdict) | Blinking amber | `service` |
-| Held with the button reserved for a prompt | Dark | |
-| Held by a cooling hold | Solid amber | `cooling` |
-| Held, and a press resumes it (through the resume gate past the window) | Breathing white | `pause` |
-| An alarm or an emergency stop | Solid red | `alarm` |
-| An alarm held by a release of the motors | Dark | |
-| Anything else, idle included | Dark | |
+| The arm waits for the press | `press` (breathing green) | `arm` |
+| The re-arm waits for the press | `press` (breathing green) | `pause` |
+| The press is taken, at the arm or the re-arm, and the window is open: a cycle, a jog, homing, or at rest | `armed` (solid green) | |
+| A cycle, a jog, or homing with the window closed; a job the lid policy cancels | `run` (solid white) | |
+| The door state with the lid open | `act` (blinking amber) | `lid` |
+| Held (a hold, or the door state with the lid closed again), no Grbl sender connected | `act` (blinking amber) | `sender` |
+| Held by an M-code that failed or did not answer (`gflaser_held_because`) | `act` (blinking amber) | `mcode` |
+| Held with the cooling service not heard (its reports unanswered, or no fresh verdict) | `act` (blinking amber) | `service` |
+| Held with the button reserved for a prompt | `off` (dark) | |
+| Held by a cooling hold | `wait` (solid amber) | `cooling` |
+| Held with the window open, and a press resumes it | `resume` (blinking green) | `pause` |
+| Held with the window closed, and a press arms the laser and resumes it (through the resume gate) | `press` (breathing green) | `pause` |
+| An alarm or an emergency stop | `alarm` (solid red) | `alarm` |
+| An alarm held by a release of the motors | `off` (dark) | |
+| Anything else, idle with the window closed included | `off` (dark) | |
 
 The rows of the held job are taken in that order: the first that applies
-sets the light. The arm and the re-arm have the button to themselves while
-they wait, and the re-arm's press puts it out until the resume. The light
-and its why are published as the state file's `indication` member
+sets the lamp. The arm and the re-arm have the lamp to themselves while
+they wait, and the press they take turns it to `armed` at once, ahead of
+the cooling engine's acknowledgment. The lamp and its why are published as
+the state file's `indication` member, on every change
 ([Controller state reports](forgectrl.md#controller-state-reports),
-[The indication](forgectrl.md#the-indication)). A write happens on a
-change, and it stops the LED trigger's pulse before the next pattern. Once a
-second (`lamp_keep`, from `gflaser_poll`) the controller reads the LED back
-against the light it set and writes that light again if something wrote
-over it, never over the cooling engine's red flash, which stands over all
-of them. A dark lamp leaves the engine's smoke-clear light (solid sky
-blue) standing too; any other lamp is written over it. The light that follows the machine's state is not written over the
-flash either (`lamp_follow`): a change under it is recorded, and
-`lamp_keep` writes it within a second of the flash ending. The flash leaves
-the button dark when it ends, so an arm or re-arm wait under it breathes
-again within a second. A solid light is judged as no pulse and each target
-at the light's own level ([LEDs](kernel-module.md#leds)).
+[The indication](forgectrl.md#the-indication)).
 
 **Telemetry that gates nothing.** The `hv_enable` bit is the readback of the
 board's HV_ENABLE output (high only while a run feeds the charge-pump
@@ -902,7 +895,7 @@ The operator's table of what each stop does is on
     [Pulse feeder contract](pulse-feeder-contract.md)): the kernel's own stop
     plays the shipped bytes time-stretched with the beam on, which would
     over-dose more than the planned deceleration does. A resume against a
-    window the grace has closed re-arms first: the button breathes white,
+    window the grace has closed re-arms first: the button breathes green,
     the press is taken, and the job resumes once the cooling engine has
     acknowledged it ([Lid, interlock, and button](#lid-interlock-and-button)).
 - **A sender change while a job runs** holds the job and closes the window.
@@ -1171,7 +1164,7 @@ two channels ([The cooling engine](cooling-engine.md) owns both formats):
       no new press while the window is open. The grace counts from the verdict
       on, through the hold, so once it
       has closed the window the resume re-arms first: the
-      button breathes white, and the press resumes the job
+      button breathes green, and the press resumes the job
       ([The armed window](#the-armed-window)). The lit deceleration
       belongs to a cut a fresh verdict met in progress: a cycle the driver has
       seen run under a verdict that allowed fire. A cut that starts under

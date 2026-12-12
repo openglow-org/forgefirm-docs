@@ -46,7 +46,7 @@ safeguard that has to work.
 - Vent the exhaust outdoors, always. The fumes are toxic and flammable.
 - Know your material. Never cut PVC, vinyl, or any chlorinated plastic.
 - Every job with a laser layer fires, however low the power is set. If the
-  button breathes white and you did not expect it, press Stop.
+  button breathes green and you did not expect it, press Stop.
 - Read the messages. When the machine holds or refuses, the sender console
   and the control panel say why. Find the cause before you retry
   ([Troubleshooting](../usage/troubleshooting.md)).
@@ -67,7 +67,7 @@ safeguard that has to work.
 
 ## What to expect from the safeguards
 
-- **The button, before the first cut.** The big button breathes white and
+- **The button, before the first cut.** The big button breathes green and
   the machine waits for you to press it. One press covers one job; in GRBL
   mode, a job that ends without `M2` or `M30` leaves the laser armed while
   the machine rests, for `laser_disarm_s` (60 s by default), and a job you
@@ -99,7 +99,7 @@ safeguard that has to work.
   coolant is too warm or too cold, when a fan is not moving air, or when it
   sees a flame or a head bump. It tells you which
   ([Cooling and fans](../usage/cooling-and-fans.md#quick-reference-what-the-machine-does-when)).
-  When a hold has cleared and the button breathes white, the job waits
+  When a hold has cleared and the button blinks or breathes green, the job waits
   for your press before it fires again.
   Nothing checks that the coolant is flowing: make sure the pump runs before
   you cut.

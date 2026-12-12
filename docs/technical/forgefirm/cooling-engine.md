@@ -261,8 +261,8 @@ a job).
 - **The first fire waits for the fans.** The engine acknowledges the
   armed window (`armed` in the verdict) only once every gated fan reads at
   or above its floor, and the controller waits for that acknowledgment
-  before it opens the window: the button breathes white, the fans come up,
-  then the beam. The controller's wait is the grace plus 5 s; an
+  before it opens the window: the button breathes green, the press turns
+  it solid green, the fans come up, then the beam. The controller's wait is the grace plus 5 s; an
   acknowledgment that never comes refuses the arm (`ALARM:3`, "the
   cooling service did not take the job"), which is what a fan that cannot
   reach its floor looks like. The cloud client waits for the same
@@ -606,13 +606,13 @@ press while its armed window is open, and after a press once the window's
 grace has closed it
 ([The cooling client](grblhal-driver.md#the-cooling-client)). The cloud
 client locks the latch under any armed `fire_ok=false`. When the hold
-clears it unlocks the latch, sets the button breathing, and resumes the
+clears it unlocks the latch, sets the button blinking green, and resumes the
 print on a press: the lock set the hardware button latch, which only a
 press taken with the lock released clears. A press during the hold
 changes nothing, a hold that outlasts `cloud_hold_max_s` cancels the
 print, and a cleared hold still waiting for its press at the armed
-window's grace is locked and disarmed, resumed by two presses
-([Cloud mode](cloud-mode.md#how-a-job-runs)).
+window's grace is locked and disarmed, and one press arms it again and
+resumes it ([Cloud mode](cloud-mode.md#how-a-job-runs)).
 
 A hold holds a job that is already running. One that stands when a job
 reaches its first laser-on refuses the job in GRBL mode: the arm reads
@@ -865,13 +865,10 @@ blocked. The speaker sounds beside the flash
 it. A failed motion check flashes it too, until a retry clears the motion
 fault ([Mode supervision](forgectrl.md#mode-supervision)).
 
-The flash stands over any pattern a controller writes: the engine reads the
-LED back at every tick and puts the flash back within that tick, and it
-never rewrites a flash that stands, which would restart its period. When
-nothing wants the flash, the engine puts out only its own light: it turns
-the LED off while the button still reads as the flash, or cannot be read,
-and leaves a button that another owner has written since the last tick. A
-pattern the flash covered comes back from its owner.
+The flash stands over every other light: it is the first input of the
+button's light, which shows it for as long as the engine wants it and the
+light under it the moment it ends. A flash that stands is never written
+again, which would restart its period.
 The rest of the button's language is on
 [forgectrl](forgectrl.md#the-buttons-light).
 
@@ -1463,8 +1460,8 @@ mode=idle|run|cooldown & armed=0|1
   passes the factory pulse-header duties; GRBL mode omits them, so the
   configured/factory defaults apply). Out-of-range values fall back to
   defaults.
-- `lamp` and `why` are the light the controller shows on the button and the
-  word that says why, in the vocabulary of
+- `lamp` and `why` are the word for what the controller's job is doing,
+  which chooses the button's light, and the word that says why, in the vocabulary of
   [The indication](forgectrl.md#the-indication). The cloud client sends
   them; the GRBL controller publishes its own in its state file instead. A
   word outside the vocabulary is refused (400); an absent one reads as

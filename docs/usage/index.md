@@ -95,8 +95,10 @@ press it. Its light tells you what the machine wants:
 | The light | What it means |
 |---|---|
 | Dark | Nothing is asked of you. |
-| Solid white | The machine is working. |
-| Breathing white | Press the button to start or resume the job. It means nothing else. |
+| Solid white | The head is moving, and the laser is not armed. |
+| Breathing green | The laser is not armed. Press the button to arm it and start the job, or to arm it again and carry on with a job paused for more than a minute. |
+| Solid green | The laser is armed: your press was taken, and the job is running or about to. |
+| Blinking green | The laser is armed and the job is paused. Press the button to carry on. |
 | Solid amber | The job is stopped and waits on the machine, usually its cooling. It goes on by itself; pressing does nothing. |
 | Blinking amber | Something away from the button needs you: close the lid, reconnect your Grbl sender, or look at the control panel, which says what. |
 | Solid sky blue | A job has ended and the fans are clearing the smoke, for about 15 seconds. Nothing is asked of you. |
@@ -124,8 +126,8 @@ machine waits those out by itself. How each mode uses the press is on
 | Two falling tones | A job has stopped to wait on the machine (solid amber). |
 
 Press the button to silence the siren or the alarm for the rest of that
-fault; the red flash stays. If that fault turns dangerous, the siren sounds
-again. The **Speaker** setting on the control panel
+fault; the red flash stays. If that fault turns dangerous, or another
+dangerous fault comes up, the siren sounds again. The **Speaker** setting on the control panel
 sets the volume ([Settings](settings.md#general-keys)). At 0 the machine is
 silent, except the siren, which always sounds at full volume.
 

@@ -77,20 +77,20 @@ its reference, and the controller starts; nothing else to do.
 
 | You see | What it means | What to do |
 |---|---|---|
-| The button breathes white and the job waits | The job's first laser-on is waiting for your press: the armed window ([GRBL mode](grbl-mode.md)) | Check the bed and the lid, then press the button. Press Stop in your sender if you did not mean to fire. |
+| The button breathes green and the job waits | The job's first laser-on is waiting for your press: the armed window ([GRBL mode](grbl-mode.md)) | Check the bed and the lid, then press the button. Press Stop in your sender if you did not mean to fire. |
 | Alarm 3 at the button prompt, "laser fire blocked: no head detected" | No print head is present; the machine refuses to arm without one | Seat the head, then start the job again. |
 | Alarm 3 at the button prompt, a coolant message | An over-temperature or another cooling hold stands, and arming is refused | Resolve the cooling verdict (below), then start again. |
 | Alarm 3 at the button prompt, "laser fire blocked: a fault waits for its Acknowledge on the control panel" | A failure ended an earlier job, or still stood when it ended, and nobody has acknowledged it ([The button flashes red](#the-button-flashes-red)) | Read the banner on the control panel, press **Acknowledge**, `$X`, then start again. |
 | Alarm 3 after a long wait at the prompt | Nobody pressed within `laser_button_timeout_s` (default 300 s) | `$X` to clear, then start again. |
 | The job ends with a lid or interlock message, no alarm | The lid or the interlock loop opened during the job or the button wait; the job is canceled and the head returns to where the job started | Close the lid, start the job again; the next job asks for the button. |
 | The resume asks for the button again | The job sat paused past `laser_disarm_s` (default 60 s) and disarmed itself, and the resume came from your sender or from a press that ended before the laser unlocked | Press the button. |
-| A resume is refused, "laser fire blocked: a cooling gate is closed - the job stays held" | The job disarmed itself during a cooling pause, and the cooling verdict still stands | Wait for the verdict to clear ([Cooling verdicts](#cooling-verdicts)); the button then breathes white and a press resumes the job. |
+| A resume is refused, "laser fire blocked: a cooling gate is closed - the job stays held" | The job disarmed itself during a cooling pause, and the cooling verdict still stands | Wait for the verdict to clear ([Cooling verdicts](#cooling-verdicts)); the button then breathes green and a press resumes the job. |
 | "laser off (M5): the armed window closed - the next M3 or M4 asks for the button" | The machine sat idle past `laser_disarm_s` with the laser still switched on by the last job | Nothing; the next job asks for the button. |
 | Alarm 3, "the laser window closed while the job waited - job stopped; start it again" | A job stood still for longer than `laser_disarm_s` (a sender that stopped sending, a long dwell), disarmed itself, and then tried to cut | `$X`, then start the job again. A job that must stand still that long needs a longer `laser_disarm_s` ([Settings](settings.md)). |
 | Alarm 3 or alarm 17 mid-job with a cooling message (`AIRFLOW`, `CRITICAL`) | The cooling engine's fail tier ended the job: motion stopped, laser locked, job reset | Resolve the verdict ([Cooling and fans](cooling-and-fans.md)), press **Acknowledge** on the control panel, `$X`, home again after alarm 17, start again. |
 | The job ends and the motion controller restarts, with a cooling message (`FIRE`, `CRASH`, `EMISSION`, or `SENSOR` with "a short") | The cooling engine's fail tier stopped the motion, locked the laser and restarted the controller | Resolve the verdict ([Cooling and fans](cooling-and-fans.md)), press **Acknowledge** on the control panel, home again, start again. |
 | The job pauses with a cooling message and resumes by itself | A pause-tier verdict held the job under the armed window and cleared | Nothing; the resume needs no press. A pause you send while the verdict holds the job keeps it held until your `~`. |
-| The job stays held after the cooling message clears, and the button flashes red | The cause still stood when the window closed, so it waits for your **Acknowledge** ([The button flashes red](#the-button-flashes-red)) | Press **Acknowledge** on the control panel; the button then breathes white and a press resumes the job. A press or `~` before that is refused, and the job stays held. |
+| The job stays held after the cooling message clears, and the button flashes red | The cause still stood when the window closed, so it waits for your **Acknowledge** ([The button flashes red](#the-button-flashes-red)) | Press **Acknowledge** on the control panel; the button then breathes green and a press resumes the job. A press or `~` before that is refused, and the job stays held. |
 | Alarm 2 before a move, after `$H` | The move would leave the bed; the limits are on after a home | Fix the job's origin or size; `^X` then `$X` clears the alarm ([Homing](homing.md)). |
 | Error 15 on a jog | A Z jog would leave the lens's range, or Z is unreferenced. A jog past the edge of the bed after a home is not refused: it stops at the edge. But with the head already outside the bed (a jog during the [Bed size](setup.md#bed-size) check can leave it there), a jog that does not bring it back inside the bed on that axis is refused, lens jogs included | Jog the other way. Outside the bed, jog back in far enough, or send a move onto the bed, such as `G0 X10 Y10`. |
 | Error 9 on every line after a lid-open cancel | The lid cancel is still running: the head is on its way back to where the job started, and the controller refuses your sender's lines until it is there | Wait for the head to stop, then send again. |
@@ -128,7 +128,7 @@ when; this is what you do.
 
 | Verdict | What you see | What to do |
 |---|---|---|
-| `OVERTEMP` | A hold with the cooling airflow forced on | Wait. The hold ends once the upstream coolant is under the resume gate (31 °C by default), and the job resumes; if the button breathes white, press it. A jog is canceled instead of held. |
+| `OVERTEMP` | A hold with the cooling airflow forced on | Wait. The hold ends once the upstream coolant is under the resume gate (31 °C by default), and the job resumes; if the button blinks or breathes green, press it. A jog is canceled instead of held. |
 | `CRITICAL` | Fire blocked, hold, no resume for the rest of the job; a resume under it is held again | Reset the job and let the loop cool. The next job judges the line afresh. A loop that ran through the pause tier and kept climbing needs looking at. |
 | `COLD` | Fire blocked; the coolant is under the floor | Let the room and the machine warm up. The gate clears a degree above the floor. |
 | `WARMUP` | The job holds with the loop heater on and the fans idle | Wait for the coolant to reach the warm-up gate; the job then runs. If the heater goes off after 30 minutes short of the gate (`WARM-UP: heater off after 30 min`), the job keeps holding: lower `cool_temp_start` or warm the room, then start the job again. If the heater stays off from the start, the upstream coolant sensor has no reading: see `SENSOR`. |
@@ -156,11 +156,12 @@ when; this is what you do.
 
 ## Cloud mode
 
-- **The button is solid amber after you start a print.** The fans are
-  coming up, or the coolant is out of range. The button breathes white when the
-  machine is ready; press it then ([Cloud mode](cloud-mode.md#pause-cancel-and-park)).
-- **A print stopped and the button breathes white.** A cooling pause has
-  cleared. Press the button to carry on.
+- **The button is solid amber after you start a print.** The coolant is
+  out of range: a cold machine warming up, or coolant that is too warm. The
+  button breathes green once it is in range; press it then ([Cloud mode](cloud-mode.md#pause-cancel-and-park)).
+- **A print stopped and the button blinks green.** A cooling pause has
+  cleared. Press the button to carry on. If it breathes green, the pause
+  lasted over a minute and the laser locked: the same press arms it again.
 - **The app cannot focus, or homing fails.** The lid is open. With the lid
   open nothing moves and nothing captures. Close the lid
   ([Cameras](cameras.md)).

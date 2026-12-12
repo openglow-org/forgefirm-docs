@@ -222,7 +222,7 @@ cooling gate stands, and a lid opened during a burn cancels it. Eye
 protection, the exhaust, and an extinguisher in reach are on you. Each
 step's page shows a preview of what it burns, and the program behind it.
 While a step runs, the page names what the machine is doing and counts the
-seconds, prompts the press when the button breathes white, and ends with the
+seconds, prompts the press when the button breathes green, and ends with the
 result in a sentence; the settings the step wrote, each with its value
 before, and the numbers behind the sentence sit under a fold. A question
 about the burn waits half an hour for your answer and the page counts that
@@ -257,7 +257,7 @@ Each step asks, in order:
    number such as `3.2`: not `1/8`, and with no unit after it. It must be
    more than 0 and at most 30 mm (1.18 in). For Laser floor it must also
    be inside the lens's reach: the step names the range and asks again.
-5. **The arm.** Continue, then press the button when it breathes white.
+5. **The arm.** Continue, then press the button when it breathes green.
 
 Each step burns its box 10 mm from the head's home in X and Y. The program
 declares X0 Y0 at the head with `G92`, and its last moves bring the head
@@ -347,9 +347,9 @@ press, as it does at any press.
 
 The button's light is the machine's voice during the setup, in the same
 language as always ([The button](index.md#the-button)): a burn waits for
-your press with breathing white, as any job does, and solid white also
-shows while a check works with no controller running (a calibration, the
-lens reference, the fans). The setup also shows three lights:
+your press with breathing green and is solid green from your press, as
+any job is, and solid white shows while a check works with no controller
+running (a calibration, the lens reference, the fans). The setup also shows three lights:
 
 | The light | What it means |
 |---|---|
