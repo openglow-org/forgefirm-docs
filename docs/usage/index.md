@@ -100,7 +100,7 @@ press it. Its light tells you what the machine wants:
 | Solid green | The laser is armed: your press was taken, and the job is running or about to. |
 | Blinking green | The laser is armed and the job is paused. Press the button to carry on. |
 | Solid amber | The job is stopped and waits on the machine, usually its cooling. It goes on by itself; pressing does nothing. |
-| Blinking amber | Something away from the button needs you: close the lid, reconnect your Grbl sender, or look at the control panel, which says what. |
+| Blinking amber | Something away from the button needs you: close the lid, reconnect your Grbl sender, or look at the control panel, which says what. Pressing does nothing. |
 | Solid sky blue | A job has ended and the fans are clearing the smoke, for about 15 seconds. Nothing is asked of you. |
 | Red, flashing slowly | A fault. The control panel says what it is. A fault that has cleared can need your **Acknowledge** there ([The button flashes red](troubleshooting.md#the-button-flashes-red)). |
 | Red, flashing fast | A dangerous fault, such as a fire or a crash, while it lasts. Once it is over, the flash turns slow until you press **Acknowledge** on the control panel. |

@@ -850,7 +850,12 @@ its why, and forgectrl shows the light; what each light means is on
 | Anything else, idle with the window closed included | `off` (dark) | |
 
 The rows of the held job are taken in that order: the first that applies
-sets the lamp. The arm and the re-arm have the lamp to themselves while
+sets the lamp. A press of the button under `act` leaves the job held
+(`resume_gate`): it starts no cycle, unlocks nothing, starts no re-arm and
+raises no alarm, and a message says why
+(`button pressed - the job stays held: resume or stop it from the sender`,
+or `... the cooling service is not answering`). The sender's `~` is judged
+there as at any hold. The arm and the re-arm have the lamp to themselves while
 they wait, and the press they take turns it to `armed` at once, ahead of
 the cooling engine's acknowledgment. The lamp and its why are published as
 the state file's `indication` member, on every change

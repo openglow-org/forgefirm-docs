@@ -425,10 +425,16 @@ buffered at once, not how long a job may be (below).
       ([Scope](#scope-telemetry-is-excluded)); a verdict
       that refuses fire for the whole bound cancels the print with the
       latch never unlocked. A verdict with no hold that permits fire
-      passes at the first look, with no amber shown. The engine's own
+      passes, with no amber shown, once it answers the armed report
+      (`answers_arm`: its `ts_mono` is past the report's): the verdict
+      on file as the session opens is the one computed for the idle
+      machine, with none of the session's holds (the warm-up) in it,
+      and the engine judges the session in its own pass, up to a second
+      later. Until that verdict lands the client looks every 0.1 s and
+      shows nothing (on the bench reference the button breathes green
+      0.15 s after the fans rise, one sample). The engine's own
       `armed` flag, its acknowledgment that the run airflow is up, is
-      not waited for here: the verdict on file as the session opens is
-      the one computed for the idle session before it, the fans take
+      not waited for here: the fans take
       some seconds to come up (about 5 s on the bench reference, with
       the coolant in range, one sample), and the press is asked for
       meanwhile. The first fire waits for the acknowledgment (the next

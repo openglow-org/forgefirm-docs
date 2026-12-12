@@ -197,7 +197,7 @@ under an `S` above zero that it sent since, ends it with alarm 3 and
 |---|---|
 | Feed hold (`!`) | Controlled ramp to a stop, position kept. A `!` that comes with a `~` in the same read (or just as a held job resumes on its own) wins: the job stays held. The ramp runs lit (velocity-scaled under `M4`), the stop is dark, and the disarm grace keeps counting. Feed hold cannot be turned off: the controller refuses `M53 P0` with `error:20`, and the lines after it too, until your sender sends an empty line or a `$` line. |
 | Cycle start (`~`) | Resumes from the hold, lit from the first step: a pause is a sharp corner in time, and the corner rolloff governs its mark. If the window closed during the pause, the button breathes green first, and after your press the job resumes once the fans are back up to speed. A pause (`!`) sent after that `~`, before your press or after it, keeps the job held: nothing resumes, and the next `~` asks for the press again, unless the window had already opened (then the next `~` resumes the job with no new press, inside the disarm grace). Under a standing pause-tier verdict the resume is refused, and the job stays held where it stopped (below). |
-| Your sender disconnects mid-job | The job is held where it stopped, and a laser job's window closes. The button blinks amber until a sender connects. The next sender finds it in Hold: `~` resumes it (for a laser job the button breathes first, and a press resumes it), or `^X` ends it. A jog of the sender's that was running stops. |
+| Your sender disconnects mid-job | The job is held where it stopped, and a laser job's window closes. The button blinks amber until a sender connects, and pressing it meanwhile does nothing. The next sender finds it in Hold: `~` resumes it (for a laser job the button breathes first, and a press resumes it), or `^X` ends it. A jog of the sender's that was running stops. |
 | Jog cancel (`0x85`) | Controlled stop, jog abandoned, position kept. |
 | Stop (`0x19`, some senders' Stop button) | Controlled stop, position kept, the job's remaining lines dropped. The laser locks at the stop, so the slow-down is dark, and the next job asks for its own press. |
 | Safety door (`0x84`) | Nothing: the controller ignores the byte. The machine's door is the lid, and opening it is what stops a job (below). |
@@ -243,7 +243,8 @@ answers one, a job may name it, as `M160 P1`, and the job waits there, the
 head still and the laser dark, until the package answers: the console shows
 `[MSG:M160 waits for its extension]` and then `[MSG:M160: done]`. When the
 package says it could not do its part, or does not answer in 30 s, the job
-is held with a message that says why, and the button blinks amber: resume
+is held with a message that says why, and the button blinks amber (pressing
+it does nothing): resume
 it from your sender to go on without what the M-code was for, or stop it. A job that names one no package answers stops
 at that line with `error:20`, as for any unsupported command. See
 [Extensions](extensions/index.md).
